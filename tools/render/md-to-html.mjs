@@ -53,12 +53,6 @@ function slugify(s) {
     .replace(/\s+/g, '-');
 }
 
-function toPosixRel(fromDir, toPath) {
-  let rel = path.relative(fromDir, toPath).replace(/\\/g, '/');
-  if (!rel.startsWith('.')) rel = `./${rel}`;
-  return rel;
-}
-
 // ---------------------------------------------------------------------------
 // Single-pass zero-dependency syntax highlighter (colorblind-safe token classes)
 // ---------------------------------------------------------------------------
@@ -1377,7 +1371,7 @@ function renderHtmlPage(doc) {
   @media print {
     body { background: #FFFFFF; color: #0F172A; font-size: 11pt; }
     .shell { display: block; }
-    .sidebar, .float-win, .term-popover, .stage-tools, .lightbox { display: none !important; }
+    .sidebar, .float-win, .term-popover, .stage-tools, .lightbox, .detached-toast { display: none !important; }
     .stage-canvas { transform: none !important; }
     .svg-stage { border-color: #CBD5E1; break-inside: avoid; }
     .prose { max-width: none; padding: 0; }

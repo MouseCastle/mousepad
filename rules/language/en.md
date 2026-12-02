@@ -5,8 +5,8 @@ Apply these qualitative copy-editing guidelines whenever authoring or revising E
 ## 1. Direct, Active Engineering Prose
 
 - Lead with concrete subjects and active verbs instead of heavy nominalizations or weak passive voice.
-  - Avoid: `A 4x reduction in KV cache memory is achieved by sharing key-value heads.`
-  - Prefer: `Sharing key-value heads cuts KV cache memory by 4x.`
+  - Avoid: `A 4x reduction in memory overhead is achieved by sharing worker connection pools.`
+  - Prefer: `Sharing worker connection pools cuts memory overhead by 4x.`
 - Cut throat-clearing and meta-openings (`In order to`, `It is worth noting that`, `As shown below`, `This document aims to help you understand...`). State the technical fact directly.
 
 ## 2. Zero Hype and Anti-Cliché Discipline

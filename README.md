@@ -40,11 +40,11 @@ git clone https://github.com/MouseCastle/mousepad.git
 
 ```text
 # 공학적 학습 · 설명형 Markdown + SVG
-Transformer 구조와 Attention 최적화 기법을 기초부터 정리한 한국어 Markdown 가이드를 작성해 줘.
-핵심 구조와 메모리 병목은 SVG 도식으로 함께 만들어 줘.
+B-Tree와 LSM-Tree 스토리지 엔진의 쓰기 증폭과 읽기 경로 트레이드오프를 기초부터 정리한 한국어 가이드를 작성해 줘.
+핵심 구조와 컴팩션 흐름은 SVG 도식으로 함께 만들어 줘.
 
-# 인터랙티브 시각 리포트 (Standalone HTML)
-KV Cache 양자화 전후 메모리 대역폭 차이를 단계별로 조작하며 볼 수 있는 단일 오프라인 HTML 문서를 작성해 줘.
+# 인터랙티브 시각 시뮬레이터 (Standalone <canvas> HTML)
+Token Bucket과 Sliding Window Rate Limiter가 버스트 트래픽을 처리하는 차이를 단계별로 조작하며 볼 수 있는 단일 오프라인 HTML 문서를 작성해 줘.
 
 # 코드 분석
 src/engine/ 디렉터리의 실행 진입점부터 상태 전이, 모듈 책임 경계, 리스크를 근거 파일과 함께 분석해 줘.

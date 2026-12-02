@@ -1,6 +1,6 @@
 # mousepad Export (Skill · Plugin 패키징)
 
-`mousepad`는 루트의 `AGENTS.md`, `rules/`, `tools/visual/`, `templates/`, `checklists/`를 단일 진실 공급원(SSOT)으로 유지합니다.  
+`mousepad`는 루트의 `AGENTS.md`, `rules/`, `tools/`, `templates/`, `checklists/`를 단일 진실 공급원(SSOT)으로 유지합니다.  
 이 디렉터리의 스크립트는 원본을 복제 관리하지 않고, 각 에이전트 플랫폼의 **Skill** 또는 **Plugin** 규격에 맞춰 패키징한 뒤 무결성을 자동 검증합니다.
 
 > 생성된 출력물(`dist/`)은 `.gitignore`에 포함되어 저장소에 커밋되지 않습니다.

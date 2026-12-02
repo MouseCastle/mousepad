@@ -29,7 +29,7 @@ export const PLUGIN_META = {
   version: '0.1.0',
   description:
     'Multi-platform technical documentation and visualization toolset: qualitative writing principles, ' +
-    'Korean/English copy-editing rules, and zero-dependency HTML Canvas & SVG primitives.',
+    'Korean/English copy-editing rules, and zero-dependency Canvas, SVG, and offline HTML rendering tools.',
   author: {
     name: 'MouseCastle',
     url: 'https://github.com/MouseCastle'

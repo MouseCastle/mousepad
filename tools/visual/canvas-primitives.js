@@ -54,7 +54,7 @@ export function readPalette() {
 }
 
 /**
- * Geometric Box helper for relative anchoring (inspired by figkit/svgkit.py).
+ * Geometric Box helper for relative coordinate anchoring.
  */
 export class Box {
   constructor(x, y, w, h) {

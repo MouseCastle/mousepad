@@ -30,7 +30,7 @@ export const PALETTE = {
   blueFill: '#E6F2FA',
   blueEdge: '#0072B2',
   sky: '#56B4E9',        // Secondary accent
-  orange: '#D55E00',     // Issue / Bottleneck / Attention
+  orange: '#D55E00',     // Issue / Bottleneck / Warning
   amber: '#E07B00',
   orangeFill: '#FDF0E5',
   orangeEdge: '#D55E00',
