@@ -1,5 +1,5 @@
 /**
- * deck-rules · Zero-Dependency Interactive HTML Visual Primitives
+ * mousepad · Zero-Dependency Interactive HTML Visual Primitives
  *
  * Purpose:
  *   Keep Canvas rendering sharpness, Light/Dark + colorblind-safe (Blue vs Orange)

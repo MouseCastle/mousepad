@@ -1,4 +1,4 @@
-# deck-rules — Agent Document Writing Protocol
+# mousepad — Agent Document Writing Protocol
 
 이 파일은 모든 AI 에이전트(Codex, Claude Code, Antigravity, Gemini CLI 등)가 **어느 환경에서든 동일한 품질·논리 빌드업·어투·시각화 수준**으로 문서를 작성하기 위한 단일 진실 공급원(Single Source of Truth, SSOT) 진입점입니다.
 
@@ -31,5 +31,5 @@
 
 ## 3. 저장소 청결 원칙 (Repository Hygiene)
 
-- 이 저장소(`deck-rules`)는 **문서 작성 룰셋과 승인된 공용 모듈(`tools/`)만** 버전 관리합니다.
+- 이 저장소(`mousepad`)는 **문서 작성 룰셋과 승인된 공용 모듈(`tools/`)만** 버전 관리합니다.
 - 테스트용 입력 자료, 실험용 생성 문서, 임시 스크립트, 로그 등은 이 저장소 내부에 생성하거나 커밋하지 않습니다.

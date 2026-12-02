@@ -1,5 +1,5 @@
 /**
- * deck-rules · Zero-Dependency Explanatory SVG Primitives & Layout Linter
+ * mousepad · Zero-Dependency Explanatory SVG Primitives & Layout Linter
  *
  * Purpose:
  *   Provide a consistent, colorblind-safe (Blue/Navy vs Orange + Gray) SVG diagram builder

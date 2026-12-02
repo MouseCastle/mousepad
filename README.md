@@ -1,6 +1,20 @@
-# deck-rules
+# mousepad
 
-어떤 개발·학습 환경에서든 GitHub에서 clone하여 **동일한 품질, 논리적 빌드업, 어투, 시각화 수준**의 기술 문서를 생성할 수 있도록 설계된 에이전트 기반 문서 작성 룰셋(Toolset)입니다.
+Codex, Claude Code, Antigravity, Gemini CLI에서 일관된 기준과 시각화 품질로 기술 문서를 작성하기 위한 툴셋입니다.  
+문서 분류별 작성 원칙, 한/영 윤문 규칙, 무의존성 HTML Canvas · SVG 프리미티브를 한 저장소에 모아 어느 환경에서든 그대로 가져다 쓸 수 있게 정리했습니다.
+
+## 구성 요소
+
+| 영역 | 구성 파일 | 역할 |
+| :--- | :--- | :--- |
+| **문서 분류 규칙** | [`rules/categories/`](./rules/categories/) | 코드 분석 · 라이브러리 학습 · 공학적 학습/설명 · 시각화 자료 작성 기준 |
+| **언어별 윤문** | [`rules/language/`](./rules/language/) | 한국어([`ko.md`](./rules/language/ko.md)) · 영문([`en.md`](./rules/language/en.md)) 번역투 제거, 실무 용어 보존, 어투 통일 |
+| **시각화 프리미티브** | [`tools/visual/`](./tools/visual/) | 오프라인 HiDPI HTML Canvas([`canvas-primitives.js`](./tools/visual/canvas-primitives.js)) 및 설명형 SVG + 자동 린터([`svg-primitives.mjs`](./tools/visual/svg-primitives.mjs)) |
+| **품질 검증** | [`checklists/quality-gate.md`](./checklists/quality-gate.md) | 논리적 빌드업, 능동 검증, 색약 배려 대비, 레이아웃 겹침 제출 전 점검 |
+
+- **설명 중심 시각화**: Text-in-Boxes를 배제하고, 데이터 Shape·확대/축소·연산 축·우회 경로·Before/After 대비를 기하학적으로 표현합니다.
+- **접근성과 UX 기준**: 적록 색약 배려 팔레트(파랑↔주황 + 명도 대비 + 텍스트/선 패턴)와 Light 모드 기본 + Dark 모드 토글을 표준으로 둡니다.
+- **외부 의존성 0개**: HTML 문서와 SVG 생성 스크립트 모두 외부 CDN이나 서드파티 패키지 없이 오프라인으로 동작합니다.
 
 ## 지원 에이전트 플랫폼
 
@@ -8,15 +22,40 @@
 | :--- | :--- | :--- |
 | **Codex / 표준 에이전트** | [`AGENTS.md`](./AGENTS.md) | 단일 진실 공급원(SSOT) · 실행 프로토콜 및 분류 라우터 |
 | **Claude Code** | [`CLAUDE.md`](./CLAUDE.md) | Claude Code 전용 진입점 (`@AGENTS.md` 참조) |
-| **Antigravity / Gemini CLI** | [`GEMINI.md`](./GEMINI.md) | Antigravity·Gemini CLI 전용 진입점 (중복 로딩 방지 어댑터) |
+| **Antigravity / Gemini CLI** | [`GEMINI.md`](./GEMINI.md) | Antigravity · Gemini CLI 전용 진입점 (중복 로딩 방지 어댑터) |
+
+## 빠른 시작
+
+```bash
+git clone https://github.com/MouseCastle/mousepad.git
+```
+
+### 사용 방식
+- **단독 사용**: 클론한 `mousepad` 디렉터리에서 사용하는 AI 에이전트를 실행하면 각 플랫폼 진입점이 자동으로 로드됩니다.
+- **외부 프로젝트 적용**: 대상 저장소에서 `mousepad`를 서브모듈이나 로컬 참조 경로로 연결하고, 작업 시 `mousepad/AGENTS.md` 규칙을 따르도록 지시합니다.
+
+### 프롬프트 예시
+
+```text
+# 공학적 학습 · 설명형 Markdown + SVG
+Transformer 구조와 Attention 최적화 기법을 기초부터 정리한 한국어 Markdown 가이드를 작성해 줘.
+핵심 구조와 메모리 병목은 SVG 도식으로 함께 만들어 줘.
+
+# 인터랙티브 시각 리포트 (Standalone HTML)
+KV Cache 양자화 전후 메모리 대역폭 차이를 단계별로 조작하며 볼 수 있는 단일 오프라인 HTML 문서를 작성해 줘.
+
+# 코드 분석
+src/engine/ 디렉터리의 실행 진입점부터 상태 전이, 모듈 책임 경계, 리스크를 근거 파일과 함께 분석해 줘.
+```
 
 ## 저장소 구조
 
 ```text
-deck-rules/
+mousepad/
 ├── AGENTS.md                        # 공통 진입점 및 분류 라우터 (SSOT)
 ├── CLAUDE.md                        # Claude Code 진입점
 ├── GEMINI.md                        # Antigravity / Gemini CLI 진입점
+├── LICENSE                          # MIT License
 ├── rules/
 │   ├── 00-core.md                   # 공통 정성적 원칙 (논리 빌드업, 능동적 검증, 포맷 선택)
 │   ├── categories/                  # 문서 분류별 규칙
@@ -28,7 +67,7 @@ deck-rules/
 │       ├── ko.md                    # 한국어 기술 문서 윤문 규칙
 │       └── en.md                    # 영문 기술 문서 윤문 규칙
 ├── tools/
-│   └── visual/                      # 시각화·드로잉 공용 모듈
+│   └── visual/                      # 시각화 · 드로잉 공용 모듈
 │       ├── canvas-primitives.js     # HTML HiDPI Canvas · 색약 배려 팔레트 · 직교 화살표 · 툴팁
 │       └── svg-primitives.mjs       # Markdown 설명형 SVG · 확대/축소 리본 · 자동 레이아웃 린터
 ├── templates/                       # 분류별 선택 참고 골격 (고정 틀 아님)
@@ -43,15 +82,16 @@ deck-rules/
 ## 설계 원칙
 
 1. **정성적 원칙 중심**: 고정 탭 수나 경직된 틀을 강제하지 않고, 개념 의존성·가독성·시각적 호흡 같은 범용 품질 원칙을 정의합니다.
-2. **단일 진실 공급원 (SSOT) + 점진적 공개**: `AGENTS.md`를 중심으로 필요한 분류 규칙과 도구만 선택 로드합니다.
-3. **크로스 플랫폼 시각화 일관성**: `rules/categories/visualization.md`와 `tools/visual/`(`canvas-primitives.js`, `svg-primitives.mjs`)를 통해 플랫폼이 달라져도 동일한 오프라인 인터랙티브 HTML·설명형 SVG 품질을 재현합니다.
-4. **깨끗한 저장소 유지**: 룰셋·도구·체크리스트만 버전 관리하며 테스트 산출물이나 임시 파일로 오염시키지 않습니다.
+2. **단일 진실 공급원(SSOT) + 점진적 공개**: `AGENTS.md`를 중심으로 요청에 필요한 분류 규칙과 모듈만 선택 로드합니다.
+3. **크로스 플랫폼 시각화 일관성**: `rules/categories/visualization.md`와 `tools/visual/`을 통해 플랫폼이 달라져도 동일한 오프라인 HTML · 설명형 SVG 품질을 유지합니다.
+4. **깨끗한 저장소 유지**: 툴셋 규칙·모듈·체크리스트만 버전 관리하며 테스트 산출물이나 임시 파일로 저장소를 오염시키지 않습니다.
 
-## 사용 방법
+## 커스터마이징
 
-```bash
-git clone <repository-url> deck-rules
-```
+- **용어 · 문체 조정**: 팀이나 개인의 선호 어투·도메인 용어 기준이 있다면 [`rules/language/ko.md`](./rules/language/ko.md) 또는 [`rules/language/en.md`](./rules/language/en.md)에 항목을 추가합니다.
+- **새 문서 분류 추가**: `rules/categories/`에 규칙 파일을 추가하고 [`AGENTS.md`](./AGENTS.md)의 라우팅 테이블에 한 줄 연결하면 모든 플랫폼에 즉시 반영됩니다.
+- **시각화 팔레트 · 린트 조정**: [`tools/visual/canvas-primitives.js`](./tools/visual/canvas-primitives.js)와 [`tools/visual/svg-primitives.mjs`](./tools/visual/svg-primitives.mjs)의 기본 팔레트·폰트 최소 크기 기준을 환경에 맞게 조정할 수 있습니다.
 
-- **단독 사용**: `deck-rules` 디렉터리에서 에이전트를 실행하고 문서 작성을 지시합니다.
-- **외부 프로젝트 적용**: 대상 프로젝트에 필요한 진입점 또는 `deck-rules`를 서브모듈/참조 경로로 연결하여 동일한 규칙을 적용합니다.
+## 라이선스
+
+이 프로젝트는 [MIT License](./LICENSE)를 따릅니다.

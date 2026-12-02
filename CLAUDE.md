@@ -1,6 +1,6 @@
 # CLAUDE.md — Claude Code Entrypoint
 
-이 저장소는 3개 에이전트 플랫폼(`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) 호환 문서 작성 룰셋(`deck-rules`)입니다.
+이 저장소는 3개 에이전트 플랫폼(`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) 호환 문서 작성 툴셋(`mousepad`)입니다.
 모든 핵심 지침과 라우팅 규칙은 `AGENTS.md`를 단일 진실 공급원(SSOT)으로 유지합니다.
 
 @AGENTS.md
