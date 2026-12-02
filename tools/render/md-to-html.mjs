@@ -1,0 +1,1460 @@
+#!/usr/bin/env node
+/**
+ * mousepad · Zero-Dependency Markdown -> Fixed-Quality Interactive HTML Renderer
+ *
+ * Supports BOTH:
+ *   1) Single-file mode:
+ *        node tools/render/md-to-html.mjs <input.md> [output.html]
+ *   2) Directory multi-page mode (each .md -> independent sibling .html + shared nav.js manifest):
+ *        node tools/render/md-to-html.mjs <docs-dir>
+ *      - `index.md` -> `index.html` acts strictly as the lightweight entry hub.
+ *      - `nav.js` at the root dynamically hydrates the INDEX card, document tree, and breadcrumb.
+ *      - Opening any `.html` file standalone outside the folder degrades cleanly to single-doc mode
+ *        with zero broken sidebar links or missing-page navigation errors.
+ *
+ * Features (Zero external dependencies, works offline via file:///):
+ *   - Fluid viewport layout + Left grouped navigation & active-doc TOC + Light/Dark toggle
+ *   - Click-triggered Floating Code Window (syntax highlighting, full-width line highlight,
+ *     dynamic width, drag/pin/resize, outside-click & 4.5s idle auto-close)
+ *   - Zoomable / pannable SVG viewer stages with fullscreen Lightbox
+ *   - Print-to-PDF stylesheet expanding the document's reference code & glossary appendix
+ */
+import fs from 'fs';
+import path from 'path';
+
+if (!process.argv[2]) {
+  console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html]');
+  process.exit(1);
+}
+
+const inputTarget = path.resolve(process.argv[2]);
+if (!fs.existsSync(inputTarget)) {
+  console.error(`Input path not found: ${inputTarget}`);
+  process.exit(1);
+}
+
+const isDirMode = fs.statSync(inputTarget).isDirectory();
+const rootDir = isDirMode ? inputTarget : path.dirname(inputTarget);
+
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function slugify(s) {
+  return String(s)
+    .toLowerCase()
+    .replace(/[`*_~]/g, '')
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .trim()
+    .replace(/\s+/g, '-');
+}
+
+function toPosixRel(fromDir, toPath) {
+  let rel = path.relative(fromDir, toPath).replace(/\\/g, '/');
+  if (!rel.startsWith('.')) rel = `./${rel}`;
+  return rel;
+}
+
+// ---------------------------------------------------------------------------
+// Single-pass zero-dependency syntax highlighter (colorblind-safe token classes)
+// ---------------------------------------------------------------------------
+const LANG_KEYWORDS = {
+  python: new Set([
+    'def', 'class', 'return', 'if', 'elif', 'else', 'for', 'in', 'while', 'with', 'as',
+    'import', 'from', 'try', 'except', 'finally', 'raise', 'assert', 'pass', 'break',
+    'continue', 'lambda', 'yield', 'and', 'or', 'not', 'is', 'del', 'global', 'nonlocal',
+    'async', 'await', 'None', 'True', 'False', 'self', 'cls'
+  ]),
+  js: new Set([
+    'function', 'const', 'let', 'var', 'return', 'if', 'else', 'for', 'of', 'in', 'while',
+    'switch', 'case', 'break', 'continue', 'import', 'export', 'from', 'default', 'class',
+    'extends', 'new', 'this', 'super', 'try', 'catch', 'finally', 'throw', 'async', 'await',
+    'typeof', 'instanceof', 'null', 'undefined', 'true', 'false'
+  ]),
+  cpp: new Set([
+    'int', 'float', 'double', 'void', 'bool', 'char', 'auto', 'const', 'constexpr', 'static',
+    'struct', 'class', 'enum', 'namespace', 'using', 'return', 'if', 'else', 'for', 'while',
+    'switch', 'case', 'break', 'continue', 'try', 'catch', 'throw', 'nullptr', 'true', 'false',
+    'template', 'typename', 'public', 'private', 'protected', 'virtual', 'override', 'include'
+  ]),
+  bash: new Set(['if', 'then', 'else', 'fi', 'for', 'do', 'done', 'in', 'export', 'set', 'echo', 'cd', 'git', 'node', 'pip'])
+};
+
+function normLang(lang) {
+  const l = String(lang || '').toLowerCase();
+  if (l === 'py' || l === 'python') return 'python';
+  if (l === 'js' || l === 'mjs' || l === 'ts' || l === 'javascript' || l === 'typescript') return 'js';
+  if (l === 'c' || l === 'cpp' || l === 'c++' || l === 'h' || l === 'hpp') return 'cpp';
+  if (l === 'sh' || l === 'bash' || l === 'zsh' || l === 'shell') return 'bash';
+  return l;
+}
+
+function highlightLine(line, lang) {
+  const nl = normLang(lang);
+  const kws = LANG_KEYWORDS[nl];
+  if (!kws) return escHtml(line) || ' ';
+
+  const commentPat = nl === 'python' || nl === 'bash' ? '#[^\\n]*' : '\\/\\/[^\\n]*';
+  const tokenRe = new RegExp(
+    `(${commentPat})|` +
+    `("""[\\s\\S]*?"""|'''[\\s\\S]*?'''|"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*')|` +
+    `(@[A-Za-z_][\\w.]*)|` +
+    `(\\b\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?\\b)|` +
+    `(\\b[A-Za-z_][A-Za-z0-9_]*\\b)(?=\\s*\\()|` +
+    `(\\b[A-Za-z_][A-Za-z0-9_]*\\b)`,
+    'g'
+  );
+
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = tokenRe.exec(line)) !== null) {
+    if (m.index > last) out += escHtml(line.slice(last, m.index));
+    const [full, cmt, str, dec, num, fn, id] = m;
+    if (cmt) out += `<span class="tok-cmt">${escHtml(cmt)}</span>`;
+    else if (str) out += `<span class="tok-str">${escHtml(str)}</span>`;
+    else if (dec) out += `<span class="tok-dec">${escHtml(dec)}</span>`;
+    else if (num) out += `<span class="tok-num">${escHtml(num)}</span>`;
+    else if (fn) {
+      out += kws.has(fn) ? `<span class="tok-kw">${escHtml(fn)}</span>` : `<span class="tok-fn">${escHtml(fn)}</span>`;
+    } else if (id) {
+      if (kws.has(id)) out += `<span class="tok-kw">${escHtml(id)}</span>`;
+      else if (/^[A-Z][A-Za-z0-9_]*$/.test(id) && !/^[A-Z0-9_]+$/.test(id)) out += `<span class="tok-ty">${escHtml(id)}</span>`;
+      else if (/^[A-Z][A-Z0-9_]{2,}$/.test(id)) out += `<span class="tok-cn">${escHtml(id)}</span>`;
+      else out += escHtml(id);
+    } else {
+      out += escHtml(full);
+    }
+    last = tokenRe.lastIndex;
+  }
+  if (last < line.length) out += escHtml(line.slice(last));
+  return out || ' ';
+}
+
+function highlightCode(code, lang) {
+  return String(code).split('\n').map(ln => highlightLine(ln, lang)).join('\n');
+}
+
+function renderCodeBlock(code, lang, startLine = 1, highlights = []) {
+  const hiSet = new Set(highlights);
+  const rows = code.split('\n').map((ln, i) => {
+    const lnNum = startLine + i;
+    const hi = hiSet.has(lnNum) ? ' is-hi' : '';
+    return `<div class="code-line${hi}"><span class="ln">${lnNum}</span><span class="lc">${highlightLine(ln, lang)}</span></div>`;
+  }).join('');
+  return `<div class="code-block" data-lang="${escHtml(lang)}"><div class="code-inner">${rows}</div></div>`;
+}
+
+// ---------------------------------------------------------------------------
+// 1. Discover Markdown files (single file OR multi-page directory)
+// ---------------------------------------------------------------------------
+const GROUP_ORDER = ['Overview', 'Architecture', 'Guide', 'Concepts'];
+const GROUP_LABELS = {
+  '': 'Overview',
+  architecture: 'Architecture',
+  guide: 'Guide',
+  concepts: 'Concepts'
+};
+
+function discoverDocs() {
+  if (!isDirMode) {
+    const htmlPath = path.resolve(process.argv[3] || inputTarget.replace(/\.md$/i, '.html'));
+    return [{
+      absPath: inputTarget,
+      htmlPath,
+      relKey: path.basename(inputTarget),
+      group: 'Overview'
+    }];
+  }
+
+  const found = [];
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'figs' || entry.name === 'node_modules') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.md')) {
+        const relKey = path.relative(rootDir, full).replace(/\\/g, '/');
+        const firstSeg = relKey.includes('/') ? relKey.split('/')[0] : '';
+        const group = GROUP_LABELS[firstSeg] || (firstSeg ? firstSeg[0].toUpperCase() + firstSeg.slice(1) : 'Overview');
+        found.push({
+          absPath: full,
+          htmlPath: full.replace(/\.md$/i, '.html'),
+          relKey,
+          group
+        });
+      }
+    }
+  }
+  walk(rootDir);
+
+  const rankFile = relKey => {
+    const base = path.basename(relKey).toLowerCase();
+    if (base === 'index.md') return 0;
+    if (base === 'overview.md') return 1;
+    if (base === 'api-reference.md') return 2;
+    return 10;
+  };
+  found.sort((a, b) => {
+    const ga = GROUP_ORDER.indexOf(a.group);
+    const gb = GROUP_ORDER.indexOf(b.group);
+    const gDiff = (ga === -1 ? 99 : ga) - (gb === -1 ? 99 : gb);
+    if (gDiff !== 0) return gDiff;
+    const rDiff = rankFile(a.relKey) - rankFile(b.relKey);
+    if (rDiff !== 0) return rDiff;
+    return a.relKey.localeCompare(b.relKey);
+  });
+  return found;
+}
+
+const discovered = discoverDocs();
+if (!discovered.length) {
+  console.error(`No .md files found in ${inputTarget}`);
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------------------
+// 2. Parse each Markdown file independently
+// ---------------------------------------------------------------------------
+function parseDocument(entry) {
+  const { absPath, htmlPath, relKey, group } = entry;
+  const docDir = path.dirname(absPath);
+  const rawMd = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
+
+  const refs = {};
+  const refOrder = [];
+  const terms = {};
+
+  const refRegex = /<a\s+id="(ref-[a-zA-Z0-9_-]+)"><\/a>\s*<details>\s*<summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g;
+  let rm;
+  while ((rm = refRegex.exec(rawMd)) !== null) {
+    const [, id, summaryHtml, innerBody] = rm;
+    const locMatch = summaryHtml.match(/<code>([^<]+)<\/code>/);
+    const fileLoc = locMatch ? locMatch[1].trim() : id;
+    const title = summaryHtml.replace(/<[^>]+>/g, '').replace(fileLoc, '').replace(/^\s*[—–-]\s*/, '').trim();
+
+    const fenceMatch = innerBody.match(/```([^\n]*)\n([\s\S]*?)```/);
+    let lang = 'text', startLine = 1, highlights = [], code = '';
+    if (fenceMatch) {
+      const tokens = fenceMatch[1].trim().split(/\s+/);
+      lang = tokens[0] || 'text';
+      for (const tk of tokens.slice(1)) {
+        const [k, v] = tk.split('=');
+        if (k === 'start' && v) startLine = parseInt(v, 10) || 1;
+        if (k === 'highlight' && v) {
+          highlights = v.split(',').flatMap(part => {
+            if (part.includes('-')) {
+              const [a, b] = part.split('-').map(n => parseInt(n, 10));
+              return Array.from({ length: Math.max(0, b - a + 1) }, (_, idx) => a + idx);
+            }
+            const n = parseInt(part, 10);
+            return Number.isFinite(n) ? [n] : [];
+          });
+        }
+      }
+      code = fenceMatch[2].replace(/\n$/, '');
+    }
+
+    const note = innerBody
+      .replace(/```[\s\S]*?```/g, '')
+      .replace(/\[↑[^\]]*\]\([^)]+\)/g, '')
+      .trim();
+
+    refs[id] = {
+      id, fileLoc, title, lang, startLine, highlights, code, note,
+      htmlLines: code.split('\n').map(ln => highlightLine(ln, lang)),
+      maxCols: Math.max(0, ...code.split('\n').map(ln => ln.length))
+    };
+    refOrder.push(id);
+  }
+
+  const termRegex = /-\s*<a\s+id="(term-[a-zA-Z0-9_-]+)"><\/a>\s*\*\*([^*]+)\*\*\s*:\s*(.+)/g;
+  let tm;
+  while ((tm = termRegex.exec(rawMd)) !== null) {
+    const [, id, term, def] = tm;
+    terms[id] = { id, term: term.trim(), def: def.trim() };
+  }
+
+  let mainMd = rawMd;
+  const refHeadingIdx = rawMd.search(/\n---\s*\n##\s+(참조 코드|용어 정리)/);
+  if (refHeadingIdx !== -1 && (refOrder.length > 0 || Object.keys(terms).length > 0)) {
+    mainMd = rawMd.slice(0, refHeadingIdx).trim();
+  }
+
+  const toc = [];
+  let docTitle = path.basename(relKey, '.md');
+
+  function renderInline(str) {
+    const codeSpans = [];
+    let s = str.replace(/`([^`]+)`/g, (_, c) => {
+      const idx = codeSpans.push(c) - 1;
+      return `\x00CODE${idx}\x00`;
+    });
+    s = escHtml(s);
+
+    s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, rawLabel, target) => {
+      const label = rawLabel.replace(/\x00CODE(\d+)\x00/g, (__, i) => `<code>${escHtml(codeSpans[Number(i)])}</code>`);
+      if (target.startsWith('#ref-')) {
+        const refId = target.slice(1);
+        if (refs[refId]) {
+          return `<button type="button" class="ref-chip" data-ref="${escHtml(refId)}" aria-label="코드 참조 ${escHtml(refs[refId].fileLoc)}"><span class="ref-dot" aria-hidden="true"></span>${label}</button>`;
+        }
+      }
+      if (target.startsWith('#term-')) {
+        const termId = target.slice(1);
+        if (terms[termId]) {
+          return `<button type="button" class="term-btn" data-term="${escHtml(termId)}">${label}</button>`;
+        }
+      }
+      const isExternal = /^https?:\/\//.test(target);
+      let href = target;
+      let isCrossDoc = false;
+      if (!isExternal && !target.startsWith('#')) {
+        const [tPath, tHash = ''] = target.split('#');
+        const absTarget = path.resolve(docDir, tPath);
+        if (/\.md$/i.test(tPath) && fs.existsSync(absTarget)) {
+          href = tPath.replace(/\.md$/i, '.html') + (tHash ? `#${tHash}` : '');
+          isCrossDoc = true;
+        }
+      }
+      const ext = isExternal ? ' target="_blank" rel="noopener"' : '';
+      const cls = isCrossDoc ? ` class="cross-doc-link" data-doc-href="${escHtml(href)}"` : '';
+      return `<a href="${escHtml(href)}"${cls}${ext}>${label}</a>`;
+    });
+
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+    s = s.replace(/&lt;br\s*\/?&gt;/gi, '<br/>');
+    s = s.replace(/\x00CODE(\d+)\x00/g, (_, i) => `<code>${escHtml(codeSpans[Number(i)])}</code>`);
+    return s;
+  }
+
+  function parseBody(mdText) {
+    const lines = mdText.split('\n');
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim() || /^<a\s+id="[^"]+"><\/a>\s*$/.test(line.trim())) { i++; continue; }
+      if (/^---+\s*$/.test(line.trim())) { out.push('<hr class="section-rule"/>'); i++; continue; }
+
+      if (line.trim().startsWith('```')) {
+        const lang = line.trim().slice(3).trim().split(/\s+/)[0] || 'text';
+        const buf = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) { buf.push(lines[i]); i++; }
+        i++;
+        out.push(`<pre class="prose-code" data-lang="${escHtml(lang)}"><code>${highlightCode(buf.join('\n'), lang)}</code></pre>`);
+        continue;
+      }
+
+      const hm = line.match(/^(#{1,3})\s+(.+)$/);
+      if (hm) {
+        const level = hm[1].length;
+        const rawText = hm[2].trim();
+        const plain = rawText.replace(/`/g, '');
+        const secId = slugify(plain);
+        if (level === 1) {
+          docTitle = plain;
+          out.push(`<h1 id="${escHtml(secId)}">${renderInline(rawText)}</h1>`);
+        } else {
+          if (level === 2) toc.push({ id: secId, text: plain });
+          out.push(`<h${level} id="${escHtml(secId)}">${renderInline(rawText)}</h${level}>`);
+        }
+        i++;
+        continue;
+      }
+
+      if (line.trim().startsWith('>')) {
+        const q = [];
+        while (i < lines.length && lines[i].trim().startsWith('>')) { q.push(lines[i].replace(/^>\s?/, '')); i++; }
+        out.push(`<blockquote class="callout">${renderInline(q.join(' '))}</blockquote>`);
+        continue;
+      }
+
+      const imgM = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+      if (imgM) {
+        const [, alt, src] = imgM;
+        const absImg = path.resolve(docDir, src);
+        const mediaHtml = src.endsWith('.svg') && fs.existsSync(absImg)
+          ? fs.readFileSync(absImg, 'utf8')
+          : `<img src="${escHtml(src)}" alt="${escHtml(alt)}"/>`;
+        out.push(
+          `<figure class="svg-stage" data-zoom-stage>` +
+            `<div class="stage-bar">` +
+              `<span class="stage-caption">${escHtml(alt)}</span>` +
+              `<div class="stage-tools">` +
+                `<button type="button" class="mini-btn icon-btn" data-zoom="out" title="축소">−</button>` +
+                `<span class="zoom-readout" data-zoom-label>100%</span>` +
+                `<button type="button" class="mini-btn icon-btn" data-zoom="in" title="확대">+</button>` +
+                `<button type="button" class="mini-btn" data-zoom="reset" title="원래 크기 (더블클릭)">맞춤</button>` +
+                `<button type="button" class="mini-btn" data-zoom="full" title="전체 화면 확대 보기">전체 화면</button>` +
+              `</div>` +
+            `</div>` +
+            `<div class="stage-viewport" data-zoom-vp><div class="stage-canvas" data-zoom-canvas>${mediaHtml}</div></div>` +
+          `</figure>`
+        );
+        i++;
+        continue;
+      }
+
+      if (line.trim().startsWith('|') && i + 1 < lines.length && /^\|\s*:?-+:?\s*\|/.test(lines[i + 1].trim())) {
+        const parseRow = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+        const headers = parseRow(line);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().startsWith('|')) { rows.push(parseRow(lines[i])); i++; }
+        const thead = `<thead><tr>${headers.map(h => `<th>${renderInline(h)}</th>`).join('')}</tr></thead>`;
+        const tbody = `<tbody>${rows.map(r => `<tr>${r.map(c => `<td>${renderInline(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+        out.push(`<div class="table-wrap"><table>${thead}${tbody}</table></div>`);
+        continue;
+      }
+
+      if (/^-\s+/.test(line.trim())) {
+        const items = [];
+        while (i < lines.length && /^-\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^-\s+/, '')); i++; }
+        out.push(`<ul>${items.map(it => `<li>${renderInline(it)}</li>`).join('')}</ul>`);
+        continue;
+      }
+
+      if (/^\d+\.\s+/.test(line.trim())) {
+        const items = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^\d+\.\s+/, '')); i++; }
+        out.push(`<ol>${items.map(it => `<li>${renderInline(it)}</li>`).join('')}</ol>`);
+        continue;
+      }
+
+      const p = [];
+      while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|>|---|```|\||-\s|\d+\.\s|!\[|<a\s)/.test(lines[i].trim())) {
+        p.push(lines[i].trim());
+        i++;
+      }
+      if (p.length) out.push(`<p>${renderInline(p.join(' '))}</p>`);
+    }
+    return out.join('\n');
+  }
+
+  const mainHtml = parseBody(mainMd);
+
+  const printRefsHtml = Object.values(refs).map(r =>
+    `<section class="print-ref-item">
+      <h4><code>${escHtml(r.fileLoc)}</code> — ${escHtml(r.title)}</h4>
+      ${renderCodeBlock(r.code, r.lang, r.startLine, r.highlights)}
+      ${r.note ? `<p class="ref-note">${renderInline(r.note)}</p>` : ''}
+    </section>`
+  ).join('\n');
+
+  const printTermsHtml = Object.values(terms)
+    .map(t => `<li><strong>${escHtml(t.term)}</strong>: ${renderInline(t.def)}</li>`)
+    .join('\n');
+
+  const appendixHtml = (printRefsHtml || printTermsHtml)
+    ? `<section class="print-appendix">
+        ${printRefsHtml ? `<h2>참조 코드 부록</h2>${printRefsHtml}` : ''}
+        ${printTermsHtml ? `<h2>용어 정리</h2><ul>${printTermsHtml}</ul>` : ''}
+      </section>`
+    : '';
+
+  return { absPath, htmlPath, relKey, group, title: docTitle, toc, mainHtml, appendixHtml, refs, refOrder, terms };
+}
+
+const docs = discovered.map(parseDocument).map(d => {
+  const relHtml = d.relKey.replace(/\.md$/i, '.html');
+  const depth = relHtml.split('/').length - 1;
+  const rootPrefix = depth === 0 ? './' : '../'.repeat(depth);
+  return { ...d, relHtml, rootPrefix };
+});
+const multiPage = docs.length > 1;
+const indexDoc = multiPage ? (docs.find(d => d.relKey.toLowerCase() === 'index.md') || null) : null;
+const safeJson = obj => JSON.stringify(obj).replace(/</g, '\\u003c');
+
+// ---------------------------------------------------------------------------
+// 3. Emit shared nav.js manifest + independent HTML files (graceful standalone)
+// ---------------------------------------------------------------------------
+function buildNavManifest() {
+  const childDocs = indexDoc ? docs.filter(d => d.relKey !== indexDoc.relKey) : docs;
+  const groupMap = new Map();
+  for (const d of childDocs) {
+    if (!groupMap.has(d.group)) groupMap.set(d.group, []);
+    groupMap.get(d.group).push({ relHtml: d.relHtml, title: d.title });
+  }
+  return {
+    index: indexDoc ? { relHtml: indexDoc.relHtml, title: indexDoc.title } : null,
+    groups: Array.from(groupMap.entries()).map(([name, items]) => ({ name, items }))
+  };
+}
+
+function renderHtmlPage(doc) {
+  const isIndexPage = Boolean(indexDoc && doc.relKey === indexDoc.relKey);
+  const tocHtml = doc.toc.length
+    ? doc.toc.map(it => `<a class="toc-link" href="#${escHtml(it.id)}">${escHtml(it.text)}</a>`).join('\n')
+    : '';
+  const hasRefs = doc.refOrder.length > 0;
+  const docMeta = {
+    relHtml: doc.relHtml,
+    group: doc.group,
+    isIndex: isIndexPage,
+    rootPrefix: doc.rootPrefix,
+    multiPage
+  };
+
+  return `<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>${escHtml(doc.title)} — mousepad</title>
+<style>
+  :root {
+    --bg: #FFFFFF;
+    --bg-soft: #F8FAFC;
+    --bg-panel: #FFFFFF;
+    --ink: #0F172A;
+    --sub: #475569;
+    --muted: #64748B;
+    --hair: #E2E8F0;
+    --border: #CBD5E1;
+    --navy: #002060;
+    --blue: #0072B2;
+    --blue-fill: #E6F2FA;
+    --orange: #D55E00;
+    --orange-fill: #FDF0E5;
+    --code-bg: #F8FAFC;
+    --code-hi: rgba(0, 114, 178, 0.13);
+    --code-hi-edge: #0072B2;
+    --tok-kw: #0052A3;
+    --tok-fn: #002060;
+    --tok-ty: #0E7490;
+    --tok-str: #C2410C;
+    --tok-num: #B45309;
+    --tok-dec: #6D28D9;
+    --tok-cn: #9A3412;
+    --tok-cmt: #64748B;
+    --shadow: 0 18px 42px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08);
+    --font-sans: Pretendard, 'Malgun Gothic', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  [data-theme="dark"] {
+    --bg: #0B1120;
+    --bg-soft: #111827;
+    --bg-panel: #0F172A;
+    --ink: #F1F5F9;
+    --sub: #CBD5E1;
+    --muted: #94A3B8;
+    --hair: #1E293B;
+    --border: #334155;
+    --navy: #93C5FD;
+    --blue: #56B4E9;
+    --blue-fill: rgba(86, 180, 233, 0.14);
+    --orange: #F59E0B;
+    --orange-fill: rgba(245, 158, 11, 0.14);
+    --code-bg: #0D1526;
+    --code-hi: rgba(86, 180, 233, 0.18);
+    --code-hi-edge: #56B4E9;
+    --tok-kw: #60A5FA;
+    --tok-fn: #93C5FD;
+    --tok-ty: #38BDF8;
+    --tok-str: #FDBA74;
+    --tok-num: #FBBF24;
+    --tok-dec: #C4B5FD;
+    --tok-cn: #FB923C;
+    --tok-cmt: #94A3B8;
+    --shadow: 0 20px 48px rgba(0, 0, 0, 0.48), 0 4px 14px rgba(0, 0, 0, 0.3);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.74;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .shell {
+    display: grid;
+    grid-template-columns: 258px minmax(0, 1fr);
+    width: 100%;
+    min-height: 100vh;
+  }
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    padding: 20px 15px 18px 16px;
+    border-right: 1px solid var(--hair);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+    background: var(--bg);
+  }
+  .brand { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .home-card {
+    display: block;
+    text-decoration: none;
+    padding: 11px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    transition: border-color 0.14s, background 0.14s;
+  }
+  .home-card:hover { border-color: var(--blue); background: var(--blue-fill); }
+  .home-card.active {
+    background: var(--blue-fill);
+    border-color: var(--blue);
+    box-shadow: inset 3px 0 0 var(--navy);
+  }
+  .home-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--blue);
+    margin-bottom: 4px;
+  }
+  .home-icon { font-size: 13px; line-height: 1; }
+  .home-pill {
+    margin-left: auto;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--navy);
+    color: #FFFFFF;
+  }
+  [data-theme="dark"] .home-pill { color: #0B1120; }
+  .home-back {
+    margin-left: auto;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--muted);
+    opacity: 0.8;
+  }
+  .home-card:hover .home-back { color: var(--blue); opacity: 1; }
+  .home-title {
+    font: 700 13.8px/1.35 var(--font-sans);
+    color: var(--ink);
+  }
+  .home-card.active .home-title { color: var(--navy); }
+
+  .nav-tree-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--hair);
+  }
+  .nav-section-label, .toc-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 0 4px 2px;
+  }
+  .doc-tree { display: flex; flex-direction: column; gap: 6px; }
+  .tree-group { margin: 0; }
+  .tree-folder {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+    font: 700 12.2px/1.3 var(--font-sans);
+    color: var(--sub);
+  }
+  .tree-folder::-webkit-details-marker { display: none; }
+  .tree-folder:hover { background: var(--bg-soft); color: var(--ink); }
+  .tree-folder.has-active { color: var(--navy); }
+  .tree-caret {
+    width: 0;
+    height: 0;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 5px solid var(--muted);
+    transition: transform 0.14s ease;
+    flex-shrink: 0;
+  }
+  .tree-group[open] > .tree-folder .tree-caret { transform: rotate(90deg); border-left-color: var(--blue); }
+  .tree-name { flex: 1 1 auto; }
+  .tree-count {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--bg-soft);
+    border: 1px solid var(--hair);
+    border-radius: 999px;
+    padding: 0 6px;
+    line-height: 1.55;
+  }
+  .tree-branch {
+    margin: 3px 0 4px 8px;
+    padding-left: 11px;
+    border-left: 1.5px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .doc-link {
+    display: block;
+    text-decoration: none;
+    font: 500 12.8px/1.38 var(--font-sans);
+    color: var(--sub);
+    padding: 5px 8px;
+    border-radius: 6px;
+    border-left: 2px solid transparent;
+  }
+  .doc-link:hover { background: var(--bg-soft); color: var(--ink); }
+  .doc-link.active {
+    background: var(--blue-fill);
+    color: var(--navy);
+    font-weight: 700;
+    margin-left: -12.5px;
+    padding-left: 18px;
+    border-left: 2.5px solid var(--navy);
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+
+  #handbookTreeSlot:empty, #breadcrumbSlot:empty { display: none; }
+  .toc-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  #handbookTreeSlot:not(:empty) + .toc-wrap {
+    padding-top: 12px;
+    border-top: 1px solid var(--hair);
+  }
+  .toc-nav { display: flex; flex-direction: column; gap: 2px; }
+  .toc-link {
+    font-size: 12.4px;
+    color: var(--sub);
+    text-decoration: none;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border-left: 2px solid transparent;
+  }
+  .toc-link:hover { background: var(--bg-soft); color: var(--ink); }
+  .toc-link.active { color: var(--navy); border-left-color: var(--blue); background: var(--blue-fill); font-weight: 600; }
+
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .bc-home {
+    color: var(--blue);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .bc-home:hover { text-decoration: underline; }
+  .bc-sep { color: var(--border); }
+  .bc-group { font-weight: 600; color: var(--sub); }
+
+  .cross-doc-link.is-detached {
+    color: var(--sub);
+    text-decoration: none;
+    border-bottom: 1px dashed var(--border);
+    cursor: help;
+  }
+  .detached-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%) translateY(10px);
+    z-index: 130;
+    max-width: min(92vw, 480px);
+    background: var(--ink);
+    color: var(--bg);
+    font: 500 12.8px/1.45 var(--font-sans);
+    padding: 10px 16px;
+    border-radius: 9px;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+  }
+  .detached-toast.open { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .sidebar-hint {
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--muted);
+    padding: 10px;
+    border-radius: 7px;
+    background: var(--bg-soft);
+    border: 1px solid var(--hair);
+  }
+  .sidebar-actions {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--hair);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .tool-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    color: var(--ink);
+    font: 500 12.5px/1 var(--font-sans);
+    padding: 8px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .tool-btn:hover { border-color: var(--blue); color: var(--blue); }
+
+  .prose {
+    padding: 32px clamp(24px, 3.5vw, 52px) 88px;
+    width: 100%;
+    max-width: 1380px;
+    margin: 0 auto;
+  }
+  .prose h1 { font-size: 29px; line-height: 1.28; margin: 0 0 12px; color: var(--navy); letter-spacing: -0.02em; }
+  .prose h2 { font-size: 19.5px; line-height: 1.35; margin: 36px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--hair); color: var(--navy); }
+  .prose h3 { font-size: 16px; margin: 22px 0 8px; color: var(--ink); }
+  .prose p { margin: 0 0 14px; }
+  .prose ul, .prose ol { margin: 0 0 16px; padding-left: 22px; }
+  .prose li { margin-bottom: 8px; }
+  .prose a { color: var(--blue); text-decoration: none; font-weight: 600; }
+  .prose a:hover { text-decoration: underline; }
+  .prose hr.section-rule { border: 0; border-top: 1px solid var(--hair); margin: 28px 0; }
+  .prose code {
+    font-family: var(--font-mono);
+    font-size: 0.87em;
+    background: var(--bg-soft);
+    border: 1px solid var(--hair);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .prose pre.prose-code {
+    background: var(--code-bg);
+    border: 1px solid var(--hair);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 14px 0 18px;
+    line-height: 1.55;
+  }
+  .prose pre.prose-code code { background: none; border: none; padding: 0; font-size: 13px; }
+  .callout {
+    margin: 14px 0 16px;
+    padding: 11px 15px;
+    border-left: 3px solid var(--blue);
+    background: var(--blue-fill);
+    border-radius: 0 7px 7px 0;
+    font-size: 13.8px;
+    color: var(--ink);
+  }
+  .table-wrap { overflow-x: auto; margin: 14px 0 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+  th { font-weight: 700; color: var(--navy); background: var(--bg-soft); border-bottom: 1.5px solid var(--border); }
+
+  /* Zoomable & Pannable SVG Stage */
+  .svg-stage { margin: 18px 0 26px; padding: 0; border: 1px solid var(--hair); border-radius: 11px; background: var(--bg-soft); overflow: hidden; }
+  .stage-bar { padding: 8px 12px 8px 14px; border-bottom: 1px solid var(--hair); display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--bg-soft); }
+  .stage-caption { font-size: 12.5px; font-weight: 600; color: var(--sub); }
+  .stage-tools { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .zoom-readout { min-width: 42px; text-align: center; font: 600 11.5px/1 var(--font-mono); color: var(--navy); }
+  .stage-viewport { position: relative; overflow: hidden; background: #FFFFFF; padding: 12px; user-select: none; touch-action: none; }
+  .stage-viewport.is-zoomed { cursor: grab; }
+  .stage-viewport.is-panning { cursor: grabbing; }
+  .stage-canvas { transform-origin: center center; transition: transform 0.12s ease-out; will-change: transform; }
+  .stage-viewport.is-panning .stage-canvas { transition: none; }
+  .stage-canvas svg, .stage-canvas img { display: block; width: 100%; height: auto; border-radius: 6px; }
+
+  .lightbox { position: fixed; inset: 0; z-index: 120; background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(4px); display: none; flex-direction: column; padding: 20px; }
+  .lightbox.open { display: flex; }
+  .lightbox-inner { flex: 1 1 auto; display: flex; flex-direction: column; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
+  .lightbox-vp { flex: 1 1 auto; overflow: hidden; background: #FFFFFF; display: flex; align-items: center; justify-content: center; padding: 20px; user-select: none; }
+  .lightbox-vp.is-zoomed { cursor: grab; }
+  .lightbox-vp.is-panning { cursor: grabbing; }
+  .lightbox-canvas { width: min(94vw, 1400px); transform-origin: center center; transition: transform 0.12s ease-out; }
+  .lightbox-vp.is-panning .lightbox-canvas { transition: none; }
+  .lightbox-canvas svg, .lightbox-canvas img { display: block; width: 100%; height: auto; }
+
+  /* Interactive Code Reference Chip & Term Trigger */
+  .ref-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    appearance: none;
+    background: var(--blue-fill);
+    border: 1px solid var(--blue);
+    color: var(--navy);
+    font: 600 12.5px/1.2 var(--font-mono);
+    padding: 2px 7px;
+    border-radius: 5px;
+    cursor: pointer;
+    vertical-align: baseline;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .ref-chip code { background: none; border: none; padding: 0; font-size: inherit; color: inherit; }
+  .ref-chip .ref-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); flex-shrink: 0; }
+  .ref-chip:hover, .ref-chip.is-active { background: var(--blue); color: #FFFFFF; }
+  .ref-chip:hover .ref-dot, .ref-chip.is-active .ref-dot { background: #FFFFFF; }
+  .ref-chip.is-pinned { background: var(--orange-fill); border-color: var(--orange); color: var(--orange); }
+  .ref-chip.is-pinned .ref-dot { background: var(--orange); }
+
+  .term-btn { appearance: none; background: none; border: none; border-bottom: 1.5px dashed var(--blue); color: var(--navy); font: inherit; font-weight: 600; padding: 0 1px; cursor: help; }
+  .term-btn code { background: none; border: none; padding: 0; color: inherit; }
+
+  /* Syntax Tokens (Colorblind-Safe) */
+  .tok-kw { color: var(--tok-kw); font-weight: 600; }
+  .tok-fn { color: var(--tok-fn); font-weight: 600; }
+  .tok-ty { color: var(--tok-ty); font-weight: 600; }
+  .tok-str { color: var(--tok-str); }
+  .tok-num { color: var(--tok-num); }
+  .tok-dec { color: var(--tok-dec); font-weight: 600; }
+  .tok-cn { color: var(--tok-cn); font-weight: 600; }
+  .tok-cmt { color: var(--tok-cmt); font-style: italic; }
+
+  /* Floating Code Window */
+  .float-win { position: fixed; z-index: 80; min-width: 360px; max-width: calc(100vw - 28px); max-height: min(72vh, 560px); display: none; flex-direction: column; background: var(--bg-panel); border: 1px solid var(--blue); border-radius: 11px; box-shadow: var(--shadow); overflow: hidden; }
+  .float-win.open { display: flex; }
+  .float-win.is-pinned { border-color: var(--orange); border-width: 1.5px; resize: both; min-height: 190px; }
+  .float-head { padding: 10px 12px 10px 14px; border-bottom: 1px solid var(--hair); background: var(--bg-soft); display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: grab; user-select: none; }
+  .float-head:active { cursor: grabbing; }
+  .float-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .float-loc { font: 700 12.5px/1.25 var(--font-mono); color: var(--navy); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .float-status { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--blue-fill); color: var(--blue); flex-shrink: 0; }
+  .float-status.pinned { background: var(--orange-fill); color: var(--orange); }
+  .float-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .mini-btn { appearance: none; border: 1px solid var(--border); background: var(--bg-panel); color: var(--ink); font: 600 11px/1 var(--font-sans); padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+  .mini-btn:hover { border-color: var(--blue); color: var(--blue); }
+  .mini-btn.icon-btn { padding: 5px 7px; }
+  .float-title { padding: 8px 14px 6px; font-size: 12.8px; font-weight: 700; color: var(--ink); }
+  .float-code-wrap { overflow: auto; flex: 1 1 auto; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); background: var(--code-bg); padding: 8px 0; font-family: var(--font-mono); font-size: 12.2px; line-height: 1.58; }
+  .code-inner { display: inline-block; min-width: 100%; }
+  .code-line { display: flex; align-items: baseline; width: 100%; padding: 0 16px 0 8px; border-left: 3px solid transparent; }
+  .code-line.is-hi { background: var(--code-hi); border-left-color: var(--code-hi-edge); }
+  .code-line .ln { width: 38px; flex-shrink: 0; color: var(--muted); user-select: none; text-align: right; padding-right: 12px; font-size: 11px; }
+  .code-line .lc { white-space: pre; color: var(--ink); }
+  .float-note { padding: 10px 14px; font-size: 12.5px; line-height: 1.56; color: var(--sub); background: var(--bg-panel); }
+
+  .term-popover { position: fixed; z-index: 95; max-width: 340px; background: var(--bg-panel); border: 1px solid var(--blue); border-radius: 8px; padding: 10px 13px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.55; display: none; }
+  .term-popover.open { display: block; }
+  .term-popover-title { font-weight: 700; color: var(--navy); margin-bottom: 4px; }
+  .term-popover-body { color: var(--sub); }
+
+  .print-appendix { display: none; }
+
+  @media (max-width: 960px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .prose { padding: 28px 22px 72px; }
+  }
+  @media print {
+    body { background: #FFFFFF; color: #0F172A; font-size: 11pt; }
+    .shell { display: block; }
+    .sidebar, .float-win, .term-popover, .stage-tools, .lightbox { display: none !important; }
+    .stage-canvas { transform: none !important; }
+    .svg-stage { border-color: #CBD5E1; break-inside: avoid; }
+    .prose { max-width: none; padding: 0; }
+    .ref-chip { background: none; border: 1px solid #94A3B8; color: #0F172A; }
+    .print-appendix { display: block !important; margin-top: 28px; padding-top: 16px; border-top: 2px solid #CBD5E1; page-break-before: always; }
+    .print-ref-item { break-inside: avoid; margin-bottom: 18px; }
+    .print-ref-item h4 { margin: 0 0 6px; font-size: 12pt; color: #002060; }
+    .code-block { border: 1px solid #CBD5E1; border-radius: 6px; padding: 6px 0; background: #F8FAFC; font-family: var(--font-mono); font-size: 9pt; }
+    .ref-note { font-size: 10pt; color: #334155; margin-top: 6px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div id="handbookHomeSlot"><div class="brand">mousepad</div></div>
+    <div id="handbookTreeSlot"></div>
+    ${tocHtml ? `<div class="toc-wrap" id="tocWrap"><div class="toc-label">이 문서 목차</div><nav class="toc-nav" aria-label="문서 목차">${tocHtml}</nav></div>` : ''}
+    ${hasRefs ? `<div class="sidebar-hint">파란 코드 참조 칩을 <strong>클릭</strong>하면 코드 창이 열립니다. 외부를 클릭하거나 바깥에 머무르면 자동으로 닫히며, <strong>고정</strong>·드래그할 수 있습니다. (<code>Esc</code> 닫기)</div>` : ''}
+    <div class="sidebar-actions">
+      <button type="button" class="tool-btn" id="themeToggle"><span>테마 전환</span><span id="themeBadge">Light</span></button>
+      <button type="button" class="tool-btn" id="printBtn"><span>PDF 저장 / 인쇄</span><span>Ctrl+P</span></button>
+      <div class="brand" id="footerBrand" style="display: none; padding: 2px 2px 0; text-align: right;">mousepad</div>
+    </div>
+  </aside>
+
+  <main class="prose">
+    <div id="breadcrumbSlot"></div>
+    ${doc.mainHtml}
+    ${doc.appendixHtml}
+  </main>
+</div>
+
+<div class="float-win" id="floatWin" role="dialog" aria-label="코드 참조 창">
+  <div class="float-head" id="floatHead" title="드래그하여 위치 이동">
+    <div class="float-head-left">
+      <span class="float-loc" id="fwLoc"></span>
+      <span class="float-status" id="fwStatus">열림</span>
+    </div>
+    <div class="float-actions">
+      <button type="button" class="mini-btn icon-btn" id="fwPrevBtn" title="이전 참조">◀</button>
+      <button type="button" class="mini-btn icon-btn" id="fwNextBtn" title="다음 참조">▶</button>
+      <button type="button" class="mini-btn" id="fwPinBtn">고정</button>
+      <button type="button" class="mini-btn" id="fwCopyBtn">복사</button>
+      <button type="button" class="mini-btn icon-btn" id="fwCloseBtn" title="닫기 (Esc)">✕</button>
+    </div>
+  </div>
+  <div class="float-title" id="fwTitle"></div>
+  <div class="float-code-wrap" id="fwCode"></div>
+  <div class="float-note" id="fwNote"></div>
+</div>
+
+<div class="term-popover" id="termPopover" role="tooltip">
+  <div class="term-popover-title" id="tpTitle"></div>
+  <div class="term-popover-body" id="tpBody"></div>
+</div>
+
+<div class="lightbox" id="diagramLightbox" role="dialog" aria-label="도식 전체 화면 보기">
+  <div class="lightbox-inner">
+    <div class="stage-bar">
+      <span class="stage-caption" id="lbCaption"></span>
+      <div class="stage-tools">
+        <button type="button" class="mini-btn icon-btn" id="lbOut">−</button>
+        <span class="zoom-readout" id="lbLabel">100%</span>
+        <button type="button" class="mini-btn icon-btn" id="lbIn">+</button>
+        <button type="button" class="mini-btn" id="lbReset">맞춤</button>
+        <button type="button" class="mini-btn icon-btn" id="lbClose" title="닫기 (Esc)">✕</button>
+      </div>
+    </div>
+    <div class="lightbox-vp" id="lbVp">
+      <div class="lightbox-canvas" id="lbCanvas"></div>
+    </div>
+  </div>
+</div>
+
+<div class="detached-toast" id="detachedToast" role="status" aria-live="polite"></div>
+
+${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
+<script>
+(() => {
+  const DOC_META = ${safeJson(docMeta)};
+  const NAV = window.__MOUSEPAD_NAV__ || null;
+  const REFS = ${safeJson(doc.refs)};
+  const REF_ORDER = ${safeJson(doc.refOrder)};
+  const TERMS = ${safeJson(doc.terms)};
+
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  // Hydrate handbook navigation ONLY when nav.js is reachable alongside the document.
+  // If this HTML file is opened standalone outside its folder, keep pure single-doc mode with zero broken links.
+  if (NAV && DOC_META.multiPage) {
+    const homeSlot = document.getElementById('handbookHomeSlot');
+    const treeSlot = document.getElementById('handbookTreeSlot');
+    const bcSlot = document.getElementById('breadcrumbSlot');
+    const tocWrap = document.getElementById('tocWrap');
+    const footerBrand = document.getElementById('footerBrand');
+
+    if (NAV.index && homeSlot) {
+      const homeHref = DOC_META.rootPrefix + NAV.index.relHtml;
+      const isHome = DOC_META.relHtml === NAV.index.relHtml;
+      homeSlot.innerHTML =
+        '<a class="home-card' + (isHome ? ' active' : '') + '" href="' + esc(homeHref) + '">' +
+          '<div class="home-eyebrow"><span class="home-icon" aria-hidden="true">&#8962;</span><span>INDEX</span>' +
+          (isHome ? '<span class="home-pill">현재 위치</span>' : '<span class="home-back">홈으로 &rarr;</span>') +
+          '</div>' +
+          '<div class="home-title">' + esc(NAV.index.title) + '</div>' +
+        '</a>';
+      if (footerBrand) footerBrand.style.display = 'block';
+    }
+
+    if (NAV.groups && NAV.groups.length && treeSlot) {
+      const groupsHtml = NAV.groups.map(g => {
+        const hasActive = g.items.some(it => it.relHtml === DOC_META.relHtml);
+        const links = g.items.map(it => {
+          const href = DOC_META.rootPrefix + it.relHtml;
+          const active = it.relHtml === DOC_META.relHtml ? ' active' : '';
+          return '<a class="doc-link' + active + '" href="' + esc(href) + '">' + esc(it.title) + '</a>';
+        }).join('');
+        return '<details class="tree-group" open>' +
+          '<summary class="tree-folder' + (hasActive ? ' has-active' : '') + '">' +
+            '<span class="tree-caret" aria-hidden="true"></span>' +
+            '<span class="tree-name">' + esc(g.name) + '</span>' +
+            '<span class="tree-count">' + g.items.length + '</span>' +
+          '</summary>' +
+          '<div class="tree-branch">' + links + '</div>' +
+        '</details>';
+      }).join('');
+      treeSlot.innerHTML = '<div class="nav-tree-wrap"><div class="nav-section-label">문서 트리</div><nav class="doc-tree" aria-label="문서 트리">' + groupsHtml + '</nav></div>';
+    }
+
+    if (NAV.index && !DOC_META.isIndex && bcSlot) {
+      const homeHref = DOC_META.rootPrefix + NAV.index.relHtml;
+      bcSlot.innerHTML =
+        '<nav class="breadcrumb" aria-label="현재 위치">' +
+          '<a class="bc-home" href="' + esc(homeHref) + '">' + esc(NAV.index.title) + '</a>' +
+          '<span class="bc-sep" aria-hidden="true">/</span>' +
+          '<span class="bc-group">' + esc(DOC_META.group) + '</span>' +
+        '</nav>';
+    }
+
+    if (DOC_META.isIndex && tocWrap) {
+      tocWrap.style.display = 'none';
+    }
+  } else if (DOC_META.multiPage) {
+    const toast = document.getElementById('detachedToast');
+    let toastTimer = null;
+    function showDetachedToast(msg) {
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.classList.add('open');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('open'), 2800);
+    }
+    document.querySelectorAll('a.cross-doc-link').forEach(a => {
+      const target = a.dataset.docHref || a.getAttribute('href') || '';
+      a.classList.add('is-detached');
+      a.setAttribute('title', '연결 문서(' + target + ') — 전체 문서 폴더와 함께 열면 이동할 수 있습니다.');
+      a.addEventListener('click', e => {
+        e.preventDefault();
+        showDetachedToast('단독 파일 모드입니다. 연결 문서(' + target + ')는 전체 문서 폴더에서 열면 이동할 수 있습니다.');
+      });
+    });
+  }
+
+  const IDLE_CLOSE_MS = 4500;
+  let activeRef = null;
+  let pinnedRef = null;
+  let hideTimer = null;
+  let userDragged = false;
+  let pointerInside = false;
+
+  const fw = document.getElementById('floatWin');
+  const fwHead = document.getElementById('floatHead');
+  const fwLoc = document.getElementById('fwLoc');
+  const fwStatus = document.getElementById('fwStatus');
+  const fwTitle = document.getElementById('fwTitle');
+  const fwCode = document.getElementById('fwCode');
+  const fwNote = document.getElementById('fwNote');
+  const fwPinBtn = document.getElementById('fwPinBtn');
+  const fwCopyBtn = document.getElementById('fwCopyBtn');
+  const fwCloseBtn = document.getElementById('fwCloseBtn');
+  const fwPrevBtn = document.getElementById('fwPrevBtn');
+  const fwNextBtn = document.getElementById('fwNextBtn');
+
+  function updateChipStates() {
+    document.querySelectorAll('.ref-chip').forEach(el => {
+      el.classList.toggle('is-active', fw.classList.contains('open') && el.dataset.ref === activeRef && pinnedRef !== el.dataset.ref);
+      el.classList.toggle('is-pinned', el.dataset.ref === pinnedRef);
+    });
+  }
+
+  function computeIdealWidth(r) {
+    const maxW = Math.min(920, window.innerWidth - 28);
+    const minW = Math.min(460, maxW);
+    const est = Math.round((r.maxCols || 60) * 7.5 + 96);
+    return Math.max(minW, Math.min(maxW, est));
+  }
+
+  function positionNear(anchorEl, targetW) {
+    if (!anchorEl) return;
+    const rect = anchorEl.getBoundingClientRect();
+    const w = targetW || fw.offsetWidth || Math.min(560, window.innerWidth - 28);
+    const h = fw.offsetHeight || 340;
+    let left = rect.left;
+    if (left + w > window.innerWidth - 14) left = window.innerWidth - w - 14;
+    if (left < 14) left = 14;
+    const spaceBelow = window.innerHeight - rect.bottom - 14;
+    const spaceAbove = rect.top - 14;
+    const top = (spaceBelow >= Math.min(h, 280) || spaceBelow >= spaceAbove)
+      ? Math.min(rect.bottom + 10, window.innerHeight - h - 14)
+      : Math.max(14, rect.top - h - 10);
+    fw.style.left = Math.max(14, left) + 'px';
+    fw.style.top = Math.max(14, top) + 'px';
+  }
+
+  function openFloat(refId, anchorEl, { pinned = false } = {}) {
+    const r = REFS[refId];
+    if (!r) return;
+    clearTimeout(hideTimer);
+    activeRef = refId;
+    if (pinned) pinnedRef = refId;
+
+    fwLoc.textContent = r.fileLoc;
+    fwTitle.textContent = r.title || r.fileLoc;
+    fwNote.textContent = r.note || '';
+
+    const hi = new Set(r.highlights || []);
+    const lines = r.htmlLines || (r.code || '').split('\\n').map(esc);
+    const rows = lines.map((htmlLn, idx) => {
+      const n = (r.startLine || 1) + idx;
+      return '<div class="code-line' + (hi.has(n) ? ' is-hi' : '') + '"><span class="ln">' + n + '</span><span class="lc">' + (htmlLn || ' ') + '</span></div>';
+    }).join('');
+    fwCode.innerHTML = '<div class="code-inner">' + rows + '</div>';
+
+    const idealW = computeIdealWidth(r);
+    if (!userDragged || !pinnedRef) {
+      fw.style.width = idealW + 'px';
+      fw.style.height = '';
+    }
+
+    const isPinned = pinnedRef === refId;
+    fw.classList.add('open');
+    fw.classList.toggle('is-pinned', isPinned);
+    fwStatus.textContent = isPinned ? '고정됨' : '열림';
+    fwStatus.classList.toggle('pinned', isPinned);
+    fwPinBtn.textContent = isPinned ? '고정 해제' : '고정';
+
+    if (anchorEl && (!userDragged || !pinnedRef)) {
+      positionNear(anchorEl, idealW);
+    } else if (!anchorEl) {
+      const rect = fw.getBoundingClientRect();
+      if (rect.right > window.innerWidth - 14) {
+        fw.style.left = Math.max(14, window.innerWidth - fw.offsetWidth - 14) + 'px';
+      }
+    }
+    updateChipStates();
+    if (!isPinned && !pointerInside) scheduleHide();
+  }
+
+  function closeFloat() {
+    clearTimeout(hideTimer);
+    fw.classList.remove('open', 'is-pinned');
+    pinnedRef = null;
+    activeRef = null;
+    userDragged = false;
+    pointerInside = false;
+    updateChipStates();
+  }
+
+  function scheduleHide() {
+    if (pinnedRef || !fw.classList.contains('open')) return;
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => { if (!pinnedRef && !pointerInside) closeFloat(); }, IDLE_CLOSE_MS);
+  }
+
+  document.querySelectorAll('.ref-chip').forEach(chip => {
+    chip.addEventListener('click', e => {
+      e.stopPropagation();
+      if (fw.classList.contains('open') && activeRef === chip.dataset.ref) {
+        closeFloat();
+      } else {
+        const keepPin = Boolean(pinnedRef);
+        pinnedRef = keepPin ? chip.dataset.ref : null;
+        openFloat(chip.dataset.ref, chip, { pinned: keepPin });
+      }
+    });
+  });
+
+  fw.addEventListener('mouseenter', () => { pointerInside = true; clearTimeout(hideTimer); });
+  fw.addEventListener('mouseleave', () => { pointerInside = false; scheduleHide(); });
+  document.addEventListener('click', e => {
+    if (!fw.classList.contains('open') || pinnedRef) return;
+    if (!fw.contains(e.target) && !e.target.closest('.ref-chip')) closeFloat();
+  });
+
+  fwPinBtn.addEventListener('click', () => {
+    if (!activeRef) return;
+    if (pinnedRef === activeRef) {
+      pinnedRef = null;
+      fw.classList.remove('is-pinned');
+      fwStatus.textContent = '열림';
+      fwStatus.classList.remove('pinned');
+      fwPinBtn.textContent = '고정';
+      updateChipStates();
+      if (!pointerInside) scheduleHide();
+    } else {
+      openFloat(activeRef, null, { pinned: true });
+    }
+  });
+  fwCloseBtn.addEventListener('click', closeFloat);
+  fwPrevBtn.addEventListener('click', () => {
+    if (!REF_ORDER.length) return;
+    const idx = REF_ORDER.indexOf(activeRef);
+    openFloat(REF_ORDER[(idx - 1 + REF_ORDER.length) % REF_ORDER.length], null, { pinned: Boolean(pinnedRef) });
+  });
+  fwNextBtn.addEventListener('click', () => {
+    if (!REF_ORDER.length) return;
+    const idx = REF_ORDER.indexOf(activeRef);
+    openFloat(REF_ORDER[(idx + 1) % REF_ORDER.length], null, { pinned: Boolean(pinnedRef) });
+  });
+  fwCopyBtn.addEventListener('click', async () => {
+    const r = REFS[activeRef];
+    if (!r) return;
+    try {
+      await navigator.clipboard.writeText(r.code);
+      fwCopyBtn.textContent = '복사됨';
+      setTimeout(() => { fwCopyBtn.textContent = '복사'; }, 1200);
+    } catch (_) {
+      fwCopyBtn.textContent = '실패';
+      setTimeout(() => { fwCopyBtn.textContent = '복사'; }, 1200);
+    }
+  });
+
+  let drag = null;
+  fwHead.addEventListener('mousedown', e => {
+    if (e.target.closest('button')) return;
+    const rect = fw.getBoundingClientRect();
+    drag = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+    if (!pinnedRef && activeRef) openFloat(activeRef, null, { pinned: true });
+    userDragged = true;
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', e => {
+    if (!drag) return;
+    fw.style.left = Math.min(Math.max(8, e.clientX - drag.dx), Math.max(8, window.innerWidth - fw.offsetWidth - 8)) + 'px';
+    fw.style.top = Math.min(Math.max(8, e.clientY - drag.dy), Math.max(8, window.innerHeight - 48)) + 'px';
+  });
+  window.addEventListener('mouseup', () => { drag = null; });
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (lb.classList.contains('open')) closeLightbox();
+      else if (fw.classList.contains('open')) closeFloat();
+    }
+  });
+
+  function attachZoomPan(vp, canvas, labelEl, { min = 0.6, max = 2.8, step = 0.25 } = {}) {
+    let scale = 1, tx = 0, ty = 0, pan = null;
+    function apply() {
+      if (scale <= 1) { tx = 0; ty = 0; }
+      canvas.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale.toFixed(2) + ')';
+      labelEl.textContent = Math.round(scale * 100) + '%';
+      vp.classList.toggle('is-zoomed', scale > 1.01);
+    }
+    function zoomBy(delta) { scale = Math.max(min, Math.min(max, +(scale + delta).toFixed(2))); apply(); }
+    function reset() { scale = 1; tx = 0; ty = 0; apply(); }
+    vp.addEventListener('wheel', e => {
+      if (!e.ctrlKey && !e.metaKey && !vp.closest('.lightbox')) return;
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? step : -step);
+    }, { passive: false });
+    vp.addEventListener('dblclick', reset);
+    vp.addEventListener('mousedown', e => {
+      if (scale <= 1.01) return;
+      pan = { sx: e.clientX - tx, sy: e.clientY - ty };
+      vp.classList.add('is-panning');
+      e.preventDefault();
+    });
+    window.addEventListener('mousemove', e => { if (!pan) return; tx = e.clientX - pan.sx; ty = e.clientY - pan.sy; apply(); });
+    window.addEventListener('mouseup', () => { if (!pan) return; pan = null; vp.classList.remove('is-panning'); });
+    return { zoomIn: () => zoomBy(step), zoomOut: () => zoomBy(-step), reset };
+  }
+
+  const lb = document.getElementById('diagramLightbox');
+  const lbCaption = document.getElementById('lbCaption');
+  const lbVp = document.getElementById('lbVp');
+  const lbCanvas = document.getElementById('lbCanvas');
+  const lbLabel = document.getElementById('lbLabel');
+  const lbCtrl = attachZoomPan(lbVp, lbCanvas, lbLabel, { min: 0.6, max: 3.2, step: 0.25 });
+  function closeLightbox() { lb.classList.remove('open'); lbCtrl.reset(); }
+  document.getElementById('lbIn').addEventListener('click', lbCtrl.zoomIn);
+  document.getElementById('lbOut').addEventListener('click', lbCtrl.zoomOut);
+  document.getElementById('lbReset').addEventListener('click', lbCtrl.reset);
+  document.getElementById('lbClose').addEventListener('click', closeLightbox);
+  lb.addEventListener('click', e => { if (e.target === lb) closeLightbox(); });
+
+  document.querySelectorAll('[data-zoom-stage]').forEach(stage => {
+    const vp = stage.querySelector('[data-zoom-vp]');
+    const canvas = stage.querySelector('[data-zoom-canvas]');
+    const label = stage.querySelector('[data-zoom-label]');
+    const ctrl = attachZoomPan(vp, canvas, label);
+    stage.querySelector('[data-zoom="in"]').addEventListener('click', ctrl.zoomIn);
+    stage.querySelector('[data-zoom="out"]').addEventListener('click', ctrl.zoomOut);
+    stage.querySelector('[data-zoom="reset"]').addEventListener('click', ctrl.reset);
+    stage.querySelector('[data-zoom="full"]').addEventListener('click', () => {
+      lbCaption.textContent = stage.querySelector('.stage-caption').textContent;
+      lbCanvas.innerHTML = canvas.innerHTML;
+      lbCtrl.reset();
+      lb.classList.add('open');
+    });
+  });
+
+  const pop = document.getElementById('termPopover');
+  const tpTitle = document.getElementById('tpTitle');
+  const tpBody = document.getElementById('tpBody');
+  function showTerm(btn) {
+    const t = TERMS[btn.dataset.term];
+    if (!t) return;
+    tpTitle.textContent = t.term;
+    tpBody.textContent = t.def;
+    pop.classList.add('open');
+    const rect = btn.getBoundingClientRect();
+    pop.style.top = Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 8) + 'px';
+    pop.style.left = Math.min(window.innerWidth - pop.offsetWidth - 12, Math.max(12, rect.left)) + 'px';
+  }
+  function hideTerm() { pop.classList.remove('open'); }
+  document.querySelectorAll('.term-btn').forEach(btn => {
+    btn.addEventListener('mouseenter', () => showTerm(btn));
+    btn.addEventListener('mouseleave', hideTerm);
+    btn.addEventListener('click', e => { e.stopPropagation(); showTerm(btn); });
+  });
+  document.addEventListener('click', hideTerm);
+
+  // Persist theme preference cleanly across independent HTML pages via localStorage
+  const themeBtn = document.getElementById('themeToggle');
+  const themeBadge = document.getElementById('themeBadge');
+  function applyTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    themeBadge.textContent = t === 'dark' ? 'Dark' : 'Light';
+  }
+  try {
+    const saved = localStorage.getItem('mousepad-theme');
+    if (saved === 'dark' || saved === 'light') applyTheme(saved);
+  } catch (_) {}
+  themeBtn.addEventListener('click', () => {
+    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    try { localStorage.setItem('mousepad-theme', next); } catch (_) {}
+  });
+  document.getElementById('printBtn').addEventListener('click', () => window.print());
+
+  // TOC active scroll-spy
+  const headings = Array.from(document.querySelectorAll('.prose h2[id]'));
+  const tocLinks = new Map(Array.from(document.querySelectorAll('.toc-link')).map(a => [a.getAttribute('href').slice(1), a]));
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(en => {
+      if (en.isIntersecting) {
+        tocLinks.forEach(a => a.classList.remove('active'));
+        const link = tocLinks.get(en.target.id);
+        if (link) link.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-12% 0px -72% 0px' });
+  headings.forEach(h => io.observe(h));
+})();
+</script>
+</body>
+</html>
+`;
+}
+
+if (multiPage) {
+  const navPath = path.join(rootDir, 'nav.js');
+  const navSource =
+    `/* mousepad · shared handbook navigation manifest (auto-generated by md-to-html.mjs) */\n` +
+    `window.__MOUSEPAD_NAV__ = ${JSON.stringify(buildNavManifest(), null, 2)};\n`;
+  fs.writeFileSync(navPath, navSource, 'utf8');
+  console.log(`Generated manifest ${navPath} (${(navSource.length / 1024).toFixed(2)} KB)`);
+}
+
+for (const doc of docs) {
+  const html = renderHtmlPage(doc);
+  fs.writeFileSync(doc.htmlPath, html, 'utf8');
+  console.log(`Rendered [${doc.group}] ${doc.htmlPath} (${(html.length / 1024).toFixed(1)} KB, ${doc.refOrder.length} refs, ${Object.keys(doc.terms).length} terms)`);
+}

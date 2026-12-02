@@ -9,7 +9,7 @@ Codex, Claude Code, Antigravity, Gemini CLI에서 일관된 기준과 시각화 
 | :--- | :--- | :--- |
 | **문서 분류 규칙** | [`rules/categories/`](./rules/categories/) | 코드 분석 · 라이브러리 학습 · 공학적 학습/설명 · 시각화 자료 작성 기준 |
 | **언어별 윤문** | [`rules/language/`](./rules/language/) | 한국어([`ko.md`](./rules/language/ko.md)) · 영문([`en.md`](./rules/language/en.md)) 번역투 제거, 실무 용어 보존, 어투 통일 |
-| **시각화 프리미티브** | [`tools/visual/`](./tools/visual/) | 오프라인 HiDPI HTML Canvas([`canvas-primitives.js`](./tools/visual/canvas-primitives.js)) 및 설명형 SVG + 자동 린터([`svg-primitives.mjs`](./tools/visual/svg-primitives.mjs)) |
+| **시각화 · 렌더링 도구** | [`tools/`](./tools/) | 오프라인 HiDPI HTML Canvas([`canvas-primitives.js`](./tools/visual/canvas-primitives.js)), 설명형 SVG + 자동 린터([`svg-primitives.mjs`](./tools/visual/svg-primitives.mjs)), `.md` → 반응형 HTML 렌더러([`md-to-html.mjs`](./tools/render/md-to-html.mjs)) |
 | **품질 검증** | [`checklists/quality-gate.md`](./checklists/quality-gate.md) | 논리적 빌드업, 능동 검증, 색약 배려 대비, 레이아웃 겹침 제출 전 점검 |
 | **패키징 · 배포** | [`export/`](./export/README.md) | SSOT 원본을 Skill(`SKILL.md`) 또는 Plugin(`plugin.json`) 번들로 자동 변환 및 무결성 검증 |
 
@@ -69,9 +69,11 @@ mousepad/
 │       ├── ko.md                    # 한국어 기술 문서 윤문 규칙
 │       └── en.md                    # 영문 기술 문서 윤문 규칙
 ├── tools/
-│   └── visual/                      # 시각화 · 드로잉 공용 모듈
-│       ├── canvas-primitives.js     # HTML HiDPI Canvas · 색약 배려 팔레트 · 직교 화살표 · 툴팁
-│       └── svg-primitives.mjs       # Markdown 설명형 SVG · 확대/축소 리본 · 자동 레이아웃 린터
+│   ├── visual/                      # 시각화 · 드로잉 공용 모듈
+│   │   ├── canvas-primitives.js     # HTML HiDPI Canvas · 색약 배려 팔레트 · 직교 화살표 · 툴팁
+│   │   └── svg-primitives.mjs       # Markdown 설명형 SVG · 확대/축소 리본 · 자동 레이아웃 린터
+│   └── render/                      # 문서 변환 · 고정 품질 뷰어 렌더러
+│       └── md-to-html.mjs           # .md + SVG → Floating Code Window · 확대 SVG · PDF 인쇄 HTML
 ├── templates/                       # 분류별 선택 참고 골격 (고정 틀 아님)
 │   ├── code-analysis.md
 │   ├── library-study.md

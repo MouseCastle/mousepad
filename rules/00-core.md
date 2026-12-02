@@ -28,11 +28,30 @@
 - **실측치와 이론치 구분**: 실측치와 이론 계산치는 반드시 구분해 표기하며, 비교 대상·기준선(Baseline)·성립 조건을 함께 명시합니다.
 - **증분 수정 및 승인본 보호**: 이미 승인된 문장의 뜻·용어·어투를 요청 없이 임의로 흔들지 않습니다. 단, 사용자가 표현이나 수정을 명시하면 즉시 반영하고 같은 용어가 쓰인 곳도 일관되게 맞춥니다.
 
-## 4. 출력 포맷 선택 원칙 (Markdown vs Standalone HTML)
+## 4. 출력 포맷 선택 원칙 (Markdown · 반응형 HTML 변환 · Standalone HTML)
 
 | 포맷 | 적합한 경우 |
 | :--- | :--- |
-| **Markdown (`.md`)** | 코드·명령어·표·정적 흐름 중심의 문서, Git diff·리뷰·빠른 레퍼런스 목적 |
-| **Standalone Interactive HTML (`.html`)** | 시간축 변화, 상태·구조 변환, Before/After 동시 대비, 파라미터 변화에 따른 동작 탐색 등 **동적 메커니즘과 시각적 애니메이션이 이해의 핵심인 문서** |
+| **Markdown (`.md`) + 반응형 HTML 병행** | 코드 분석·라이브러리·공학 가이드처럼 깔끔한 원본 유지와 Git diff가 중요하면서, 열람 시 파서 편차 없는 고정 품질(Floating Code Window, 확대 SVG, PDF 인쇄)까지 필요한 문서 (`tools/render/md-to-html.mjs` 활용) |
+| **Standalone Interactive HTML (`.html`)** | 시간축 변화, 상태·구조 변환, Before/After 동시 대비, 파라미터 슬라이더 조작 등 **동적 `<canvas>` 애니메이션과 인터랙션 자체가 이해의 핵심인 문서** |
 
-- HTML 문서를 선택할 때는 반드시 [`rules/categories/visualization.md`](./categories/visualization.md)와 [`tools/visual/canvas-primitives.js`](../tools/visual/canvas-primitives.js)의 시각화·UX 기준을 함께 적용합니다.
+- HTML 시각화·애니메이션 문서를 직접 작성할 때는 [`rules/categories/visualization.md`](./categories/visualization.md)와 [`tools/visual/canvas-primitives.js`](../tools/visual/canvas-primitives.js)를 적용합니다.
+
+## 5. 문서 규모 판별 및 분리 질문 시퀀스 (Large-Scope Splitting)
+
+방대한 코드베이스나 다중 대분류 주제를 무리하게 한 파일에 몰아넣지 않도록, 작성 전에 범위를 먼저 가늠합니다.
+
+- **자율 진행 (소·중규모)**: 한 문서로 완결해도 핵심 흐름과 호흡이 무너지지 않는 규모라면 불필요하게 묻지 않고 에이전트가 단일 문서로 바로 작성합니다.
+- **조건부 질문 (대규모)**: 탐색 결과 독립 대분류가 여러 갈래로 나뉘거나, 전체 개요(`overview.md`)와 방대한 레퍼런스·세부 영역을 한 문서에 섞으면 핵심 맥락이 묻힐 규모일 때만 **본문 작성 전에** 분리 방식을 짧게 확인합니다.
+  - 기본 선택지:
+    1. **개요 선작성 → 선택 확장**: 전체 지도(`overview.md`)만 먼저 완결하고, 사용자가 선택한 영역만 후속 문서로 순차 작성
+    2. **대분류 일괄 분리**: 처음부터 `overview.md` + 독립 주제/레퍼런스 파일 세트로 분리 작성
+    3. **단일 압축 요약**: 깊이를 의도적으로 줄이고 핵심 진입점과 비교만 1편에 압축
+- **문서·폴더 네이밍 확장 규칙**:
+  - **소규모 (1~2개 문서)**: 불필요한 빈 폴더 없이 루트에 직배치합니다(단일 문서는 `overview.md`, 두 경계 분리 시 `architecture.md` · `guide.md`).
+  - **확장 시 (3개 이상 문서)**: 접근성과 확장성을 함께 유지하기 위해 루트에 단일 진입점(`index.md` · `index.html`)을 두고 역할별 하위 폴더로 분리합니다.
+    - `architecture/` (`overview.md`, `<subsystem>.md`, `extend-<feature>.md`) — 코드 분석
+    - `guide/` (`overview.md`, `api-reference.md`, `recipe-<usecase>.md`) — 라이브러리 학습
+    - `concepts/` (`<principle>.md`) — 공학적 원리 · 트레이드오프 해설
+    - `figs/` — 공용 설명형 SVG 도식
+- 각 분류별 구체적 분리 기준점은 [`code-analysis.md`](./categories/code-analysis.md), [`library-study.md`](./categories/library-study.md), [`engineering.md`](./categories/engineering.md)를 참고합니다.
