@@ -2,9 +2,9 @@
  * deck-rules · Zero-Dependency Interactive HTML Visual Primitives
  *
  * Purpose:
- *   Keep Canvas rendering sharpness, Light/Dark theme synchronization,
- *   active-panel animation loops, and accessible inline term tooltips
- *   consistent across all agent platforms (Claude Code, Codex, Antigravity/Gemini).
+ *   Keep Canvas rendering sharpness, Light/Dark + colorblind-safe (Blue vs Orange)
+ *   theme synchronization, Box-anchored orthogonal routing, active-panel animation loops,
+ *   and accessible inline term tooltips consistent across all agent platforms.
  *
  * Usage:
  *   Inline or adapt the needed helpers inside a standalone offline HTML document's
@@ -21,7 +21,8 @@ export function isDarkTheme() {
 
 /**
  * Read semantic colors directly from CSS custom properties so Canvas drawings
- * automatically stay synchronized when toggling Light (default) <-> Dark mode.
+ * stay synchronized when toggling Light (default) <-> Dark mode.
+ * Default semantic contrast avoids red-green reliance (Blue/Navy vs Orange/Amber + luminance).
  */
 export function readPalette() {
   const dark = isDarkTheme();
@@ -36,19 +37,41 @@ export function readPalette() {
     fg: cssVar('--fg', dark ? '#f1f5f9' : '#0f172a'),
     soft: cssVar('--fg-soft', dark ? '#cbd5e1' : '#334155'),
     muted: cssVar('--muted', dark ? '#94a3b8' : '#64748b'),
-    primary: cssVar('--primary', dark ? '#3b82f6' : '#2563eb'),
-    accent: cssVar('--accent', dark ? '#38bdf8' : '#0284c7'),
-    c2: cssVar('--c2', dark ? '#06b6d4' : '#0891b2'),
-    c4: cssVar('--c4', dark ? '#a855f7' : '#7c3aed'),
-    ok: cssVar('--ok', dark ? '#10b981' : '#059669'),
-    warn: cssVar('--warn', dark ? '#f59e0b' : '#d97706'),
-    err: cssVar('--err', dark ? '#ef4444' : '#dc2626'),
-    tintPrimary: dark ? 'rgba(59,130,246,0.18)' : 'rgba(37,99,235,0.10)',
-    tintOk: dark ? 'rgba(16,185,129,0.18)' : 'rgba(5,150,105,0.11)',
-    tintWarn: dark ? 'rgba(245,158,11,0.18)' : 'rgba(217,119,6,0.11)',
-    tintErr: dark ? 'rgba(239,68,68,0.18)' : 'rgba(220,38,38,0.10)',
-    tintC4: dark ? 'rgba(168,85,247,0.18)' : 'rgba(124,58,237,0.11)'
+    navy: cssVar('--navy', dark ? '#60a5fa' : '#002060'),
+    primary: cssVar('--primary', dark ? '#38bdf8' : '#0072b2'),
+    accent: cssVar('--accent', dark ? '#60a5fa' : '#2563eb'),
+    ok: cssVar('--ok', dark ? '#38bdf8' : '#0072b2'),
+    warn: cssVar('--warn', dark ? '#f59e0b' : '#e07b00'),
+    err: cssVar('--err', dark ? '#fb923c' : '#c55a11'),
+    c2: cssVar('--c2', dark ? '#22d3ee' : '#0891b2'),
+    c4: cssVar('--c4', dark ? '#c084fc' : '#7c3aed'),
+    tintPrimary: dark ? 'rgba(56,189,248,0.16)' : 'rgba(0,114,178,0.10)',
+    tintOk: dark ? 'rgba(56,189,248,0.16)' : 'rgba(0,114,178,0.10)',
+    tintWarn: dark ? 'rgba(245,158,11,0.18)' : 'rgba(224,123,0,0.12)',
+    tintErr: dark ? 'rgba(251,146,60,0.18)' : 'rgba(197,90,17,0.12)',
+    tintC4: dark ? 'rgba(192,132,252,0.16)' : 'rgba(124,58,237,0.10)'
   };
+}
+
+/**
+ * Geometric Box helper for relative anchoring (inspired by figkit/svgkit.py).
+ */
+export class Box {
+  constructor(x, y, w, h) {
+    this.x = x; this.y = y; this.w = w; this.h = h;
+  }
+  get l() { return this.x; }
+  get t() { return this.y; }
+  get r() { return this.x + this.w; }
+  get b() { return this.y + this.h; }
+  get cx() { return this.x + this.w / 2; }
+  get cy() { return this.y + this.h / 2; }
+  pt(side, f = 0.5) {
+    if (side === 'l') return [this.l, this.t + this.h * f];
+    if (side === 'r') return [this.r, this.t + this.h * f];
+    if (side === 't') return [this.l + this.w * f, this.t];
+    return [this.l + this.w * f, this.b];
+  }
 }
 
 /**
@@ -69,31 +92,58 @@ export function prepHiDPI(canvas, logicalW, logicalH) {
 }
 
 /**
- * Draw a crisp directional arrow (solid or dashed).
+ * Draw a crisp polyline arrow (solid or dashed).
  */
-export function drawArrow(ctx, x1, y1, x2, y2, color, dashed = false) {
+export function drawPolylineArrow(ctx, pts, color, { lineWidth = 2, dashed = false, head = true } = {}) {
+  if (pts.length < 2) return;
   ctx.save();
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = lineWidth;
   if (dashed) ctx.setLineDash([5, 4]);
   ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
+  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.stroke();
-  const angle = Math.atan2(y2 - y1, x2 - x1);
-  ctx.setLineDash([]);
-  ctx.beginPath();
-  ctx.moveTo(x2, y2);
-  ctx.lineTo(x2 - 8 * Math.cos(angle - 0.4), y2 - 8 * Math.sin(angle - 0.4));
-  ctx.lineTo(x2 - 8 * Math.cos(angle + 0.4), y2 - 8 * Math.sin(angle + 0.4));
-  ctx.closePath();
-  ctx.fill();
+  if (head) {
+    const [xa, ya] = pts[pts.length - 2];
+    const [xb, yb] = pts[pts.length - 1];
+    const angle = Math.atan2(yb - ya, xb - xa);
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(xb, yb);
+    ctx.lineTo(xb - 8 * Math.cos(angle - 0.4), yb - 8 * Math.sin(angle - 0.4));
+    ctx.lineTo(xb - 8 * Math.cos(angle + 0.4), yb - 8 * Math.sin(angle + 0.4));
+    ctx.closePath();
+    ctx.fill();
+  }
   ctx.restore();
 }
 
+export function drawArrow(ctx, x1, y1, x2, y2, color, dashed = false) {
+  drawPolylineArrow(ctx, [[x1, y1], [x2, y2]], color, { dashed });
+}
+
 /**
- * Draw a rounded frame box with consistent stroke/fill styling.
+ * Draw an orthogonal arrow between two Box instances (via: 'h' | 'v' | null).
+ */
+export function drawOrthogonalArrow(ctx, boxA, boxB, color, { sa = 'r', sb = 'l', fa = 0.5, fb = 0.5, via = 'h', dashed = false } = {}) {
+  const p1 = boxA.pt(sa, fa);
+  const p2 = boxB.pt(sb, fb);
+  let pts;
+  if (!via || Math.abs(p1[0] - p2[0]) < 1 || Math.abs(p1[1] - p2[1]) < 1) {
+    pts = [p1, p2];
+  } else if (via === 'h') {
+    const mx = (p1[0] + p2[0]) / 2;
+    pts = [p1, [mx, p1[1]], [mx, p2[1]], p2];
+  } else {
+    const my = (p1[1] + p2[1]) / 2;
+    pts = [p1, [p1[0], my], [p2[0], my], p2];
+  }
+  drawPolylineArrow(ctx, pts, color, { dashed });
+}
+
+/**
+ * Draw a rounded box and return its geometric Box instance for chaining.
  */
 export function drawRoundedBox(ctx, x, y, w, h, { fill, stroke, radius = 8, lineWidth = 1.3, dashed = false } = {}) {
   ctx.save();
@@ -103,17 +153,14 @@ export function drawRoundedBox(ctx, x, y, w, h, { fill, stroke, radius = 8, line
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
   ctx.restore();
+  return new Box(x, y, w, h);
 }
 
 /**
  * Draw a matrix/tile grid with optional active row, column, or single-cell highlight.
  */
 export function drawMatrixGrid(ctx, x, y, rows, cols, cell, {
-  hlRow = -1,
-  hlCol = -1,
-  hlColor,
-  palette,
-  labels = null
+  hlRow = -1, hlCol = -1, hlColor, palette, labels = null
 } = {}) {
   const p = palette || readPalette();
   const activeCol = hlColor || p.primary;
@@ -147,7 +194,6 @@ export function drawMatrixGrid(ctx, x, y, rows, cols, cell, {
 
 /**
  * Run a dt-clamped requestAnimationFrame loop that updates/draws ONLY the active view.
- * handlers: { [viewKey]: (dt) => void }
  */
 export function createActiveLoop(getActiveKey, handlers) {
   let lastTs = 0;
@@ -167,9 +213,7 @@ export function createActiveLoop(getActiveKey, handlers) {
  */
 export function bindThemeToggle(buttonEl, onRedraw) {
   if (!buttonEl) return;
-  const syncLabel = () => {
-    buttonEl.textContent = isDarkTheme() ? '☀ Light' : '☾ Dark';
-  };
+  const syncLabel = () => { buttonEl.textContent = isDarkTheme() ? '☀ Light' : '☾ Dark'; };
   syncLabel();
   buttonEl.addEventListener('click', () => {
     document.documentElement.setAttribute('data-theme', isDarkTheme() ? 'light' : 'dark');
@@ -180,7 +224,6 @@ export function bindThemeToggle(buttonEl, onRedraw) {
 
 /**
  * Bind viewport-safe hover/click/focus accessible inline term tooltips.
- * termsMap: { [termKey]: { title: string, def: string, ctx?: string } }
  */
 export function bindTermPopover(popoverEl, termsMap, selector = '.term') {
   if (!popoverEl) return;
@@ -205,10 +248,7 @@ export function bindTermPopover(popoverEl, termsMap, selector = '.term') {
     popoverEl.style.top = `${Math.max(12, top)}px`;
   }
 
-  function hide() {
-    popoverEl.style.display = 'none';
-    activeEl = null;
-  }
+  function hide() { popoverEl.style.display = 'none'; activeEl = null; }
 
   document.querySelectorAll(selector).forEach(el => {
     el.addEventListener('mouseenter', () => show(el));

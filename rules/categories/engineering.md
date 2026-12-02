@@ -1,7 +1,7 @@
-# 03. Engineering Study & Explanation Rules (공학적 학습 및 설명 규칙)
+# Engineering Study & Explanation Rules (공학적 학습 및 설명 규칙)
 
 > 적용 대상: 컴퓨터과학·수학·신호처리·AI·시스템 공학 구조, 원리, 알고리즘, 최적화·트레이드오프 해설  
-> 참고 골격(선택): [`templates/engineering.md`](../templates/engineering.md)
+> 참고 골격(선택): [`templates/engineering.md`](../../templates/engineering.md)
 
 ## 1. 설명 빌드업 원칙
 
@@ -21,4 +21,4 @@
 
 ## 3. 시각화 연계
 
-- 시간에 따른 상태 변화, 구조적 변환, 계층 간 이동, Before/After 대비처럼 동적 직관이 이해의 핵심이면 [`rules/04-visualization.md`](./04-visualization.md)를 함께 적용해 인터랙티브 시각화 또는 도식으로 직관을 보강합니다.
+- 시간에 따른 상태 변화, 구조적 변환, 계층 간 이동, Before/After 대비처럼 동적 직관이 이해의 핵심이면 [`rules/categories/visualization.md`](./visualization.md)를 함께 적용해 인터랙티브 시각화 또는 도식으로 직관을 보강합니다.

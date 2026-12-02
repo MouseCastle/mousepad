@@ -1,7 +1,7 @@
-# 02. Library Study Rules (라이브러리 학습 규칙)
+# Library Study Rules (라이브러리 학습 규칙)
 
 > 적용 대상: 프레임워크, SDK, 오픈소스 패키지 학습 및 레퍼런스 정리  
-> 기본 템플릿: [`templates/library-study.md`](../templates/library-study.md)
+> 참고 골격(선택): [`templates/library-study.md`](../../templates/library-study.md)
 
 ## 1. 정리 원칙
 

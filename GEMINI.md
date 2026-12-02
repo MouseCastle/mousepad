@@ -8,5 +8,5 @@
 ## 실행 지침
 
 1. [`AGENTS.md`](./AGENTS.md)가 아직 컨텍스트에 로드되지 않았다면(예: Gemini CLI 단독 실행 환경) 가장 먼저 읽습니다.
-2. `AGENTS.md`의 실행 순서에 따라 [`rules/00-core.md`](./rules/00-core.md)와 요청 분류에 맞는 `rules/` 파일(HTML 시각화 작성 시 `tools/canvas-primitives.js` 포함)을 필요한 범위만 선택적으로 로드합니다(Progressive Disclosure).
+2. `AGENTS.md`의 실행 순서에 따라 [`rules/00-core.md`](./rules/00-core.md), 작성 언어 윤문 규칙(`rules/language/`), 요청 분류에 맞는 규칙(`rules/categories/`)과 공용 모듈(`tools/visual/` 등)을 필요한 범위만 선택적으로 로드합니다(Progressive Disclosure).
 3. 작성 완료 전 [`checklists/quality-gate.md`](./checklists/quality-gate.md)로 품질을 검증합니다.

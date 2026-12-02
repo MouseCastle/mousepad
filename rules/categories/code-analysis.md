@@ -1,7 +1,7 @@
-# 01. Code Analysis Rules (코드 분석 규칙)
+# Code Analysis Rules (코드 분석 규칙)
 
 > 적용 대상: 소스코드 구조 분석, 실행 흐름 추적, 모듈 책임·의존성 파악, 버그/변경 영향 분석  
-> 기본 템플릿: [`templates/code-analysis.md`](../templates/code-analysis.md)
+> 참고 골격(선택): [`templates/code-analysis.md`](../../templates/code-analysis.md)
 
 ## 1. 분석 원칙
 
@@ -21,4 +21,4 @@
 
 - 코드 위치는 가능한 한 `파일경로:라인` 또는 심볼명(`ClassName.method_name`)으로 특정합니다.
 - 코드 발췌는 핵심 로직만 최소 범위로 인용하고, 발췌 직후에 해당 코드가 수행하는 역할을 해석합니다.
-- 흐름이 3단계 이상이거나 분기가 존재하면 `rules/04-visualization.md`와 연계하여 다이어그램을 병행합니다.
+- 흐름이 3단계 이상이거나 분기가 존재하면 [`rules/categories/visualization.md`](./visualization.md)와 연계하여 다이어그램을 병행합니다.
