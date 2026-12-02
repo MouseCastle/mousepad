@@ -11,6 +11,7 @@ Codex, Claude Code, Antigravity, Gemini CLI에서 일관된 기준과 시각화 
 | **언어별 윤문** | [`rules/language/`](./rules/language/) | 한국어([`ko.md`](./rules/language/ko.md)) · 영문([`en.md`](./rules/language/en.md)) 번역투 제거, 실무 용어 보존, 어투 통일 |
 | **시각화 프리미티브** | [`tools/visual/`](./tools/visual/) | 오프라인 HiDPI HTML Canvas([`canvas-primitives.js`](./tools/visual/canvas-primitives.js)) 및 설명형 SVG + 자동 린터([`svg-primitives.mjs`](./tools/visual/svg-primitives.mjs)) |
 | **품질 검증** | [`checklists/quality-gate.md`](./checklists/quality-gate.md) | 논리적 빌드업, 능동 검증, 색약 배려 대비, 레이아웃 겹침 제출 전 점검 |
+| **패키징 · 배포** | [`export/`](./export/README.md) | SSOT 원본을 Skill(`SKILL.md`) 또는 Plugin(`plugin.json`) 번들로 자동 변환 및 무결성 검증 |
 
 - **설명 중심 시각화**: Text-in-Boxes를 배제하고, 데이터 Shape·확대/축소·연산 축·우회 경로·Before/After 대비를 기하학적으로 표현합니다.
 - **접근성과 UX 기준**: 적록 색약 배려 팔레트(파랑↔주황 + 명도 대비 + 텍스트/선 패턴)와 Light 모드 기본 + Dark 모드 토글을 표준으로 둡니다.
@@ -33,6 +34,7 @@ git clone https://github.com/MouseCastle/mousepad.git
 ### 사용 방식
 - **단독 사용**: 클론한 `mousepad` 디렉터리에서 사용하는 AI 에이전트를 실행하면 각 플랫폼 진입점이 자동으로 로드됩니다.
 - **외부 프로젝트 적용**: 대상 저장소에서 `mousepad`를 서브모듈이나 로컬 참조 경로로 연결하고, 작업 시 `mousepad/AGENTS.md` 규칙을 따르도록 지시합니다.
+- **Skill / Plugin으로 설치**: `node export/export-skill.mjs` 또는 `node export/export-plugin.mjs --target antigravity|claude`로 패키징해 원하는 플랫폼에 바로 설치할 수 있습니다. 자세한 옵션은 [`export/README.md`](./export/README.md)를 참고하세요.
 
 ### 프롬프트 예시
 
@@ -75,8 +77,13 @@ mousepad/
 │   ├── library-study.md
 │   ├── engineering.md
 │   └── visualization.md
-└── checklists/
-    └── quality-gate.md              # 작성 완료 전 정성적 자가 검증 체크리스트
+├── checklists/
+│   └── quality-gate.md              # 작성 완료 전 정성적 자가 검증 체크리스트
+└── export/
+    ├── README.md                    # Skill · Plugin 내보내기 및 설치 가이드
+    ├── export-skill.mjs             # 표준 Agent Skill 패키징 + 무결성 검증
+    ├── export-plugin.mjs            # Antigravity · Claude Code Plugin 패키징 + 무결성 검증
+    └── _lib.mjs                     # SSOT 수집 · 상대 링크 재작성 · 자동 검증 모듈
 ```
 
 ## 설계 원칙
