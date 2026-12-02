@@ -1,0 +1,20 @@
+# OS / System
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors / IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Temporary / Scratch files (keep the ruleset repository clean)
+*.tmp
+*.bak
+*.log
+scratch/
+tmp/
+out/
+dist/
