@@ -28,14 +28,15 @@
 - **실측치와 이론치 구분**: 실측치와 이론 계산치는 반드시 구분해 표기하며, 비교 대상·기준선(Baseline)·성립 조건을 함께 명시합니다.
 - **증분 수정 및 승인본 보호**: 이미 승인된 문장의 뜻·용어·어투를 요청 없이 임의로 흔들지 않습니다. 단, 사용자가 표현이나 수정을 명시하면 즉시 반영하고 같은 용어가 쓰인 곳도 일관되게 맞춥니다.
 
-## 4. 출력 포맷 선택 원칙 (Markdown · 반응형 HTML 변환 · Standalone HTML)
+## 4. 출력 포맷 선택 원칙 (Markdown · 반응형 HTML · `<canvas>` 시뮬레이터)
 
 | 포맷 | 적합한 경우 |
 | :--- | :--- |
-| **Markdown (`.md`) + 반응형 HTML 병행** | 코드 분석·라이브러리·공학 가이드처럼 깔끔한 원본 유지와 Git diff가 중요하면서, 열람 시 파서 편차 없는 고정 품질(Floating Code Window, 확대 SVG, PDF 인쇄)까지 필요한 문서 (`tools/render/md-to-html.mjs` 활용) |
-| **Standalone Interactive HTML (`.html`)** | 시간축 변화, 상태·구조 변환, Before/After 동시 대비, 파라미터 슬라이더 조작 등 **동적 `<canvas>` 애니메이션과 인터랙션 자체가 이해의 핵심인 문서** |
+| **Markdown (`.md`) + 반응형 HTML 병행** | 코드 분석·라이브러리·공학 가이드처럼 깔끔한 원본 유지, Git diff, 다중 문서 확장이 중요하면서 열람 시 고정 품질(플로팅 코드 창, 오프라인 수식, 접이식 심화, 확대 SVG, `nav.js` 동적 트리 + 단독 파일 폴백)이 필요한 문서 (`tools/render/md-to-html.mjs`) |
+| **Standalone `<canvas>` Interactive HTML (`.html`)** | **시간축 상태 누적, 파라미터 슬라이더(What-If) 탐색, Before/After 실시간 속도·병목 대비, 인터랙티브 데모·발표**처럼 동적 `<canvas>` 애니메이션과 직접 조작 자체가 이해의 핵심인 문서 (`tools/visual/canvas-primitives.js`) |
+| **하이브리드 (Markdown 핸드북 + 보조 `<canvas>` HTML)** | 전체 문서는 `.md` + `md-to-html.mjs`로 정리하되, 동적 직관이 결정적인 핵심 메커니즘 1~2개만 별도 `<canvas>` 시뮬레이터(예: `demos/<topic>.html`)로 병행 제공하거나 확장 방향으로 제안하는 구성 |
 
-- HTML 시각화·애니메이션 문서를 직접 작성할 때는 [`rules/categories/visualization.md`](./categories/visualization.md)와 [`tools/visual/canvas-primitives.js`](../tools/visual/canvas-primitives.js)를 적용합니다.
+- 정적 SVG와 동적 `<canvas>` 애니메이션 중 어느 쪽을 선택할지에 대한 구체적 판단 기준은 [`rules/categories/visualization.md`](./categories/visualization.md) 4절을 따릅니다.
 
 ## 5. 문서 규모 판별 및 분리 질문 시퀀스 (Large-Scope Splitting)
 

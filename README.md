@@ -73,7 +73,7 @@ mousepad/
 │   │   ├── canvas-primitives.js     # HTML HiDPI Canvas · 색약 배려 팔레트 · 직교 화살표 · 툴팁
 │   │   └── svg-primitives.mjs       # Markdown 설명형 SVG · 확대/축소 리본 · 자동 레이아웃 린터
 │   └── render/                      # 문서 변환 · 고정 품질 뷰어 렌더러
-│       └── md-to-html.mjs           # .md + SVG → Floating Code Window · 확대 SVG · PDF 인쇄 HTML
+│       └── md-to-html.mjs           # .md + SVG → 독립 HTML · nav.js 동적 트리 · 수식 · Floating Code Window · 확대 SVG
 ├── templates/                       # 분류별 선택 참고 골격 (고정 틀 아님)
 │   ├── code-analysis.md
 │   ├── library-study.md

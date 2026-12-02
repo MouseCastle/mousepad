@@ -150,6 +150,219 @@ function renderCodeBlock(code, lang, startLine = 1, highlights = []) {
 }
 
 // ---------------------------------------------------------------------------
+// Zero-dependency offline TeX math -> semantic HTML renderer ($...$, $$...$$)
+// ---------------------------------------------------------------------------
+const TEX_SYMBOLS = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε',
+  zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ', iota: 'ι', kappa: 'κ',
+  lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ',
+  tau: 'τ', upsilon: 'υ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π',
+  Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+  top: '⊤', bot: '⊥', cdot: '·', times: '×', odot: '⊙', oplus: '⊕', otimes: '⊗',
+  le: '≤', leq: '≤', ge: '≥', geq: '≥', ll: '≪', gg: '≫', neq: '≠', ne: '≠',
+  approx: '≈', equiv: '≡', sim: '∼', propto: '∝', infty: '∞',
+  in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆', supset: '⊃', cup: '∪', cap: '∩',
+  to: '→', rightarrow: '→', leftarrow: '←', Rightarrow: '⇒', Leftarrow: '⇐', leftrightarrow: '↔', mapsto: '↦',
+  dots: '…', ldots: '…', cdots: '⋯', vdots: '⋮', ddots: '⋱',
+  pm: '±', mp: '∓', partial: '∂', nabla: '∇', forall: '∀', exists: '∃', neg: '¬',
+  star: '⋆', circ: '∘', bullet: '•', prime: '′', ell: 'ℓ',
+  sum: '<span class="m-bigop">∑</span>',
+  prod: '<span class="m-bigop">∏</span>',
+  int: '<span class="m-bigop">∫</span>'
+};
+const TEX_OPS = new Set([
+  'max', 'min', 'exp', 'log', 'ln', 'sin', 'cos', 'tan', 'arg', 'lim', 'sup', 'inf',
+  'det', 'dim', 'ker', 'Pr', 'softmax', 'argmax', 'argmin', 'Var', 'Cov'
+]);
+const TEX_BB = { R: 'ℝ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', C: 'ℂ', E: '𝔼', P: 'ℙ', F: '𝔽' };
+const TEX_SIZE_CMDS = new Set(['left', 'right', 'big', 'Big', 'bigg', 'Bigg', 'bigl', 'bigr', 'Bigl', 'Bigr']);
+
+function readTexGroup(src, start) {
+  let i = start;
+  while (i < src.length && /\s/.test(src[i])) i++;
+  if (i >= src.length) return { content: '', next: i };
+  if (src[i] === '{') {
+    let depth = 1;
+    let j = i + 1;
+    while (j < src.length && depth > 0) {
+      if (src[j] === '\\' && j + 1 < src.length) { j += 2; continue; }
+      if (src[j] === '{') depth++;
+      else if (src[j] === '}') depth--;
+      j++;
+    }
+    return { content: src.slice(i + 1, j - 1), next: j };
+  }
+  if (src[i] === '\\') {
+    let j = i + 1;
+    if (j < src.length && /[A-Za-z]/.test(src[j])) {
+      while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+    } else if (j < src.length) {
+      j++;
+    }
+    return { content: src.slice(i, j), next: j };
+  }
+  return { content: src[i], next: i + 1 };
+}
+
+function parseTex(src) {
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) { i++; continue; }
+
+    if (ch === '\\') {
+      let j = i + 1;
+      let cmd = '';
+      if (j < src.length && /[A-Za-z]/.test(src[j])) {
+        while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+        cmd = src.slice(i + 1, j);
+      } else if (j < src.length) {
+        cmd = src[j];
+        j++;
+      }
+      i = j;
+
+      if (cmd === '!') continue;
+      if (cmd === ',' || cmd === ';' || cmd === ':' || cmd === ' ') { out += '<span class="m-sp"></span>'; continue; }
+      if (cmd === 'quad') { out += '<span class="m-quad"></span>'; continue; }
+      if (cmd === 'qquad') { out += '<span class="m-qquad"></span>'; continue; }
+      if (cmd === '\\') { out += '<br/>'; continue; }
+      if (cmd === '|') { out += '‖'; continue; }
+      if (cmd === '{' || cmd === '}' || cmd === '%' || cmd === '_' || cmd === '&' || cmd === '$') {
+        out += escHtml(cmd);
+        continue;
+      }
+      if (TEX_SIZE_CMDS.has(cmd)) {
+        while (i < src.length && /\s/.test(src[i])) i++;
+        if (i < src.length) {
+          if (src[i] === '.') { i++; continue; }
+          if (src[i] === '\\') {
+            const nxt = src[i + 1] || '';
+            if (nxt === '{' || nxt === '}') { out += `<span class="m-delim">${nxt}</span>`; i += 2; continue; }
+            if (nxt === '|') { out += '<span class="m-delim">‖</span>'; i += 2; continue; }
+          } else {
+            out += `<span class="m-delim">${escHtml(src[i])}</span>`;
+            i++;
+            continue;
+          }
+        }
+        continue;
+      }
+      if (cmd === 'frac' || cmd === 'dfrac' || cmd === 'tfrac') {
+        const num = readTexGroup(src, i);
+        const den = readTexGroup(src, num.next);
+        i = den.next;
+        out += `<span class="m-frac"><span class="m-num">${parseTex(num.content)}</span><span class="m-den">${parseTex(den.content)}</span></span>`;
+        continue;
+      }
+      if (cmd === 'sqrt') {
+        const arg = readTexGroup(src, i);
+        i = arg.next;
+        out += `<span class="m-sqrt-wrap"><span class="m-rad">√</span><span class="m-sqrt">${parseTex(arg.content)}</span></span>`;
+        continue;
+      }
+      if (cmd === 'underbrace' || cmd === 'overbrace') {
+        const body = readTexGroup(src, i);
+        i = body.next;
+        let label = '';
+        while (i < src.length && /\s/.test(src[i])) i++;
+        if ((cmd === 'underbrace' && src[i] === '_') || (cmd === 'overbrace' && src[i] === '^')) {
+          const lb = readTexGroup(src, i + 1);
+          label = parseTex(lb.content);
+          i = lb.next;
+        }
+        out += `<span class="m-under"><span class="m-under-body">${parseTex(body.content)}</span><span class="m-under-brace" aria-hidden="true"></span>${label ? `<span class="m-under-label">${label}</span>` : ''}</span>`;
+        continue;
+      }
+      if (cmd === 'text' || cmd === 'textrm' || cmd === 'mathrm' || cmd === 'operatorname') {
+        const arg = readTexGroup(src, i);
+        i = arg.next;
+        out += `<span class="m-text">${escHtml(arg.content)}</span>`;
+        continue;
+      }
+      if (cmd === 'mathbf' || cmd === 'boldsymbol' || cmd === 'bm') {
+        const arg = readTexGroup(src, i);
+        i = arg.next;
+        out += `<strong class="m-bf">${parseTex(arg.content)}</strong>`;
+        continue;
+      }
+      if (cmd === 'mathbb') {
+        const arg = readTexGroup(src, i);
+        i = arg.next;
+        out += `<span class="m-bb">${escHtml(arg.content.split('').map(c => TEX_BB[c] || c).join(''))}</span>`;
+        continue;
+      }
+      if (cmd === 'hat' || cmd === 'bar' || cmd === 'tilde' || cmd === 'vec') {
+        const arg = readTexGroup(src, i);
+        i = arg.next;
+        const accent = cmd === 'hat' ? '̂' : cmd === 'bar' ? '̄' : cmd === 'tilde' ? '̃' : '⃗';
+        out += `${parseTex(arg.content)}${accent}`;
+        continue;
+      }
+      if (TEX_OPS.has(cmd)) { out += `<span class="m-op">${escHtml(cmd)}</span>`; continue; }
+      if (TEX_SYMBOLS[cmd]) { out += TEX_SYMBOLS[cmd]; continue; }
+      out += `<span class="m-op">${escHtml(cmd)}</span>`;
+      continue;
+    }
+
+    if (ch === '{') {
+      const grp = readTexGroup(src, i);
+      i = grp.next;
+      out += parseTex(grp.content);
+      continue;
+    }
+
+    if (ch === '^' || ch === '_') {
+      let sup = null, sub = null;
+      while (i < src.length) {
+        while (i < src.length && /\s/.test(src[i])) i++;
+        if (src[i] === '^' && sup === null) {
+          const g = readTexGroup(src, i + 1);
+          sup = parseTex(g.content);
+          i = g.next;
+        } else if (src[i] === '_' && sub === null) {
+          const g = readTexGroup(src, i + 1);
+          sub = parseTex(g.content);
+          i = g.next;
+        } else {
+          break;
+        }
+      }
+      if (sup !== null && sub !== null) {
+        out += `<span class="m-scripts"><sup>${sup}</sup><sub>${sub}</sub></span>`;
+      } else if (sup !== null) {
+        out += `<sup>${sup}</sup>`;
+      } else if (sub !== null) {
+        out += `<sub>${sub}</sub>`;
+      }
+      continue;
+    }
+
+    if (ch === '\'') { out += '′'; i++; continue; }
+    if (ch === '-') { out += '<span class="m-bin">−</span>'; i++; continue; }
+    if (ch === '+' || ch === '=' || ch === '<' || ch === '>') {
+      out += `<span class="m-bin">${escHtml(ch)}</span>`;
+      i++;
+      continue;
+    }
+    if (ch === ',') { out += ',<span class="m-comma"></span>'; i++; continue; }
+    if (/[A-Za-z]/.test(ch)) { out += `<var>${ch}</var>`; i++; continue; }
+    out += escHtml(ch);
+    i++;
+  }
+  return out;
+}
+
+function renderTex(tex, isDisplay = false) {
+  const inner = parseTex(tex.trim());
+  return isDisplay
+    ? `<div class="math-block" role="math">${inner}</div>`
+    : `<span class="math-inline">${inner}</span>`;
+}
+
+// ---------------------------------------------------------------------------
 // 1. Discover Markdown files (single file OR multi-page directory)
 // ---------------------------------------------------------------------------
 const GROUP_ORDER = ['Overview', 'Architecture', 'Guide', 'Concepts'];
@@ -192,6 +405,17 @@ function discoverDocs() {
   }
   walk(rootDir);
 
+  const indexOrder = new Map();
+  const rootIndexPath = path.join(rootDir, 'index.md');
+  if (fs.existsSync(rootIndexPath)) {
+    const idxRaw = fs.readFileSync(rootIndexPath, 'utf8');
+    let order = 0;
+    for (const m of idxRaw.matchAll(/\[[^\]]+\]\(([^)#]+\.md)(?:#[^)]*)?\)/gi)) {
+      const targetRel = path.relative(rootDir, path.resolve(rootDir, m[1])).replace(/\\/g, '/');
+      if (!indexOrder.has(targetRel)) indexOrder.set(targetRel, order++);
+    }
+  }
+
   const rankFile = relKey => {
     const base = path.basename(relKey).toLowerCase();
     if (base === 'index.md') return 0;
@@ -204,6 +428,9 @@ function discoverDocs() {
     const gb = GROUP_ORDER.indexOf(b.group);
     const gDiff = (ga === -1 ? 99 : ga) - (gb === -1 ? 99 : gb);
     if (gDiff !== 0) return gDiff;
+    const ia = indexOrder.has(a.relKey) ? indexOrder.get(a.relKey) : 9999;
+    const ib = indexOrder.has(b.relKey) ? indexOrder.get(b.relKey) : 9999;
+    if (ia !== ib) return ia - ib;
     const rDiff = rankFile(a.relKey) - rankFile(b.relKey);
     if (rDiff !== 0) return rDiff;
     return a.relKey.localeCompare(b.relKey);
@@ -287,17 +514,31 @@ function parseDocument(entry) {
 
   const toc = [];
   let docTitle = path.basename(relKey, '.md');
+  let hasDocTitle = false;
 
   function renderInline(str) {
     const codeSpans = [];
+    const mathSpans = [];
     let s = str.replace(/`([^`]+)`/g, (_, c) => {
       const idx = codeSpans.push(c) - 1;
       return `\x00CODE${idx}\x00`;
     });
+    s = s.replace(/\\\$/g, '\x00DOLLAR\x00');
+    s = s.replace(/\$\$([^$\n]+?)\$\$/g, (_, tex) => {
+      const idx = mathSpans.push(renderTex(tex, true)) - 1;
+      return `\x00MATH${idx}\x00`;
+    });
+    s = s.replace(/\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (_, tex) => {
+      const idx = mathSpans.push(renderTex(tex, false)) - 1;
+      return `\x00MATH${idx}\x00`;
+    });
     s = escHtml(s);
 
     s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, rawLabel, target) => {
-      const label = rawLabel.replace(/\x00CODE(\d+)\x00/g, (__, i) => `<code>${escHtml(codeSpans[Number(i)])}</code>`);
+      const label = rawLabel
+        .replace(/\x00CODE(\d+)\x00/g, (__, i) => `<code>${escHtml(codeSpans[Number(i)])}</code>`)
+        .replace(/\x00MATH(\d+)\x00/g, (__, i) => mathSpans[Number(i)])
+        .replace(/\x00DOLLAR\x00/g, '$');
       if (target.startsWith('#ref-')) {
         const refId = target.slice(1);
         if (refs[refId]) {
@@ -330,7 +571,13 @@ function parseDocument(entry) {
     s = s.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
     s = s.replace(/&lt;br\s*\/?&gt;/gi, '<br/>');
     s = s.replace(/\x00CODE(\d+)\x00/g, (_, i) => `<code>${escHtml(codeSpans[Number(i)])}</code>`);
+    s = s.replace(/\x00MATH(\d+)\x00/g, (_, i) => mathSpans[Number(i)]);
+    s = s.replace(/\x00DOLLAR\x00/g, '$');
     return s;
+  }
+
+  for (const t of Object.values(terms)) {
+    t.defHtml = renderInline(t.def);
   }
 
   function parseBody(mdText) {
@@ -341,6 +588,56 @@ function parseDocument(entry) {
       const line = lines[i];
       if (!line.trim() || /^<a\s+id="[^"]+"><\/a>\s*$/.test(line.trim())) { i++; continue; }
       if (/^---+\s*$/.test(line.trim())) { out.push('<hr class="section-rule"/>'); i++; continue; }
+
+      if (/^<details(?:\s+open)?>\s*$/i.test(line.trim())) {
+        const isOpen = /\bopen\b/i.test(line.trim());
+        const buf = [];
+        i++;
+        while (i < lines.length && !/^<\/details>\s*$/i.test(lines[i].trim())) {
+          buf.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        const rawInner = buf.join('\n').trim();
+        let summaryText = '심화 보기';
+        let bodyText = rawInner;
+        const sm = rawInner.match(/^<summary>([\s\S]*?)<\/summary>([\s\S]*)$/i);
+        if (sm) {
+          summaryText = sm[1].replace(/<\/?strong>/gi, '').trim();
+          bodyText = sm[2].trim();
+        }
+        out.push(
+          `<details class="deep-dive"${isOpen ? ' open' : ''}>` +
+            `<summary class="deep-dive-sum"><span class="dd-caret" aria-hidden="true"></span><span>${renderInline(summaryText)}</span></summary>` +
+            `<div class="deep-dive-body">${parseBody(bodyText)}</div>` +
+          `</details>`
+        );
+        continue;
+      }
+
+      if (line.trim().startsWith('$$')) {
+        const trimmed = line.trim();
+        if (trimmed.length > 4 && trimmed.endsWith('$$')) {
+          out.push(renderTex(trimmed.slice(2, -2), true));
+          i++;
+          continue;
+        }
+        const buf = [];
+        const firstRest = trimmed.slice(2).trim();
+        if (firstRest) buf.push(firstRest);
+        i++;
+        while (i < lines.length && !lines[i].trim().endsWith('$$')) {
+          buf.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) {
+          const endRest = lines[i].trim().slice(0, -2).trim();
+          if (endRest) buf.push(endRest);
+          i++;
+        }
+        out.push(renderTex(buf.join('\n'), true));
+        continue;
+      }
 
       if (line.trim().startsWith('```')) {
         const lang = line.trim().slice(3).trim().split(/\s+/)[0] || 'text';
@@ -359,7 +656,7 @@ function parseDocument(entry) {
         const plain = rawText.replace(/`/g, '');
         const secId = slugify(plain);
         if (level === 1) {
-          docTitle = plain;
+          if (!hasDocTitle) { docTitle = plain; hasDocTitle = true; }
           out.push(`<h1 id="${escHtml(secId)}">${renderInline(rawText)}</h1>`);
         } else {
           if (level === 2) toc.push({ id: secId, text: plain });
@@ -429,7 +726,7 @@ function parseDocument(entry) {
       }
 
       const p = [];
-      while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|>|---|```|\||-\s|\d+\.\s|!\[|<a\s)/.test(lines[i].trim())) {
+      while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|>|---|```|\$\$|\||-\s|\d+\.\s|!\[|<a\s|<details\b|<\/details>)/i.test(lines[i].trim())) {
         p.push(lines[i].trim());
         i++;
       }
@@ -843,6 +1140,114 @@ function renderHtmlPage(doc) {
   .prose a { color: var(--blue); text-decoration: none; font-weight: 600; }
   .prose a:hover { text-decoration: underline; }
   .prose hr.section-rule { border: 0; border-top: 1px solid var(--hair); margin: 28px 0; }
+  .deep-dive {
+    margin: 14px 0 18px;
+    border: 1px solid var(--hair);
+    border-radius: 9px;
+    background: var(--bg-soft);
+    overflow: hidden;
+  }
+  .deep-dive-sum {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    cursor: pointer;
+    user-select: none;
+    font: 600 13.5px/1.4 var(--font-sans);
+    color: var(--navy);
+  }
+  .deep-dive-sum::-webkit-details-marker { display: none; }
+  .deep-dive-sum:hover { background: var(--blue-fill); }
+  .dd-caret {
+    width: 0;
+    height: 0;
+    border-top: 4.5px solid transparent;
+    border-bottom: 4.5px solid transparent;
+    border-left: 6px solid var(--blue);
+    transition: transform 0.14s ease;
+    flex-shrink: 0;
+  }
+  .deep-dive[open] > .deep-dive-sum .dd-caret { transform: rotate(90deg); }
+  .deep-dive-body {
+    padding: 12px 16px 6px;
+    border-top: 1px solid var(--hair);
+    background: var(--bg);
+    font-size: 14.3px;
+  }
+
+  /* Zero-dependency Offline Math Typography */
+  .math-inline, .math-block {
+    font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', Georgia, 'Times New Roman', serif;
+    font-style: normal;
+  }
+  .math-block {
+    margin: 16px 0 18px;
+    padding: 14px 18px;
+    border-radius: 8px;
+    background: var(--bg-soft);
+    border: 1px solid var(--hair);
+    text-align: center;
+    font-size: 17px;
+    line-height: 1.9;
+    overflow-x: auto;
+  }
+  .math-inline { font-size: 1.03em; }
+  .math-inline var, .math-block var { font-style: italic; }
+  .m-text, .m-op { font-style: normal; font-family: var(--font-sans); font-size: 0.92em; }
+  .m-op { margin-right: 0.14em; }
+  .m-bf { font-weight: 700; font-style: normal; }
+  .m-bb { font-style: normal; font-weight: 600; }
+  .m-bin { margin: 0 0.2em; }
+  .m-comma { display: inline-block; width: 0.18em; }
+  .m-sp { display: inline-block; width: 0.18em; }
+  .m-quad { display: inline-block; width: 1em; }
+  .m-qquad { display: inline-block; width: 2em; }
+  .m-delim { font-size: 1.15em; vertical-align: -0.04em; }
+  .m-bigop { font-size: 1.35em; vertical-align: -0.1em; margin-right: 0.08em; }
+  .m-frac {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    vertical-align: middle;
+    margin: 0 0.16em;
+    line-height: 1.15;
+    font-size: 0.92em;
+  }
+  .m-num { padding: 0 4px 2px; border-bottom: 1.2px solid currentColor; }
+  .m-den { padding: 2px 4px 0; }
+  .m-sqrt-wrap { display: inline-flex; align-items: baseline; }
+  .m-rad { font-size: 1.08em; margin-right: 1px; }
+  .m-sqrt { border-top: 1.2px solid currentColor; padding: 1px 2px 0; }
+  .m-scripts {
+    display: inline-flex;
+    flex-direction: column;
+    vertical-align: middle;
+    line-height: 1;
+    margin: 0 0.08em;
+    text-align: left;
+  }
+  .m-scripts sup, .m-scripts sub { position: static; font-size: 0.7em; line-height: 1.08; }
+  .m-under {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    vertical-align: top;
+    margin: 0 0.12em;
+    line-height: 1.2;
+  }
+  .m-under-brace {
+    width: 100%;
+    height: 6px;
+    border-bottom: 1.5px solid var(--blue);
+    border-left: 1.5px solid var(--blue);
+    border-right: 1.5px solid var(--blue);
+    border-bottom-left-radius: 4px;
+    border-bottom-right-radius: 4px;
+    margin: 2px 0;
+  }
+  .m-under-label { font-size: 0.74em; color: var(--blue); }
   .prose code {
     font-family: var(--font-mono);
     font-size: 0.87em;
@@ -1392,7 +1797,7 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     const t = TERMS[btn.dataset.term];
     if (!t) return;
     tpTitle.textContent = t.term;
-    tpBody.textContent = t.def;
+    tpBody.innerHTML = t.defHtml || esc(t.def);
     pop.classList.add('open');
     const rect = btn.getBoundingClientRect();
     pop.style.top = Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 8) + 'px';

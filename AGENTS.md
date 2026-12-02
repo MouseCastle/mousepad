@@ -6,7 +6,7 @@
 
 문서 작성 요청을 받으면 작성에 앞서 반드시 아래 순서를 따릅니다.
 
-1. **작업 분류 · 규모 · 출력 포맷 · 언어 판별**: 요청이 아래 4개 분류 중 어디에 해당하는지(복합 허용), 단일 문서로 충분한지 아니면 범위가 방대해 분리 방식을 먼저 물어야 하는지(`rules/00-core.md` 5절), 출력 포맷(`.md` + 반응형 `.html` 병행 vs Standalone `<canvas>` `.html`)과 작성 언어(`ko`/`en`)를 판별합니다.
+1. **작업 분류 · 규모 · 출력 포맷 · 언어 판별**: 요청이 아래 4개 분류 중 어디에 해당하는지(복합 허용), 단일 문서로 충분한지 아니면 범위가 방대해 분리 방식을 먼저 물어야 하는지(`rules/00-core.md` 5절), 출력 포맷(`.md` + 반응형 `.html` 병행 vs Standalone `<canvas>` `.html` vs 하이브리드 — `rules/00-core.md` 4절 · `rules/categories/visualization.md` 4.1절 기준)과 작성 언어(`ko`/`en`)를 판별합니다.
 2. **공통 규칙 및 언어별 윤문 규칙 선행 로드**: [`rules/00-core.md`](./rules/00-core.md)와 작성 언어에 맞는 윤문 규칙([`rules/language/ko.md`](./rules/language/ko.md) 또는 [`rules/language/en.md`](./rules/language/en.md))을 먼저 읽습니다.
 3. **분류별 규칙 선택 로드**: 아래 라우팅 테이블에 따라 요청과 관련된 분류 규칙(`rules/categories/`)만 선택적으로 읽습니다. (`templates/`는 고정 틀이 아닌 선택 참고용 골격이며, 단원·탭 개수는 주제의 개념 흐름에 따라 자유롭게 설계합니다.)
 4. **시각화·렌더링 도구 확인**: 인터랙티브 HTML 또는 설명형 SVG 도식을 작성할 때는 [`rules/categories/visualization.md`](./rules/categories/visualization.md)와 해당 모듈([`tools/visual/canvas-primitives.js`](./tools/visual/canvas-primitives.js), [`tools/visual/svg-primitives.mjs`](./tools/visual/svg-primitives.mjs), [`tools/render/md-to-html.mjs`](./tools/render/md-to-html.mjs))을 활용합니다. `.md` 원본에 `#ref-*` / `#term-*` 앵커와 SVG를 작성한 뒤 `md-to-html.mjs`로 고정 품질 반응형 `.html`을 함께 생성할 수 있습니다.

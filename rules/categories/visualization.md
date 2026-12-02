@@ -42,9 +42,22 @@
 - **용어 툴팁과 접이식 심화 분리**:
   - 본문의 도메인 용어는 호버·클릭 가능한 인라인 툴팁으로 즉시 풀이를 제공하고, 수식 증명·최악 케이스·구현 세목은 접이식 `<details>` 영역으로 분리합니다.
 
-## 4. 크로스 플랫폼 드로잉 · 품질 고정 기준
+## 4. 정적 SVG vs 동적 `<canvas>` 선택 및 크로스 플랫폼 품질 기준
 
-플랫폼(Claude Code, Codex, Antigravity, Gemini CLI)에 관계없이 동일한 그림 품질을 재현하기 위해 아래 구현·검증 기준을 따릅니다.
+플랫폼(Claude Code, Codex, Antigravity, Gemini CLI)에 관계없이 동일한 그림 품질을 재현하고, 정적 도식과 동적 애니메이션을 목적에 맞게 선택하기 위해 아래 기준을 따릅니다.
+
+### 4.1 정적 SVG vs 동적 `<canvas>` 애니메이션 선택 기준
+
+정적 그림 1장으로 3초 안에 이해되는 구조에 장식용 움직임을 넣기 위해 `<canvas>`를 남용하지 않습니다. 반대로 **아래 4가지 조건 중 하나라도 이해의 핵심이라면 정적 도식 여러 장으로 억지로 풀어 쓰지 않고 `<canvas>` 애니메이션(`tools/visual/canvas-primitives.js`)을 적극 선택(또는 하이브리드로 병행 제안)**합니다.
+
+| 판단 기준 | **정적 SVG** (`svg-primitives.mjs`) | **동적 `<canvas>` 애니메이션** (`canvas-primitives.js`) |
+| :--- | :--- | :--- |
+| **시간축 · 상태 누적** | 한 프레임의 정지 구조·경계·Shape 변환·정량 비교만으로 완결될 때 | 입력·요청·블록이 스텝별로 쌓이며 버퍼·캐시·큐·메모리 상태가 누적·해제되는 과정이 핵심일 때 |
+| **파라미터 조작 (What-If)** | 고정된 대표 조건 1~2개의 대비로 충분할 때 | 슬라이더·토글로 크기·길이·배치·임계값을 바꿀 때 병목과 결과가 즉시 재계산·재렌더링되어야 직관이 설 때 |
+| **실시간 대비 (Race)** | 정적 면적·높이·경로 차이로 우열이 바로 읽힐 때 | Before/After 두 방식의 왕복 횟수, 대기 지연, 처리량 격차를 같은 시간축에서 나란히 체감시킬 때 |
+| **문서 성격 · 활용** | 핸드북 본편, Git diff, PDF 인쇄, 장기 레퍼런스 | 인터랙티브 시뮬레이터, 발표·강의 데모, 핵심 메커니즘 체험 페이지 (`demos/<topic>.html` 하이브리드 병행 포함) |
+
+### 4.2 크로스 플랫폼 드로잉 · 품질 고정 기준
 
 - **외부 의존성 0개 (Standalone Offline)**:
   - HTML 문서는 외부 CDN에 의존하지 않는 단일 오프라인 파일로 작성합니다.
@@ -58,4 +71,4 @@
 - **공통 드로잉 · 렌더링 모듈 활용**:
   - **HTML 인터랙티브 문서**: [`tools/visual/canvas-primitives.js`](../../tools/visual/canvas-primitives.js)의 `readPalette()`(색약 배려 기본 축 + Light/Dark 동기화), `prepHiDPI()`(`devicePixelRatio` 보정), `Box` / `drawOrthogonalArrow()`, `createActiveLoop()`(활성 화면 전용 `dt` 클램핑 루프), `bindTermPopover()`를 인라인·적용합니다.
   - **Markdown 설명형 SVG**: [`tools/visual/svg-primitives.mjs`](../../tools/visual/svg-primitives.mjs)의 `SvgCanvas`, `projectionRibbon()`(확대/축소·추출 리본), `drawOrthogonalArrow()`, 내장 레이아웃 린터(최소 글자 크기·박스 넘침·영역 이탈·텍스트 겹침·사선 경고)를 활용해 경고 0건으로 생성합니다.
-  - **Markdown → 고정 품질 반응형 HTML 변환**: [`tools/render/md-to-html.mjs`](../../tools/render/md-to-html.mjs)로 `.md` + `./figs/*.svg`를 단일 오프라인 `.html`로 변환하면 화면 폭 최대 활용, 확대·축소·패닝 SVG 뷰어(전체 화면 보기 포함), 클릭형 Floating Code Window(구문 강조 · 동적 폭 · 고정/드래그), Light/Dark 토글, PDF 인쇄 부록까지 파서 편차 없이 일관되게 제공됩니다.
+  - **Markdown → 고정 품질 반응형 HTML 변환**: [`tools/render/md-to-html.mjs`](../../tools/render/md-to-html.mjs)로 `.md` + `./figs/*.svg`를 독립 오프라인 `.html`(+ 공유 `nav.js` 동적 트리, 단독 열람 폴백)로 변환하면 오프라인 수식, 접이식 `<details>`, 확대·축소·패닝 SVG 뷰어, 클릭형 Floating Code Window, Light/Dark 토글, PDF 인쇄 부록까지 파서 편차 없이 일관되게 제공됩니다.
