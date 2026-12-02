@@ -1,6 +1,6 @@
 # deck-rules
 
-어떤 개발·학습 환경에서든 GitHub에서 clone하여 **동일한 품질, 구조, 어투의 기술 문서**를 생성할 수 있도록 설계된 에이전트 기반 문서 작성 룰셋(Toolset)입니다.
+어떤 개발·학습 환경에서든 GitHub에서 clone하여 **동일한 품질, 논리적 빌드업, 어투, 시각화 수준**의 기술 문서를 생성할 수 있도록 설계된 에이전트 기반 문서 작성 룰셋(Toolset)입니다.
 
 ## 지원 에이전트 플랫폼
 
@@ -18,25 +18,28 @@ deck-rules/
 ├── CLAUDE.md                   # Claude Code 진입점
 ├── GEMINI.md                   # Antigravity / Gemini CLI 진입점
 ├── rules/
-│   ├── 00-core.md              # 공통 핵심 원칙 (어투, 사실 검증, 구조, 표기법)
+│   ├── 00-core.md              # 공통 정성적 원칙 (논리 빌드업, 어투, 용어 계층화, 포맷 선택)
 │   ├── 01-code-analysis.md     # [분류 1] 코드 분석 규칙
 │   ├── 02-library-study.md     # [분류 2] 라이브러리 학습 규칙
 │   ├── 03-engineering.md       # [분류 3] 공학적 학습 및 설명 규칙
-│   └── 04-visualization.md     # [분류 4] 시각화 자료 작성 규칙
-├── templates/
-│   ├── code-analysis.md        # 코드 분석 문서 템플릿
-│   ├── library-study.md        # 라이브러리 학습 문서 템플릿
-│   ├── engineering.md          # 공학적 학습·설명 문서 템플릿
-│   └── visualization.md        # 시각화 자료 문서 템플릿
+│   └── 04-visualization.md     # [분류 4] 시각화 및 인터랙티브 HTML UX 규칙
+├── tools/
+│   └── canvas-primitives.js    # 크로스 플랫폼 HiDPI Canvas·테마 동기화·애니메이션·툴팁 공용 프리미티브
+├── templates/                  # 분류별 선택 참고 골격 (고정 틀 아님)
+│   ├── code-analysis.md
+│   ├── library-study.md
+│   ├── engineering.md
+│   └── visualization.md
 └── checklists/
-    └── quality-gate.md         # 작성 완료 전 자가 검증 체크리스트
+    └── quality-gate.md         # 작성 완료 전 정성적 자가 검증 체크리스트
 ```
 
 ## 설계 원칙
 
-1. **단일 진실 공급원 (SSOT)**: 핵심 지침을 `AGENTS.md`와 `rules/`에 집중하여 플랫폼 간 규칙 불일치를 방지합니다.
-2. **점진적 공개 (Progressive Disclosure)**: 모든 규칙을 한 번에 주입하지 않고, `00-core.md` + 작업에 해당하는 분류 규칙만 선택적으로 로드합니다.
-3. **깨끗한 저장소 유지**: 이 저장소는 오직 룰셋·템플릿·체크리스트만 포함하며, 테스트 데이터나 생성된 결과 문서로 오염시키지 않습니다.
+1. **정성적 원칙 중심**: 고정 탭 수나 경직된 틀을 강제하지 않고, 개념 의존성·가독성·시각적 호흡 같은 범용 품질 원칙을 정의합니다.
+2. **단일 진실 공급원 (SSOT) + 점진적 공개**: `AGENTS.md`를 중심으로 필요한 분류 규칙과 도구만 선택 로드합니다.
+3. **크로스 플랫폼 시각화 일관성**: `rules/04-visualization.md`와 `tools/canvas-primitives.js`를 통해 플랫폼이 달라져도 동일한 오프라인 인터랙티브 HTML 품질을 재현합니다.
+4. **깨끗한 저장소 유지**: 룰셋·도구·체크리스트만 버전 관리하며 테스트 산출물이나 임시 파일로 오염시키지 않습니다.
 
 ## 사용 방법
 
