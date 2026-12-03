@@ -80,7 +80,7 @@
 - **직교 라우팅 · 비례 `viewBox` · 자동 레이아웃 품질 점검**:
   - 연결선은 특별한 궤적·아크 표현이 아닌 한 **수평·수직 직교 라우팅**을 기본으로 하며, `Box` 상대 좌표(`l, t, r, b, cx, cy`)에 정렬합니다.
   - 2~3개 영역의 간결한 도식에 과도하게 넓은 `viewBox`(예: `1200px` 이상)를 잡아 본문 임베드 시 글자가 축소되지 않도록, 내용에 맞는 밀도 있는 `viewBox`(예: `760~960px`)로 내부 공간을 최대한 활용하거나 도식을 분리합니다.
-  - 생성된 도식은 **최소 가독 글자 크기 준수, 박스 폭·높이 넘침 없음, 캔버스 영역 이탈 없음, 텍스트 간 겹침 없음**을 코드 또는 스크립트로 자동 점검한 뒤 제출합니다.
+  - 생성된 도식은 **최소 가독 글자 크기 준수, 박스·타원 테두리 침범(텍스트나 내부 요소가 그룹 원·타원 밖으로 삐져나감) 없음, 인접 도형·리본·화살표 간 충분한 공간 여유(`≥ 12px`) 확보, 도형 내부 텍스트의 상하좌우 중앙 정렬, 영역 이탈·텍스트 겹침 없음**을 코드 또는 스크립트로 자동 점검한 뒤 제출합니다.
 - **공통 드로잉 · 렌더링 모듈 활용**:
   - **HTML 인터랙티브 문서**: [`tools/visual/canvas-primitives.js`](../../tools/visual/canvas-primitives.js)의 `readPalette()`(색약 배려 기본 축 + Light/Dark 동기화), `prepHiDPI()`(`devicePixelRatio` 보정), `Box` / `drawOrthogonalArrow()`, `createActiveLoop()`(활성 화면 전용 `dt` 클램핑 루프), `bindTermPopover()`를 인라인·적용합니다.
   - **Markdown 설명형 SVG**: [`tools/visual/svg-primitives.mjs`](../../tools/visual/svg-primitives.mjs)의 `SvgCanvas`와 비-박스 인포그래픽·기하 프리미티브(`scatterZone`, `dataPoint`, `smoothCurve`, `glyph`, `calloutNote`, `propBar`, `lanes`, `isoBlock`, `docIcon`, `cylinder`, `panelWindow`, `projectionRibbon`, `legend`, `group`, 인라인 `**bold**`/`{{accent}}`), 내장 레이아웃 린터(최소 글자 크기·박스 넘침·영역 이탈·텍스트 겹침·사선 경고)를 활용해 경고 0건으로 생성합니다.

@@ -668,7 +668,7 @@ function parseDocument(entry) {
         if (/^\[!(WARNING|CAUTION)\]/i.test(qText) || /^\*\*(주의|경고|함정|위험)/.test(qText)) {
           calloutCls = 'callout is-warn';
           qText = qText.replace(/^\[!(WARNING|CAUTION)\]\s*/i, '');
-        } else if (/^\[!(TIP|IMPORTANT)\]/i.test(qText) || /^\*\*(팁|핵심|원칙|요약|포인트)/.test(qText)) {
+        } else if (/^\[!(TIP|IMPORTANT)\]/i.test(qText) || /^\*\*(팁|핵심|원칙|요약|포인트|관전\s*포인트)/.test(qText)) {
           calloutCls = 'callout is-tip';
           qText = qText.replace(/^\[!(TIP|IMPORTANT)\]\s*/i, '');
         } else if (/^\[!NOTE\]/i.test(qText) || /^\*\*(참고|사례|워크숍|관점|배경)/.test(qText)) {
@@ -706,7 +706,24 @@ function parseDocument(entry) {
       }
 
       if (line.trim().startsWith('|') && i + 1 < lines.length && /^\|\s*:?-+:?\s*\|/.test(lines[i + 1].trim())) {
-        const parseRow = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+        const parseRow = r => {
+          const inner = r.trim().replace(/^\||\|$/g, '');
+          const cells = [];
+          let cur = '', inTick = false, inMath = false;
+          for (let k = 0; k < inner.length; k++) {
+            const ch = inner[k];
+            if (ch === '\\' && k + 1 < inner.length) {
+              if (inner[k + 1] === '|') { cur += '|'; k++; continue; }
+              cur += ch + inner[k + 1]; k++; continue;
+            }
+            if (ch === '`' && !inMath) { inTick = !inTick; cur += ch; continue; }
+            if (ch === '$' && !inTick) { inMath = !inMath; cur += ch; continue; }
+            if (ch === '|' && !inTick && !inMath) { cells.push(cur.trim()); cur = ''; continue; }
+            cur += ch;
+          }
+          cells.push(cur.trim());
+          return cells;
+        };
         const headers = parseRow(line);
         i += 2;
         const rows = [];

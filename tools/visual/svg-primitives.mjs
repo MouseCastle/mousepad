@@ -103,6 +103,8 @@ export class SvgCanvas {
     this.defs = [];
     this.warnings = [];
     this._texts = [];
+    this._strokedEllipses = [];
+    this._ribbons = [];
   }
 
   _checkBounds(b, what) {
@@ -164,7 +166,7 @@ export class SvgCanvas {
     const opAttr = opacity < 1 ? ` opacity="${opacity}"` : '';
 
     lines.forEach((ln, i) => {
-      const base = y + i * lh + size * 0.9;
+      const base = y + i * lh + size * 0.82;
       const runs = this._parseRuns(ln, color, bold, mono);
       if (runs.length === 1 && !runs[0].mono && runs[0].color === color && runs[0].bold === bold) {
         const ff = mono ? FONT_MONO : FONT_SANS;
@@ -178,7 +180,8 @@ export class SvgCanvas {
       }
     });
     const bxX = align === 'l' || !w ? x : (align === 'c' ? x + (w - maxW) / 2 : x + w - maxW);
-    const b = new Box(bxX, y, maxW, lh * lines.length);
+    const visualH = (lines.length - 1) * lh + size * 0.92;
+    const b = new Box(bxX, y, maxW, visualH);
     this._checkBounds(b, `text "${stripInlineMarks(str).slice(0, 18)}"`);
     if (track) this._texts.push({ b, s: stripInlineMarks(str).replace(/\n/g, ' ').slice(0, 24) });
     return b;
@@ -218,6 +221,7 @@ export class SvgCanvas {
     const op = opacity < 1 ? ` opacity="${opacity}"` : '';
     const st = edge === 'none' ? 'none' : edge;
     this.els.push(`<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="${fill}" stroke="${st}" stroke-width="${lw}"${da}${op}/>`);
+    if (st !== 'none') this._strokedEllipses.push({ cx, cy, rx, ry });
     return new Box(cx - rx, cy - ry, rx * 2, ry * 2);
   }
 
@@ -294,7 +298,7 @@ export class SvgCanvas {
     this.polygon([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], { fill: front, edge, lw });
     if (label) {
       const lines = String(label).split('\n');
-      const th = lines.length * size * 1.36;
+      const th = (lines.length - 1) * (size * 1.38) + size * 0.88;
       this.text(x + 4, y + (h - th) / 2, label, { size, color: labelColor, bold: true, align: 'c', w: w - 8, track: false });
     }
     return new Box(x, y - dy, w + dx, h + dy);
@@ -305,10 +309,13 @@ export class SvgCanvas {
   // -------------------------------------------------------------------------
 
   /** Soft translucent territory zone (organic background grouping without boxy cards). */
-  scatterZone(cx, cy, rx, ry, label = '', { fill = PALETTE.blueFill, edge = 'none', opacity = 0.6, labelColor = PALETTE.muted, labelPos = 'top', size = 11 } = {}) {
+  scatterZone(cx, cy, rx, ry, label = '', { fill = PALETTE.blueFill, edge = 'none', opacity = 0.6, labelColor = PALETTE.muted, labelPos = 'above', size = 11 } = {}) {
     this.ellipse(cx, cy, rx, ry, { fill, edge, dash: edge !== 'none', lw: 1.0, opacity });
     if (label) {
-      const ly = labelPos === 'bottom' ? cy + ry - size * 1.6 : cy - ry + 8;
+      let ly = cy - ry - size * 1.45;
+      if (labelPos === 'below') ly = cy + ry + 6;
+      else if (labelPos === 'top' || labelPos === 'inside-top') ly = cy - ry + 12;
+      else if (labelPos === 'bottom' || labelPos === 'inside-bottom') ly = cy + ry - size * 1.8;
       this.ctext(cx, ly, label, { size, color: labelColor, bold: true, track: true });
     }
     return new Box(cx - rx, cy - ry, rx * 2, ry * 2);
@@ -373,9 +380,18 @@ export class SvgCanvas {
   /** Clean unboxed annotation connected to a target coordinate via a thin leader line & dot. */
   calloutNote(x, y, targetX, targetY, str, { color = PALETTE.sub, dotColor = PALETTE.blue, size = 11.2, bold = false, align = 'l', w = null } = {}) {
     const tb = this.text(x, y, str, { size, color, bold, align, w });
-    const anchorX = targetX < tb.l ? tb.l - 4 : (targetX > tb.r ? tb.r + 4 : tb.cx);
-    const anchorY = tb.cy;
-    this.polyline([[anchorX, anchorY], [targetX, targetY]], { color: PALETTE.grayEdge, w: 1.0, dash: false });
+    let anchorX = tb.cx, anchorY = tb.cy;
+    if (targetY < tb.t - 6 && targetX >= tb.l - 12 && targetX <= tb.r + 12) {
+      anchorX = Math.max(tb.l + 8, Math.min(tb.r - 8, targetX));
+      anchorY = tb.t - 3;
+    } else if (targetY > tb.b + 6 && targetX >= tb.l - 12 && targetX <= tb.r + 12) {
+      anchorX = Math.max(tb.l + 8, Math.min(tb.r - 8, targetX));
+      anchorY = tb.b + 3;
+    } else {
+      anchorX = targetX < tb.l ? tb.l - 5 : (targetX > tb.r ? tb.r + 5 : tb.cx);
+      anchorY = tb.cy;
+    }
+    this.polyline([[anchorX, anchorY], [targetX, targetY]], { color: PALETTE.grayEdge, w: 1.0 });
     this.els.push(`<circle cx="${targetX.toFixed(1)}" cy="${targetY.toFixed(1)}" r="3.2" fill="${dotColor}"/>`);
     return tb;
   }
@@ -449,7 +465,8 @@ export class SvgCanvas {
       const r = idx === 0 || idx === segments.length - 1 ? rx : 0;
       this.els.push(`<rect x="${cx.toFixed(1)}" y="${y.toFixed(1)}" width="${sw.toFixed(1)}" height="${h.toFixed(1)}" rx="${r}" fill="${fill}" stroke="${edge}" stroke-width="1"/>`);
       if (seg.label && estimateTextWidth(seg.label, size) <= sw - 8) {
-        this.text(cx + 4, y + (h - size * 1.35) / 2, seg.label, { size, color, bold: true, align: 'c', w: sw - 8, track: false });
+        const th = size * 0.88;
+        this.text(cx + 4, y + (h - th) / 2, seg.label, { size, color, bold: true, align: 'c', w: sw - 8, track: false });
       }
       cx += sw;
     });
@@ -555,11 +572,11 @@ export class SvgCanvas {
     if (str) {
       if (size < MIN_FONT_PX) this.warnings.push(`box text ${size}px < ${MIN_FONT_PX}px`);
       const lines = String(str).split('\n');
-      const lh = size * 1.36;
+      const lh = size * 1.38;
       const tw = Math.max(...lines.map(l => estimateTextWidth(l, size)));
-      const th = lines.length * lh;
+      const th = (lines.length - 1) * lh + size * 0.88;
       if (tw > w - padX + 4) this.warnings.push(`text wider than box (${tw.toFixed(0)}>${(w - padX).toFixed(0)}): "${stripInlineMarks(str).replace(/\n/g, ' ').slice(0, 24)}"`);
-      if (th > h + 4) this.warnings.push(`text taller than box (${th.toFixed(0)}>${h.toFixed(0)}): "${stripInlineMarks(str).replace(/\n/g, ' ').slice(0, 24)}"`);
+      if (th > h + 2) this.warnings.push(`text taller than box (${th.toFixed(0)}>${h.toFixed(0)}): "${stripInlineMarks(str).replace(/\n/g, ' ').slice(0, 24)}"`);
       this.text(x + padX / 2, y + (h - th) / 2, str, { size, color, bold, align, w: w - padX, mono, track: false });
     }
     return b;
@@ -573,6 +590,7 @@ export class SvgCanvas {
     this.els.push(
       `<polygon points="${x1.toFixed(1)},${y1Top.toFixed(1)} ${x2.toFixed(1)},${y2Top.toFixed(1)} ${x2.toFixed(1)},${y2Bot.toFixed(1)} ${x1.toFixed(1)},${y1Bot.toFixed(1)}" fill="${fill}" stroke="${edge}" stroke-width="${lw}" opacity="${opacity}"/>`
     );
+    this._ribbons.push(new Box(Math.min(x1, x2), Math.min(y1Top, y2Top), Math.abs(x2 - x1), Math.max(y1Bot, y2Bot) - Math.min(y1Top, y2Top)));
   }
 
   badge(cx, cy, label, { r = 11, fill = PALETTE.navy, color = '#FFFFFF' } = {}) {
@@ -643,6 +661,26 @@ export class SvgCanvas {
         const a = this._texts[i].b, b = this._texts[j].b;
         if (a.l < b.r - 2 && b.l < a.r - 2 && a.t < b.b - 2 && b.t < a.b - 2) {
           this.warnings.push(`text overlap: "${this._texts[i].s}" x "${this._texts[j].s}"`);
+        }
+      }
+    }
+    // Check tracked texts straddling stroked ellipse borders
+    for (const t of this._texts) {
+      const b = t.b;
+      const pts = [[b.l, b.t], [b.r, b.t], [b.l, b.b], [b.r, b.b], [b.cx, b.cy]];
+      for (const e of this._strokedEllipses) {
+        const ds = pts.map(([px, py]) => ((px - e.cx) / e.rx) ** 2 + ((py - e.cy) / e.ry) ** 2);
+        if (Math.min(...ds) < 0.90 && Math.max(...ds) > 1.06) {
+          this.warnings.push(`text crosses ellipse border: "${t.s}"`);
+        }
+      }
+    }
+    // Check projection ribbons crowding stroked ellipses (< 6px horizontal clearance)
+    for (const r of this._ribbons) {
+      for (const e of this._strokedEllipses) {
+        const eBox = new Box(e.cx - e.rx, e.cy - e.ry, e.rx * 2, e.ry * 2);
+        if (r.t < eBox.b - 4 && r.b > eBox.t + 4 && r.l < eBox.r + 6 && r.r > eBox.l - 6) {
+          this.warnings.push(`ribbon too close to ellipse (leave >= 8px gap)`);
         }
       }
     }
