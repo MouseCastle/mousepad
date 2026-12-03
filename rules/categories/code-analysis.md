@@ -2,6 +2,7 @@
 
 > 적용 대상: 소스코드 아키텍처 파악, 진입점 → 내부 실행 흐름 추적, 설계 철학·컨벤션 정리, 심화 모듈 분석, 변경 영향 분석  
 > 관점 경계: **개발자·유지보수자(Maintainer) 관점**으로 실제 소스 구현을 추적합니다. 라이브러리 사용 레시피·상세 API 옵션 해설이 주 목적이면 [`library-study.md`](./library-study.md)와 경계를 구분해 복합 적용합니다.  
+> 구성 패턴(조합형): [`rules/patterns/code-analysis.md`](../patterns/code-analysis.md) · [`rules/patterns/core.md`](../patterns/core.md)  
 > 참고 골격(선택): [`templates/code-analysis.md`](../../templates/code-analysis.md)
 
 ## 1. 탐색 및 서술 원칙

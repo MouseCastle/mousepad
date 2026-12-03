@@ -2,6 +2,7 @@
 
 > 적용 대상: 컴퓨터과학·수학·신호처리·AI·시스템 공학 구조, 원리, 알고리즘, 최적화·트레이드오프 해설  
 > 관점 경계: **원리·설계자 관점**으로 특정 라이브러리나 저장소를 넘어서는 근본 원리·수식·트레이드오프를 다룹니다. 특정 구현체의 사용법은 [`library-study.md`](./library-study.md), 실제 소스 내부 추적은 [`code-analysis.md`](./code-analysis.md)와 경계를 구분해 복합 적용합니다.  
+> 구성 패턴(조합형): [`rules/patterns/engineering.md`](../patterns/engineering.md) · [`rules/patterns/core.md`](../patterns/core.md)  
 > 참고 골격(선택): [`templates/engineering.md`](../../templates/engineering.md)
 
 ## 1. 설명 빌드업 원칙

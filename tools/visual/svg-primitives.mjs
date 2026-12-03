@@ -2,13 +2,15 @@
  * mousepad · Zero-Dependency Explanatory SVG Primitives & Layout Linter
  *
  * Purpose:
- *   Provide a consistent, colorblind-safe (Blue/Navy vs Orange + Gray) SVG diagram builder
- *   with geometric Box anchoring, dimension expansion/contraction ribbons, orthogonal routing,
- *   and automated layout linting (min font size, box overflow, out-of-bounds, text overlap, diagonals).
+ *   Provide a rich, colorblind-safe, tone-mapped SVG vector toolkit that moves beyond
+ *   generic text-in-boxes diagrams: coordinate data points, translucent territory zones,
+ *   smooth Bezier curves & area fills, miniature structural glyphs, leader callouts,
+ *   swimlanes, proportional bars, 2.5D isometric blocks, composite icons, inline rich text,
+ *   composable translation groups, and automated layout linting.
  *
  * Usage (Node.js ESM):
  *   import { PALETTE, SvgCanvas } from './svg-primitives.mjs';
- *   const c = new SvgCanvas(1080, 320, 'my_figure');
+ *   const c = new SvgCanvas(940, 440, 'my_figure');
  *   ...
  *   const { svg, warnings } = c.render();
  */
@@ -17,7 +19,7 @@ export const FONT_SANS = "Pretendard, 'Malgun Gothic', 'Noto Sans KR', -apple-sy
 export const FONT_MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 export const MIN_FONT_PX = 11;
 
-// Colorblind-safe (Okabe-Ito aligned) semantic palette — avoids red-green reliance
+// Tone-mapped 4-role mineral palette (synchronized with md-to-html.mjs, red-green safe)
 export const PALETTE = {
   ink: '#0F172A',
   sub: '#475569',
@@ -25,18 +27,26 @@ export const PALETTE = {
   slate: '#334155',
   hair: '#E2E8F0',
   border: '#CBD5E1',
-  navy: '#002060',       // Focal anchor
-  blue: '#0072B2',       // Normal / Improved / After
-  blueFill: '#E6F2FA',
-  blueEdge: '#0072B2',
-  sky: '#56B4E9',        // Secondary accent
-  orange: '#D55E00',     // Issue / Bottleneck / Warning
-  amber: '#E07B00',
-  orangeFill: '#FDF0E5',
-  orangeEdge: '#D55E00',
-  grayFill: '#F1F5F9',
+  navy: '#13294B',       // Primary structural anchor
+  blue: '#0B6E99',       // Primary accent / link / normal
+  blueFill: '#EDF6FB',
+  blueEdge: '#0B6E99',
+  teal: '#0F766E',       // Structural sub-accent / insight
+  tealFill: '#ECF7F5',
+  tealEdge: '#0F766E',
+  plum: '#5B4B8A',       // Deep-dive / editorial note / secondary category
+  plumFill: '#F3F1FA',
+  plumEdge: '#5B4B8A',
+  sky: '#56B4E9',        // Soft secondary highlight
+  orange: '#C2590A',     // Caution / bottleneck / constraint
+  amber: '#D97706',
+  orangeFill: '#FDF3EA',
+  orangeEdge: '#C2590A',
+  grayFill: '#F4F6F9',
   grayEdge: '#94A3B8'
 };
+
+const INLINE_TOKEN_RE = /\*\*(.+?)\*\*|\{\{(.+?)\}\}|`(.+?)`/g;
 
 export function escXml(str) {
   return String(str)
@@ -46,16 +56,20 @@ export function escXml(str) {
     .replace(/"/g, '&quot;');
 }
 
+export function stripInlineMarks(str) {
+  return String(str).replace(INLINE_TOKEN_RE, (_, b, hi, c) => b ?? hi ?? c ?? '');
+}
+
 /**
- * Estimate rendered text width in px (Korean full-width ~0.96em, Latin ~0.54–0.65em).
+ * Estimate rendered text width in px (Korean full-width ~0.96em, Latin ~0.54-0.65em).
  */
 export function estimateTextWidth(str, px) {
   let em = 0;
-  for (const ch of String(str)) {
+  for (const ch of stripInlineMarks(str)) {
     const o = ch.codePointAt(0);
     if ((o >= 0xAC00 && o <= 0xD7A3) || (o >= 0x3000 && o <= 0x9FFF)) em += 0.96;
     else if (ch === ' ') em += 0.28;
-    else if ('→←↑↓·×≤≥①②③④⑤⑥—'.includes(ch)) em += 0.9;
+    else if ('→←↑↓·×≤≥①②③④⑤⑥⑦⑧⑨—▲▼'.includes(ch)) em += 0.9;
     else if ((o >= 65 && o <= 90) || 'mwMW@%'.includes(ch)) em += 0.65;
     else em += 0.54;
   }
@@ -86,6 +100,7 @@ export class SvgCanvas {
     this.H = h;
     this.name = name;
     this.els = [];
+    this.defs = [];
     this.warnings = [];
     this._texts = [];
   }
@@ -100,48 +115,451 @@ export class SvgCanvas {
     this.els.push(svgFragment);
   }
 
-  line(x1, y1, x2, y2, { color = PALETTE.border, w = 1.2, dash = false } = {}) {
-    const da = dash ? ' stroke-dasharray="5,4"' : '';
-    this.els.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="${w}"${da}/>`);
+  def(svgDefFragment) {
+    this.defs.push(svgDefFragment);
   }
 
-  text(x, y, str, { size = 12.5, color = PALETTE.ink, bold = false, align = 'l', w = null, mono = false, track = true } = {}) {
-    if (size < MIN_FONT_PX) this.warnings.push(`text ${size}px < ${MIN_FONT_PX}px: "${String(str).slice(0, 24)}"`);
+  /**
+   * Composable translation group (shifts rendered elements AND tracked text bounds by dx, dy).
+   */
+  group(dx, dy, fn) {
+    const startEl = this.els.length;
+    const startTxt = this._texts.length;
+    fn(this);
+    const body = this.els.splice(startEl).join('');
+    this.els.push(`<g transform="translate(${dx.toFixed(1)},${dy.toFixed(1)})">${body}</g>`);
+    for (let k = startTxt; k < this._texts.length; k++) {
+      const tb = this._texts[k].b;
+      this._texts[k].b = new Box(tb.x + dx, tb.y + dy, tb.w, tb.h);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Rich Text & Typography
+  // -------------------------------------------------------------------------
+  _parseRuns(line, baseColor, baseBold, baseMono) {
+    const runs = [];
+    let pos = 0;
+    const re = new RegExp(INLINE_TOKEN_RE.source, 'g');
+    let m;
+    while ((m = re.exec(line)) !== null) {
+      if (m.index > pos) runs.push({ text: line.slice(pos, m.index), color: baseColor, bold: baseBold, mono: baseMono });
+      if (m[1] !== undefined) runs.push({ text: m[1], color: baseColor, bold: true, mono: baseMono });
+      else if (m[2] !== undefined) runs.push({ text: m[2], color: PALETTE.orange, bold: true, mono: baseMono });
+      else runs.push({ text: m[3], color: PALETTE.blue, bold: baseBold, mono: true });
+      pos = m.index + m[0].length;
+    }
+    if (pos < line.length) runs.push({ text: line.slice(pos), color: baseColor, bold: baseBold, mono: baseMono });
+    return runs.length ? runs : [{ text: '', color: baseColor, bold: baseBold, mono: baseMono }];
+  }
+
+  text(x, y, str, { size = 12.5, color = PALETTE.ink, bold = false, align = 'l', w = null, mono = false, track = true, opacity = 1 } = {}) {
+    if (size < MIN_FONT_PX) this.warnings.push(`text ${size}px < ${MIN_FONT_PX}px: "${stripInlineMarks(str).slice(0, 24)}"`);
     const lines = String(str).split('\n');
     const lh = size * 1.38;
     const maxW = Math.max(...lines.map(l => estimateTextWidth(l, size)));
     const bw = w ?? maxW;
     const anchor = align === 'c' ? 'middle' : (align === 'r' ? 'end' : 'start');
     const ax = align === 'c' ? x + bw / 2 : (align === 'r' ? x + bw : x);
-    const ff = mono ? FONT_MONO : FONT_SANS;
+    const opAttr = opacity < 1 ? ` opacity="${opacity}"` : '';
 
     lines.forEach((ln, i) => {
       const base = y + i * lh + size * 0.9;
-      this.els.push(`<text x="${ax.toFixed(1)}" y="${base.toFixed(1)}" font-family="${ff}" font-size="${size}" font-weight="${bold ? 700 : 400}" fill="${color}" text-anchor="${anchor}">${escXml(ln)}</text>`);
+      const runs = this._parseRuns(ln, color, bold, mono);
+      if (runs.length === 1 && !runs[0].mono && runs[0].color === color && runs[0].bold === bold) {
+        const ff = mono ? FONT_MONO : FONT_SANS;
+        this.els.push(`<text x="${ax.toFixed(1)}" y="${base.toFixed(1)}" font-family="${ff}" font-size="${size}" font-weight="${bold ? 700 : 400}" fill="${color}" text-anchor="${anchor}"${opAttr}>${escXml(runs[0].text)}</text>`);
+      } else {
+        const spans = runs.map(r => {
+          const ff = r.mono ? ` font-family="${FONT_MONO}"` : '';
+          return `<tspan fill="${r.color}" font-weight="${r.bold ? 700 : 400}"${ff}>${escXml(r.text)}</tspan>`;
+        }).join('');
+        this.els.push(`<text x="${ax.toFixed(1)}" y="${base.toFixed(1)}" font-family="${mono ? FONT_MONO : FONT_SANS}" font-size="${size}" text-anchor="${anchor}" xml:space="preserve"${opAttr}>${spans}</text>`);
+      }
     });
     const bxX = align === 'l' || !w ? x : (align === 'c' ? x + (w - maxW) / 2 : x + w - maxW);
     const b = new Box(bxX, y, maxW, lh * lines.length);
-    this._checkBounds(b, `text "${String(str).slice(0, 18)}"`);
-    if (track) this._texts.push({ b, s: String(str).replace(/\n/g, ' ').slice(0, 24) });
+    this._checkBounds(b, `text "${stripInlineMarks(str).slice(0, 18)}"`);
+    if (track) this._texts.push({ b, s: stripInlineMarks(str).replace(/\n/g, ' ').slice(0, 24) });
     return b;
   }
 
+  /** Center-anchored text at horizontal center cx, top y. */
+  ctext(cx, y, str, opts = {}) {
+    const size = opts.size ?? 12.5;
+    const maxW = Math.max(...String(str).split('\n').map(l => estimateTextWidth(l, size)));
+    return this.text(cx - maxW / 2, y, str, { ...opts, w: maxW, align: 'c' });
+  }
+
+  // -------------------------------------------------------------------------
+  // Basic Vector Geometry
+  // -------------------------------------------------------------------------
+  line(x1, y1, x2, y2, { color = PALETTE.border, w = 1.2, dash = false, opacity = 1 } = {}) {
+    const da = dash ? (typeof dash === 'string' ? ` stroke-dasharray="${dash}"` : ' stroke-dasharray="5,4"') : '';
+    const op = opacity < 1 ? ` opacity="${opacity}"` : '';
+    this.els.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="${w}"${da}${op}/>`);
+  }
+
+  circle(cx, cy, r, { fill = '#FFFFFF', edge = PALETTE.blueEdge, lw = 1.5, dash = false, opacity = 1, label = '', labelColor = '#FFFFFF', size = 11.5, bold = true } = {}) {
+    const da = dash ? ' stroke-dasharray="4,3"' : '';
+    const op = opacity < 1 ? ` opacity="${opacity}"` : '';
+    const st = edge === 'none' ? 'none' : edge;
+    this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" stroke="${st}" stroke-width="${lw}"${da}${op}/>`);
+    const b = new Box(cx - r, cy - r, r * 2, r * 2);
+    this._checkBounds(b, 'circle');
+    if (label) {
+      this.els.push(`<text x="${cx.toFixed(1)}" y="${(cy + size * 0.36).toFixed(1)}" font-family="${FONT_SANS}" font-size="${size}" font-weight="${bold ? 700 : 400}" fill="${labelColor}" text-anchor="middle">${escXml(label)}</text>`);
+    }
+    return b;
+  }
+
+  ellipse(cx, cy, rx, ry, { fill = PALETTE.blueFill, edge = 'none', lw = 1.2, dash = false, opacity = 1 } = {}) {
+    const da = dash ? ' stroke-dasharray="5,4"' : '';
+    const op = opacity < 1 ? ` opacity="${opacity}"` : '';
+    const st = edge === 'none' ? 'none' : edge;
+    this.els.push(`<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="${fill}" stroke="${st}" stroke-width="${lw}"${da}${op}/>`);
+    return new Box(cx - rx, cy - ry, rx * 2, ry * 2);
+  }
+
+  polygon(pts, { fill = PALETTE.grayFill, edge = PALETTE.grayEdge, lw = 1.1, dash = false, opacity = 1 } = {}) {
+    const pStr = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    const da = dash ? ' stroke-dasharray="4,3"' : '';
+    const op = opacity < 1 ? ` opacity="${opacity}"` : '';
+    const st = edge === 'none' ? 'none' : edge;
+    this.els.push(`<polygon points="${pStr}" fill="${fill}" stroke="${st}" stroke-width="${lw}" stroke-linejoin="round"${da}${op}/>`);
+  }
+
+  polyline(pts, { color = PALETTE.slate, w = 1.5, dash = false, opacity = 1 } = {}) {
+    const pStr = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    const da = dash ? ' stroke-dasharray="5,4"' : '';
+    const op = opacity < 1 ? ` opacity="${opacity}"` : '';
+    this.els.push(`<polyline points="${pStr}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"${da}${op}/>`);
+  }
+
+  path(d, { fill = 'none', color = PALETTE.slate, w = 1.6, dash = false, opacity = 1 } = {}) {
+    const da = dash ? (typeof dash === 'string' ? ` stroke-dasharray="${dash}"` : ' stroke-dasharray="5,4"') : '';
+    const op = opacity < 1 ? ` opacity="${opacity}"` : '';
+    const st = color === 'none' ? 'none' : color;
+    this.els.push(`<path d="${d}" fill="${fill}" stroke="${st}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${da}${op}/>`);
+  }
+
+  /** Circular arc from startDeg to endDeg (0 deg = 3 o'clock, clockwise). */
+  arc(cx, cy, r, startDeg, endDeg, { color = PALETTE.blue, w = 2.4, fill = 'none', dash = false, head = false } = {}) {
+    const rad = deg => (deg * Math.PI) / 180;
+    const sx = cx + r * Math.cos(rad(startDeg));
+    const sy = cy + r * Math.sin(rad(startDeg));
+    const ex = cx + r * Math.cos(rad(endDeg));
+    const ey = cy + r * Math.sin(rad(endDeg));
+    const large = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
+    const sweep = endDeg >= startDeg ? 1 : 0;
+    const d = `M ${sx.toFixed(1)},${sy.toFixed(1)} A ${r.toFixed(1)},${r.toFixed(1)} 0 ${large} ${sweep} ${ex.toFixed(1)},${ey.toFixed(1)}`;
+    this.path(d, { fill, color, w, dash });
+    if (head) {
+      const tang = rad(endDeg) + (sweep ? Math.PI / 2 : -Math.PI / 2);
+      const ux = Math.cos(tang), uy = Math.sin(tang);
+      const px = -uy, py = ux;
+      const hl = 7, hw = 3.8;
+      this.polygon([
+        [ex, ey],
+        [ex - ux * hl + px * hw, ey - uy * hl + py * hw],
+        [ex - ux * hl - px * hw, ey - uy * hl - py * hw]
+      ], { fill: color, edge: 'none', lw: 0 });
+    }
+  }
+
+  /** Smooth cubic Bezier curve through pts with optional translucent area fill down to areaBaseY. */
+  smoothCurve(pts, { color = PALETTE.blue, w = 2.6, dash = false, areaFill = null, areaBaseY = null, areaOpacity = 0.35 } = {}) {
+    if (pts.length < 2) return '';
+    let d = `M ${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i];
+      const [x1, y1] = pts[i + 1];
+      const mx = ((x0 + x1) / 2).toFixed(1);
+      d += ` C ${mx},${y0.toFixed(1)} ${mx},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+    }
+    if (areaFill && areaBaseY !== null) {
+      const last = pts[pts.length - 1];
+      const first = pts[0];
+      const areaD = `${d} L ${last[0].toFixed(1)},${areaBaseY.toFixed(1)} L ${first[0].toFixed(1)},${areaBaseY.toFixed(1)} Z`;
+      this.els.push(`<path d="${areaD}" fill="${areaFill}" opacity="${areaOpacity}"/>`);
+    }
+    this.path(d, { color, w, dash });
+    return d;
+  }
+
+  /** 2.5D isometric 3-face block (front + top + right side). */
+  isoBlock(x, y, w, h, { dx = 14, dy = 9, front = PALETTE.blueFill, top = '#FFFFFF', side = '#CBE4F2', edge = PALETTE.blueEdge, lw = 1.0, label = '', labelColor = PALETTE.navy, size = 11.5 } = {}) {
+    this.polygon([[x, y], [x + w, y], [x + w + dx, y - dy], [x + dx, y - dy]], { fill: top, edge, lw });
+    this.polygon([[x + w, y], [x + w + dx, y - dy], [x + w + dx, y + h - dy], [x + w, y + h]], { fill: side, edge, lw });
+    this.polygon([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], { fill: front, edge, lw });
+    if (label) {
+      const lines = String(label).split('\n');
+      const th = lines.length * size * 1.36;
+      this.text(x + 4, y + (h - th) / 2, label, { size, color: labelColor, bold: true, align: 'c', w: w - 8, track: false });
+    }
+    return new Box(x, y - dy, w + dx, h + dy);
+  }
+
+  // -------------------------------------------------------------------------
+  // Non-Box Infographic & Data Encoding Primitives
+  // -------------------------------------------------------------------------
+
+  /** Soft translucent territory zone (organic background grouping without boxy cards). */
+  scatterZone(cx, cy, rx, ry, label = '', { fill = PALETTE.blueFill, edge = 'none', opacity = 0.6, labelColor = PALETTE.muted, labelPos = 'top', size = 11 } = {}) {
+    this.ellipse(cx, cy, rx, ry, { fill, edge, dash: edge !== 'none', lw: 1.0, opacity });
+    if (label) {
+      const ly = labelPos === 'bottom' ? cy + ry - size * 1.6 : cy - ry + 8;
+      this.ctext(cx, ly, label, { size, color: labelColor, bold: true, track: true });
+    }
+    return new Box(cx - rx, cy - ry, rx * 2, ry * 2);
+  }
+
+  /**
+   * Tufte/NYT-style coordinate data point:
+   * bubble radius encodes a 3rd dimension + unboxed typography + optional leader line.
+   */
+  dataPoint(cx, cy, label, {
+    r = 9, fill = PALETTE.blue, ring = true, ringOpacity = 0.2,
+    sublabel = '', labelPos = 'r', offset = 12,
+    color = PALETTE.ink, subColor = PALETTE.muted, size = 12, subSize = 11,
+    leader = false
+  } = {}) {
+    if (ring) {
+      this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r + 5).toFixed(1)}" fill="${fill}" opacity="${ringOpacity}"/>`);
+    }
+    this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" stroke="#FFFFFF" stroke-width="1.8"/>`);
+
+    const fullText = sublabel ? `${label}\n${sublabel}` : label;
+    const tw1 = estimateTextWidth(label, size);
+    const tw2 = sublabel ? estimateTextWidth(sublabel, subSize) : 0;
+    const tw = Math.max(tw1, tw2);
+    const th = size * 1.35 + (sublabel ? subSize * 1.35 : 0);
+
+    let lx = cx + r + offset, ly = cy - th / 2, align = 'l';
+    let lStart = [cx + r + 2, cy], lEnd = [lx - 3, cy];
+    if (labelPos === 'l') {
+      lx = cx - r - offset - tw; ly = cy - th / 2; align = 'r';
+      lStart = [cx - r - 2, cy]; lEnd = [lx + tw + 3, cy];
+    } else if (labelPos === 't') {
+      lx = cx - tw / 2; ly = cy - r - offset - th; align = 'c';
+      lStart = [cx, cy - r - 2]; lEnd = [cx, ly + th + 2];
+    } else if (labelPos === 'b') {
+      lx = cx - tw / 2; ly = cy + r + offset; align = 'c';
+      lStart = [cx, cy + r + 2]; lEnd = [cx, ly - 2];
+    } else if (labelPos === 'tr') {
+      lx = cx + r + offset; ly = cy - r - th + 2; align = 'l';
+      lStart = [cx + r * 0.7, cy - r * 0.7]; lEnd = [lx - 3, ly + size * 0.7];
+    } else if (labelPos === 'br') {
+      lx = cx + r + offset; ly = cy + r - 4; align = 'l';
+      lStart = [cx + r * 0.7, cy + r * 0.7]; lEnd = [lx - 3, ly + size * 0.7];
+    } else if (labelPos === 'tl') {
+      lx = cx - r - offset - tw; ly = cy - r - th + 2; align = 'r';
+      lStart = [cx - r * 0.7, cy - r * 0.7]; lEnd = [lx + tw + 3, ly + size * 0.7];
+    } else if (labelPos === 'bl') {
+      lx = cx - r - offset - tw; ly = cy + r - 4; align = 'r';
+      lStart = [cx - r * 0.7, cy + r * 0.7]; lEnd = [lx + tw + 3, ly + size * 0.7];
+    }
+
+    if (leader) {
+      this.line(lStart[0], lStart[1], lEnd[0], lEnd[1], { color: PALETTE.grayEdge, w: 1.0 });
+    }
+    this.text(lx, ly, label, { size, color, bold: true, align, w: tw });
+    if (sublabel) {
+      this.text(lx, ly + size * 1.32, sublabel, { size: subSize, color: subColor, bold: false, align, w: tw });
+    }
+    return new Box(cx - r, cy - r, r * 2, r * 2);
+  }
+
+  /** Clean unboxed annotation connected to a target coordinate via a thin leader line & dot. */
+  calloutNote(x, y, targetX, targetY, str, { color = PALETTE.sub, dotColor = PALETTE.blue, size = 11.2, bold = false, align = 'l', w = null } = {}) {
+    const tb = this.text(x, y, str, { size, color, bold, align, w });
+    const anchorX = targetX < tb.l ? tb.l - 4 : (targetX > tb.r ? tb.r + 4 : tb.cx);
+    const anchorY = tb.cy;
+    this.polyline([[anchorX, anchorY], [targetX, targetY]], { color: PALETTE.grayEdge, w: 1.0, dash: false });
+    this.els.push(`<circle cx="${targetX.toFixed(1)}" cy="${targetY.toFixed(1)}" r="3.2" fill="${dotColor}"/>`);
+    return tb;
+  }
+
+  /**
+   * Miniature geometric structural glyph (linear | tree | foldback | hub | loop | scatter | network | layers).
+   * Visually encodes topology without needing heavy text boxes.
+   */
+  glyph(cx, cy, kind, { size = 34, color = PALETTE.blue, opacity = 0.85 } = {}) {
+    const s = size / 2;
+    this.els.push(`<g opacity="${opacity}">`);
+    if (kind === 'linear') {
+      this.line(cx - s, cy, cx + s, cy, { color, w: 1.8 });
+      [-s, 0, s].forEach(dx => this.els.push(`<circle cx="${(cx + dx).toFixed(1)}" cy="${cy.toFixed(1)}" r="3.2" fill="${color}"/>`));
+    } else if (kind === 'tree') {
+      const lx = cx - s, mx = cx, rx = cx + s;
+      this.polyline([[lx, cy], [mx, cy - s * 0.55], [rx, cy - s * 0.85]], { color, w: 1.5 });
+      this.polyline([[mx, cy - s * 0.55], [rx, cy - s * 0.25]], { color, w: 1.5 });
+      this.polyline([[lx, cy], [mx, cy + s * 0.55], [rx, cy + s * 0.25]], { color, w: 1.5 });
+      this.polyline([[mx, cy + s * 0.55], [rx, cy + s * 0.85]], { color, w: 1.5 });
+      [[lx, cy], [mx, cy - s * 0.55], [mx, cy + s * 0.55]].forEach(([px, py]) =>
+        this.els.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.8" fill="${color}"/>`));
+    } else if (kind === 'foldback') {
+      const lx = cx - s, rx = cx + s;
+      this.path(`M ${lx},${cy} Q ${cx},${cy - s * 0.85} ${rx},${cy}`, { color, w: 1.5 });
+      this.line(lx, cy, rx, cy, { color, w: 1.5 });
+      this.path(`M ${lx},${cy} Q ${cx},${cy + s * 0.85} ${rx},${cy}`, { color, w: 1.5 });
+      this.els.push(`<circle cx="${lx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.4" fill="${color}"/>`);
+      this.els.push(`<circle cx="${rx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.4" fill="${color}"/>`);
+    } else if (kind === 'hub') {
+      const angles = [-145, -35, 35, 145];
+      angles.forEach(a => {
+        const ex = cx + Math.cos((a * Math.PI) / 180) * s;
+        const ey = cy + Math.sin((a * Math.PI) / 180) * s * 0.85;
+        this.line(cx, cy, ex, ey, { color, w: 1.4 });
+        this.els.push(`<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="2.6" fill="#FFFFFF" stroke="${color}" stroke-width="1.4"/>`);
+      });
+      this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="${color}"/>`);
+    } else if (kind === 'loop') {
+      this.arc(cx, cy, s * 0.72, -60, 240, { color, w: 1.8, head: true });
+    } else if (kind === 'scatter') {
+      const pts = [[-0.8, -0.35], [-0.15, 0.45], [0.45, -0.45], [0.85, 0.25], [0.1, -0.05]];
+      pts.forEach(([fx, fy], idx) => {
+        const px = cx + fx * s, py = cy + fy * s;
+        const r = idx === 4 ? 3.5 : 2.6;
+        this.els.push(`<rect x="${(px - r).toFixed(1)}" y="${(py - r).toFixed(1)}" width="${(r * 2).toFixed(1)}" height="${(r * 2).toFixed(1)}" rx="1" transform="rotate(45 ${px.toFixed(1)} ${py.toFixed(1)})" fill="${idx % 2 ? color : '#FFFFFF'}" stroke="${color}" stroke-width="1.3"/>`);
+      });
+    } else if (kind === 'network') {
+      const pts = [[cx - s * 0.75, cy - s * 0.45], [cx + s * 0.7, cy - s * 0.55], [cx + s * 0.8, cy + s * 0.5], [cx - s * 0.65, cy + s * 0.55], [cx, cy]];
+      [[0, 1], [1, 2], [2, 3], [3, 0], [0, 4], [1, 4], [2, 4], [3, 4]].forEach(([a, b]) =>
+        this.line(pts[a][0], pts[a][1], pts[b][0], pts[b][1], { color, w: 1.2, opacity: 0.75 }));
+      pts.forEach(([px, py]) => this.els.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.8" fill="${color}"/>`));
+    } else if (kind === 'layers') {
+      [-0.55, 0, 0.55].forEach(fy => {
+        const y = cy + fy * s;
+        this.polygon([[cx - s * 0.85, y], [cx, y - s * 0.3], [cx + s * 0.85, y], [cx, y + s * 0.3]], { fill: '#FFFFFF', edge: color, lw: 1.3 });
+      });
+    }
+    this.els.push('</g>');
+  }
+
+  /** Horizontal proportional segmented bar (for latency, memory, cost breakdowns). */
+  propBar(x, y, w, h, segments, { rx = 5, size = 11 } = {}) {
+    const total = segments.reduce((acc, s) => acc + s.value, 0) || 1;
+    let cx = x;
+    segments.forEach((seg, idx) => {
+      const sw = (seg.value / total) * w;
+      const fill = seg.fill || PALETTE.blueFill;
+      const edge = seg.edge || PALETTE.blueEdge;
+      const color = seg.color || PALETTE.ink;
+      const r = idx === 0 || idx === segments.length - 1 ? rx : 0;
+      this.els.push(`<rect x="${cx.toFixed(1)}" y="${y.toFixed(1)}" width="${sw.toFixed(1)}" height="${h.toFixed(1)}" rx="${r}" fill="${fill}" stroke="${edge}" stroke-width="1"/>`);
+      if (seg.label && estimateTextWidth(seg.label, size) <= sw - 8) {
+        this.text(cx + 4, y + (h - size * 1.35) / 2, seg.label, { size, color, bold: true, align: 'c', w: sw - 8, track: false });
+      }
+      cx += sw;
+    });
+    return new Box(x, y, w, h);
+  }
+
+  /** Swimlanes / sequence columns with dashed lifelines. */
+  lanes(x, y, w, h, names, { headH = 34, gap = 16, size = 11.5 } = {}) {
+    const n = names.length;
+    const lw = (w - gap * (n - 1)) / n;
+    return names.map((nm, i) => {
+      const lx = x + i * (lw + gap);
+      this.box(lx, y, lw, headH, nm, { fill: PALETTE.grayFill, edge: PALETTE.border, color: PALETTE.navy, size, bold: true, rx: 6 });
+      this.line(lx + lw / 2, y + headH, lx + lw / 2, y + h, { color: PALETTE.border, w: 1.2, dash: true });
+      return new Box(lx, y + headH, lw, h - headH);
+    });
+  }
+
+  /** Automatic horizontal legend bar (swatches: dot | line | dash | arrow | box). */
+  legend(x, y, items, { size = 11, gap = 20, color = PALETTE.sub } = {}) {
+    let cx = x;
+    const midY = y + size * 0.68;
+    for (const it of items) {
+      const col = it.color || PALETTE.blue;
+      const kind = it.kind || 'dot';
+      if (kind === 'dot') {
+        const r = it.r ?? 5;
+        this.els.push(`<circle cx="${(cx + r).toFixed(1)}" cy="${midY.toFixed(1)}" r="${r}" fill="${col}"/>`);
+        cx += r * 2 + 7;
+      } else if (kind === 'line' || kind === 'dash') {
+        this.line(cx, midY, cx + 22, midY, { color: col, w: it.w ?? 2.2, dash: kind === 'dash' });
+        cx += 28;
+      } else if (kind === 'arrow') {
+        this.arrow([[cx, midY], [cx + 24, midY]], { color: col, w: 1.8, dash: Boolean(it.dash) });
+        cx += 30;
+      } else {
+        this.els.push(`<rect x="${cx.toFixed(1)}" y="${(midY - 5).toFixed(1)}" width="14" height="10" rx="2.5" fill="${it.fill || PALETTE.blueFill}" stroke="${col}" stroke-width="1.2"/>`);
+        cx += 20;
+      }
+      const tb = this.text(cx, y, it.label, { size, color });
+      cx = tb.r + gap;
+    }
+    return cx;
+  }
+
+  // -------------------------------------------------------------------------
+  // Composite Artifact / Architecture Icons (Domain-Neutral)
+  // -------------------------------------------------------------------------
+
+  /** Document / file icon with folded corner and interior text lines. */
+  docIcon(x, y, w, h, label = '', { fill = '#FFFFFF', edge = PALETTE.slate, fold = 12, size = 11, color = PALETTE.ink } = {}) {
+    this.polygon([[x, y], [x + w - fold, y], [x + w, y + fold], [x + w, y + h], [x, y + h]], { fill, edge, lw: 1.2 });
+    this.polyline([[x + w - fold, y], [x + w - fold, y + fold], [x + w, y + fold]], { color: edge, w: 1.0 });
+    for (let k = 0; k < 3; k++) {
+      const ly = y + fold + 9 + k * 9;
+      if (ly < y + h - 22) this.line(x + 10, ly, x + w - (k === 2 ? 22 : 10), ly, { color: PALETTE.border, w: 1.4 });
+    }
+    if (label) this.ctext(x + w / 2, y + h - 18, label, { size, color, bold: true, track: false });
+    return new Box(x, y, w, h);
+  }
+
+  /** Storage / Database cylinder icon. */
+  cylinder(x, y, w, h, label = '', { fill = PALETTE.blueFill, edge = PALETTE.blueEdge, ry = 8, size = 11.5, color = PALETTE.navy } = {}) {
+    const bodyD = `M ${x},${y + ry} L ${x},${y + h - ry} A ${w / 2},${ry} 0 0 0 ${x + w},${y + h - ry} L ${x + w},${y + ry} Z`;
+    this.path(bodyD, { fill, color: edge, w: 1.2 });
+    this.ellipse(x + w / 2, y + ry, w / 2, ry, { fill: '#FFFFFF', edge, lw: 1.2 });
+    if (label) {
+      const lines = String(label).split('\n');
+      const th = lines.length * size * 1.35;
+      this.text(x + 6, y + ry + (h - ry * 2 - th) / 2, label, { size, color, bold: true, align: 'c', w: w - 12, track: false });
+    }
+    return new Box(x, y, w, h);
+  }
+
+  /** Structured inspector/window panel with title bar and optional highlighted row. */
+  panelWindow(x, y, w, h, title, rows = [], { headFill = PALETTE.navy, hi = null, size = 11 } = {}) {
+    this.box(x, y, w, h, '', { fill: '#FFFFFF', edge: PALETTE.border, rx: 7, lw: 1.2 });
+    this.box(x, y, w, 24, title, { fill: headFill, edge: headFill, color: '#FFFFFF', size: 11, bold: true, rx: 6 });
+    let ry = y + 32;
+    const hiSet = new Set(Array.isArray(hi) ? hi : (hi !== null ? [hi] : []));
+    rows.forEach((row, idx) => {
+      if (hiSet.has(idx)) {
+        this.els.push(`<rect x="${(x + 5).toFixed(1)}" y="${(ry - 3).toFixed(1)}" width="${(w - 10).toFixed(1)}" height="21" rx="4" fill="${PALETTE.orangeFill}" stroke="${PALETTE.orangeEdge}" stroke-width="1.2"/>`);
+      }
+      this.text(x + 11, ry, row, { size, color: hiSet.has(idx) ? PALETTE.orange : PALETTE.ink, bold: hiSet.has(idx), track: false });
+      ry += 24;
+    });
+    return new Box(x, y, w, h);
+  }
+
+  // -------------------------------------------------------------------------
+  // Boxes, Ribbons, Badges, Arrows (Backward-Compatible Core)
+  // -------------------------------------------------------------------------
   box(x, y, w, h, str = '', {
     fill = '#FFFFFF', edge = PALETTE.grayEdge, color = PALETTE.ink,
     size = 12, bold = false, align = 'c', rx = 7, lw = 1.2, dash = false, mono = false, padX = 10
   } = {}) {
     const da = dash ? ' stroke-dasharray="5,4"' : '';
-    this.els.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${rx}" fill="${fill}" stroke="${edge}" stroke-width="${lw}"${da}/>`);
+    const st = edge === 'none' ? 'none' : edge;
+    this.els.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${rx}" fill="${fill}" stroke="${st}" stroke-width="${lw}"${da}/>`);
     const b = new Box(x, y, w, h);
-    this._checkBounds(b, `box "${String(str).slice(0, 16)}"`);
+    this._checkBounds(b, `box "${stripInlineMarks(str).slice(0, 16)}"`);
     if (str) {
       if (size < MIN_FONT_PX) this.warnings.push(`box text ${size}px < ${MIN_FONT_PX}px`);
       const lines = String(str).split('\n');
       const lh = size * 1.36;
       const tw = Math.max(...lines.map(l => estimateTextWidth(l, size)));
       const th = lines.length * lh;
-      if (tw > w - padX + 4) this.warnings.push(`text wider than box (${tw.toFixed(0)}>${(w - padX).toFixed(0)}): "${String(str).replace(/\n/g, ' ').slice(0, 24)}"`);
-      if (th > h + 4) this.warnings.push(`text taller than box (${th.toFixed(0)}>${h.toFixed(0)}): "${String(str).replace(/\n/g, ' ').slice(0, 24)}"`);
+      if (tw > w - padX + 4) this.warnings.push(`text wider than box (${tw.toFixed(0)}>${(w - padX).toFixed(0)}): "${stripInlineMarks(str).replace(/\n/g, ' ').slice(0, 24)}"`);
+      if (th > h + 4) this.warnings.push(`text taller than box (${th.toFixed(0)}>${h.toFixed(0)}): "${stripInlineMarks(str).replace(/\n/g, ' ').slice(0, 24)}"`);
       this.text(x + padX / 2, y + (h - th) / 2, str, { size, color, bold, align, w: w - padX, mono, track: false });
     }
     return b;
@@ -149,7 +567,7 @@ export class SvgCanvas {
 
   /**
    * Draw an expansion/contraction projection ribbon (trapezoid fan) between two vertical spans
-   * to visualize dimension scaling (e.g., d -> 4d, [1 x d] -> [Vocab], feature projection).
+   * to visualize dimension scaling (e.g., d -> 4d, fan-out, feature projection).
    */
   projectionRibbon(x1, y1Top, y1Bot, x2, y2Top, y2Bot, { fill = PALETTE.blueFill, edge = PALETTE.blueEdge, opacity = 0.75, lw = 1.0 } = {}) {
     this.els.push(
@@ -162,7 +580,7 @@ export class SvgCanvas {
     this.els.push(`<text x="${cx.toFixed(1)}" y="${(cy + 4.2).toFixed(1)}" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="${color}" text-anchor="middle">${escXml(label)}</text>`);
   }
 
-  arrow(pts, { color = PALETTE.slate, w = 1.8, dash = false, head = true, allowDiagonal = false } = {}) {
+  arrow(pts, { color = PALETTE.slate, w = 1.8, dash = false, head = true, allowDiagonal = false, label = '', lsize = 11, lpos = 0.5, lside = 'above' } = {}) {
     if (!allowDiagonal) {
       for (let i = 0; i < pts.length - 1; i++) {
         const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
@@ -188,6 +606,26 @@ export class SvgCanvas {
       const px = -uy, py = ux;
       this.els.push(`<polygon points="${xb.toFixed(1)},${yb.toFixed(1)} ${(xb - ux * hl + px * hw).toFixed(1)},${(yb - uy * hl + py * hw).toFixed(1)} ${(xb - ux * hl - px * hw).toFixed(1)},${(yb - uy * hl - py * hw).toFixed(1)}" fill="${color}"/>`);
     }
+    if (label) {
+      let bestIdx = 0, bestLen = -1;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const segLen = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+        if (segLen > bestLen) { bestLen = segLen; bestIdx = i; }
+      }
+      const [x1, y1] = pts[bestIdx], [x2, y2] = pts[bestIdx + 1];
+      const mx = x1 + (x2 - x1) * lpos;
+      const my = y1 + (y2 - y1) * lpos;
+      const lines = String(label).split('\n');
+      const tw = Math.max(...lines.map(l => estimateTextWidth(l, lsize)));
+      const th = lines.length * lsize * 1.35;
+      if (Math.abs(y1 - y2) < 1) {
+        const ly = lside === 'below' ? my + 4 : my - th - 4;
+        this.text(mx - tw / 2, ly, label, { size: lsize, color, bold: true, align: 'c', w: tw });
+      } else {
+        const lx = lside === 'left' ? mx - tw - 6 : mx + 6;
+        this.text(lx, my - th / 2, label, { size: lsize, color, bold: true, align: lside === 'left' ? 'r' : 'l', w: tw });
+      }
+    }
   }
 
   drawOrthogonalArrow(boxA, boxB, { sa = 'r', sb = 'l', fa = 0.5, fb = 0.5, via = 'h', ...rest } = {}) {
@@ -208,8 +646,10 @@ export class SvgCanvas {
         }
       }
     }
+    const defsBlock = this.defs.length ? `<defs>${this.defs.join('')}</defs>` : '';
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${this.W}" height="${this.H}" viewBox="0 0 ${this.W} ${this.H}">` +
+      defsBlock +
       `<rect width="${this.W}" height="${this.H}" fill="#FFFFFF" rx="10"/>` +
       `<rect x="0.5" y="0.5" width="${this.W - 1}" height="${this.H - 1}" fill="none" stroke="${PALETTE.hair}" rx="10"/>` +
       this.els.join('') +

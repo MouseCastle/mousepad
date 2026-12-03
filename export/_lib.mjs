@@ -18,9 +18,9 @@ export const REPO_ROOT = path.resolve(__dirname, '..');
 export const SKILL_META = {
   name: 'mousepad',
   description:
-    'Technical documentation, code analysis, library study, engineering explanation, and visualization toolset. ' +
-    'Use when writing structured Korean or English technical guides, code walkthroughs, library references, ' +
-    'explanatory SVG diagrams, or offline interactive HTML visual reports.'
+    'Structured documentation, code analysis, library study, engineering explanation, general conceptual study, ' +
+    'and visualization toolset. Use when writing structured Korean or English guides, code walkthroughs, ' +
+    'library references, conceptual handbooks, explanatory SVG diagrams, or offline interactive HTML visual reports.'
 };
 
 export const PLUGIN_META = {
@@ -28,8 +28,8 @@ export const PLUGIN_META = {
   displayName: 'mousepad',
   version: '0.1.0',
   description:
-    'Multi-platform technical documentation and visualization toolset: qualitative writing principles, ' +
-    'Korean/English copy-editing rules, and zero-dependency Canvas, SVG, and offline HTML rendering tools.',
+    'Multi-platform documentation and visualization toolset: 3-pillar writing rules (SW, engineering, general study), ' +
+    'composable document patterns, Korean/English copy-editing, and zero-dependency Canvas, SVG, and offline HTML tools.',
   author: {
     name: 'MouseCastle',
     url: 'https://github.com/MouseCastle'
@@ -259,8 +259,8 @@ export function verifySkillBundle(skillDir, repoRoot = REPO_ROOT) {
     }
   }
 
-  // SSOT sync check: ensure every category/language rule in repo was exported and linked in SKILL.md
-  for (const sub of ['rules/categories', 'rules/language']) {
+  // SSOT sync check: ensure every category/pattern/language rule in repo was exported and linked in SKILL.md
+  for (const sub of ['rules/categories', 'rules/patterns', 'rules/language']) {
     const srcSub = path.join(repoRoot, sub);
     for (const srcFile of walkFiles(srcSub).filter(f => f.endsWith('.md'))) {
       const relFromRepo = path.relative(repoRoot, srcFile).replace(/\\/g, '/');

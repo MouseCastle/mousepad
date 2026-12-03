@@ -7,7 +7,8 @@ Codex, Claude Code, Antigravity, Gemini CLI에서 일관된 기준과 시각화 
 
 | 영역 | 구성 파일 | 역할 |
 | :--- | :--- | :--- |
-| **문서 분류 규칙** | [`rules/categories/`](./rules/categories/) | 코드 분석 · 라이브러리 학습 · 공학적 학습/설명 · 시각화 자료 작성 기준 |
+| **문서 분류 규칙** | [`rules/categories/`](./rules/categories/) | 3대 축(SW: 코드 분석·라이브러리 / 공학: 원리·최적화 / 일반: 개념·인문·창작) + 횡단 시각화 기준 |
+| **문서 · 챕터 구성 패턴** | [`rules/patterns/`](./rules/patterns/) | 공통 전개 아크 · 검증 블록 · 시각 아키타입([`core.md`](./rules/patterns/core.md)) 및 축별 조합 패턴 |
 | **언어별 윤문** | [`rules/language/`](./rules/language/) | 한국어([`ko.md`](./rules/language/ko.md)) · 영문([`en.md`](./rules/language/en.md)) 번역투 제거, 실무 용어 보존, 어투 통일 |
 | **시각화 · 렌더링 도구** | [`tools/`](./tools/) | 오프라인 HiDPI HTML Canvas([`canvas-primitives.js`](./tools/visual/canvas-primitives.js)), 설명형 SVG + 자동 린터([`svg-primitives.mjs`](./tools/visual/svg-primitives.mjs)), `.md` → 반응형 HTML 렌더러([`md-to-html.mjs`](./tools/render/md-to-html.mjs)) |
 | **품질 검증** | [`checklists/quality-gate.md`](./checklists/quality-gate.md) | 논리적 빌드업, 능동 검증, 색약 배려 대비, 레이아웃 겹침 제출 전 점검 |
@@ -60,11 +61,18 @@ mousepad/
 ├── LICENSE                          # MIT License
 ├── rules/
 │   ├── 00-core.md                   # 공통 정성적 원칙 (논리 빌드업, 능동적 검증, 포맷 선택)
-│   ├── categories/                  # 문서 분류별 규칙
-│   │   ├── code-analysis.md         # 코드 분석 규칙
-│   │   ├── library-study.md         # 라이브러리 학습 규칙
-│   │   ├── engineering.md           # 공학적 학습 및 설명 규칙
-│   │   └── visualization.md         # 설명 중심 시각화 · 색약 배려 · 인터랙티브 UX 규칙
+│   ├── categories/                  # 문서 분류별 규칙 (3대 축 + 시각화)
+│   │   ├── code-analysis.md         # [SW] 코드 분석 규칙
+│   │   ├── library-study.md         # [SW] 라이브러리 학습 규칙
+│   │   ├── engineering.md           # [공학] 공학적 학습 및 설명 규칙
+│   │   ├── general-study.md         # [일반] 일반 주제 · 개념 학습 규칙 (인문 · 도메인 · 창작)
+│   │   └── visualization.md         # [횡단] 설명 중심 시각화 · 색약 배려 · 인터랙티브 UX 규칙
+│   ├── patterns/                    # 조합형 문서 · 챕터 구성 패턴 카탈로그
+│   │   ├── core.md                  # 공통 전개 아크 · 강화 블록 · 시각 아키타입 · 챕터 혼합 가이드
+│   │   ├── code-analysis.md         # 코드 분석 전용 구성 패턴
+│   │   ├── library-study.md         # 라이브러리 학습 전용 구성 패턴
+│   │   ├── engineering.md           # 공학적 설명 전용 구성 패턴
+│   │   └── general-study.md         # 일반 주제 · 개념 학습 전용 구성 패턴
 │   └── language/                    # 언어별 윤문 규칙
 │       ├── ko.md                    # 한국어 기술 문서 윤문 규칙
 │       └── en.md                    # 영문 기술 문서 윤문 규칙
@@ -78,6 +86,7 @@ mousepad/
 │   ├── code-analysis.md
 │   ├── library-study.md
 │   ├── engineering.md
+│   ├── general-study.md
 │   └── visualization.md
 ├── checklists/
 │   └── quality-gate.md              # 작성 완료 전 정성적 자가 검증 체크리스트
