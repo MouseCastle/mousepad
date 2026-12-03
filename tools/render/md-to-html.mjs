@@ -712,14 +712,135 @@ function parseDocument(entry) {
         const parsedParams = items.map(it => it.match(paramRe));
         if (parsedParams.every(Boolean)) {
           const singleCls = parsedParams.length < 3 ? ' is-single' : '';
+          const splitMetaParts = raw => {
+            const parts = [];
+            let cur = '', inTick = false;
+            for (let k = 0; k < raw.length; k++) {
+              const ch = raw[k];
+              if (ch === '`') { inTick = !inTick; cur += ch; continue; }
+              if (!inTick && ch === '·') {
+                if (cur.trim()) parts.push(cur.trim());
+                cur = '';
+                continue;
+              }
+              cur += ch;
+            }
+            if (cur.trim()) parts.push(cur.trim());
+            return parts;
+          };
+          const splitFnArgs = rawArgs => {
+            const parts = [];
+            let cur = '', depth = 0;
+            for (let k = 0; k < rawArgs.length; k++) {
+              const ch = rawArgs[k];
+              if (ch === '<' || ch === '(' || ch === '[') depth++;
+              else if (ch === '>' || ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+              if (ch === ',' && depth === 0) {
+                if (cur.trim()) parts.push(cur.trim());
+                cur = '';
+                continue;
+              }
+              cur += ch;
+            }
+            if (cur.trim()) parts.push(cur.trim());
+            return parts;
+          };
+          const renderOneFnArg = arg => {
+            // Split optional default value outside <>/()
+            let eqIdx = -1, d = 0;
+            for (let k = 0; k < arg.length; k++) {
+              const ch = arg[k];
+              if (ch === '<' || ch === '(' || ch === '[') d++;
+              else if (ch === '>' || ch === ')' || ch === ']') d = Math.max(0, d - 1);
+              if (ch === '=' && d === 0) { eqIdx = k; break; }
+            }
+            const lhs = (eqIdx === -1 ? arg : arg.slice(0, eqIdx)).trim();
+            const defPart = eqIdx === -1 ? '' : arg.slice(eqIdx).trim();
+            const defHtml = defPart ? `<span class="pa-def"> ${escHtml(defPart)}</span>` : '';
+            const longCls = lhs.length > 36 ? ' is-long' : '';
+
+            // Function-pointer parameter e.g. void (*handler)(const std::string &msg)
+            const fp = lhs.match(/^([\s\S]*?\(\*)([A-Za-z_]\w*)(\)[\s\S]*)$/);
+            if (fp) {
+              return `<span class="pa-pair${longCls}"><span class="pa-type">${escHtml(fp[1])}</span><span class="pa-var">${escHtml(fp[2])}</span><span class="pa-type">${escHtml(fp[3])}</span></span>${defHtml}`;
+            }
+            // Typed parameter e.g. const std::string &name | level::level_enum log_level | int x
+            const tp = lhs.match(/^([\s\S]+?[\s*&>])([A-Za-z_]\w*)$/);
+            if (tp) {
+              return `<span class="pa-pair${longCls}"><span class="pa-type">${escHtml(tp[1])}</span><span class="pa-var">${escHtml(tp[2])}</span></span>${defHtml}`;
+            }
+            // Untyped parameter (e.g. Python/JS arg)
+            return `<span class="pa-pair${longCls}"><span class="pa-var">${escHtml(lhs)}</span></span>${defHtml}`;
+          };
+          const buildFnArgsBlock = parts => {
+            const collapse = parts.length >= 3;
+            const visibleCount = collapse ? 2 : parts.length;
+            const chunks = parts.map((arg, idx) => {
+              const openP = idx === 0 ? '<span class="pa-punct">(</span>' : '';
+              const comma = idx < parts.length - 1 ? '<span class="pa-punct">,</span>' : '';
+              const closeP = idx === parts.length - 1 ? '<span class="pa-punct">)</span>' : '';
+              const extraCls = idx >= visibleCount ? ' is-extra' : '';
+              return `<span class="pa-arg${extraCls}">${openP}${renderOneFnArg(arg)}${comma}${closeP}</span>`;
+            });
+            if (collapse) {
+              const hidden = parts.length - visibleCount;
+              chunks.splice(
+                visibleCount,
+                0,
+                `<span class="pa-more-wrap"><button type="button" class="pa-more" title="클릭하여 전체 인자 펼치기 (호버로 원본 선언부 보기)">+${hidden}개 인자</button><span class="pa-punct">)</span></span>`
+              );
+            }
+            return `<div class="param-args${collapse ? ' is-collapsible' : ''}">${chunks.join(' ')}</div>`;
+          };
+          const buildDeclText = (retStr, fnName, rawArgs, parts) => {
+            const prefix = (retStr ? `${retStr} ` : '') + fnName;
+            const single = `${prefix}(${rawArgs})`;
+            if (parts.length >= 3 || (parts.length >= 2 && single.length > 68)) {
+              return `${prefix}(\n${parts.map(p => `    ${p}`).join(',\n')}\n)`;
+            }
+            return single;
+          };
+
           const rows = parsedParams.map(m => {
-            const rawNames = m[1].split(/\s*[·,]\s*/).map(n => n.replace(/^`|`$/g, ''));
-            const namesHtml = rawNames.map(n => `<code class="param-name">${escHtml(n)}</code>`).join('<span class="param-sep">·</span>');
-            const meta = m[2].trim();
-            const isReq = /^(필수($|[\s,·])|required\b)/i.test(meta);
-            const badgeCls = isReq ? 'is-req' : 'is-def';
+            const rawNames = [...m[1].matchAll(/`([^`]+)`/g)].map(x => x[1]);
+            const fnMatch = rawNames.length === 1 ? rawNames[0].match(/^([A-Za-z_][\w:<>~]*)\(([\s\S]*)\)$/) : null;
+            const metaParts = splitMetaParts(m[2].trim());
+
+            let retPrefixHtml = '';
+            let cleanRetStr = '';
+            const otherBadges = [];
+            for (const part of metaParts) {
+              const plainPart = part.replace(/`/g, '').trim();
+              if (/^(->|→)/.test(plainPart)) {
+                cleanRetStr = plainPart.replace(/^(->|→)\s*/, '');
+                if (fnMatch) {
+                  retPrefixHtml = `<code class="param-ret-prefix" title="반환 타입">${escHtml(cleanRetStr)}</code>`;
+                } else {
+                  otherBadges.push(`<span class="param-badge is-ret">${renderInline(part.replace(/->/, '→'))}</span>`);
+                }
+              } else if (/^(필수($|[\s,·])|required\b)/i.test(plainPart)) {
+                otherBadges.push(`<span class="param-badge is-req">${renderInline(part)}</span>`);
+              } else if (!/^(기본|default|인자\s*없음|no\s*args)/i.test(plainPart) && /^`/.test(part) && /`$/.test(part)) {
+                otherBadges.push(`<span class="param-badge is-type">${renderInline(part)}</span>`);
+              } else {
+                otherBadges.push(`<span class="param-badge is-def">${renderInline(part)}</span>`);
+              }
+            }
+
             const descHtml = renderInline(m[3].trim());
-            return `<div class="param-item"><div class="param-head">${namesHtml}<span class="param-badge ${badgeCls}">${renderInline(meta)}</span></div><div class="param-desc">${descHtml}</div></div>`;
+            if (fnMatch) {
+              const fnName = fnMatch[1];
+              const fnArgs = fnMatch[2].trim();
+              const argParts = fnArgs ? splitFnArgs(fnArgs) : [];
+              const emptyParens = fnArgs ? '' : '<span class="param-empty-parens">()</span>';
+              const argsBlock = argParts.length ? buildFnArgsBlock(argParts) : '';
+              const fnMetaRow = otherBadges.length ? `<div class="param-submeta">${otherBadges.join('')}</div>` : '';
+              const fullDecl = buildDeclText(cleanRetStr, fnName, fnArgs, argParts);
+              const declAttr = escHtml(fullDecl).replace(/\n/g, '&#10;');
+              return `<div class="param-item is-fn" data-decl="${declAttr}"><div class="param-head">${retPrefixHtml}<code class="param-name">${escHtml(fnName)}${emptyParens}</code></div>${argsBlock}${fnMetaRow}<div class="param-desc">${descHtml}</div></div>`;
+            }
+            const namesHtml = rawNames.map(n => `<code class="param-name">${escHtml(n)}</code>`).join('<span class="param-sep">·</span>');
+            return `<div class="param-item"><div class="param-head">${namesHtml}${otherBadges.join('')}</div><div class="param-desc">${descHtml}</div></div>`;
           }).join('\n');
           out.push(`<div class="param-list${singleCls}">${rows}</div>`);
         } else {
@@ -1148,14 +1269,16 @@ function renderHtmlPage(doc) {
     max-width: 1460px;
     margin: 0;
   }
+  /* Tier 1: Structural Headings */
   .prose h1 { font-size: 29px; line-height: 1.28; margin: 0 0 12px; color: var(--navy); letter-spacing: -0.02em; }
-  .prose h2 { font-size: 19.5px; line-height: 1.35; margin: 38px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--hair); color: var(--navy); }
-  .prose h3 { font-size: 15.8px; margin: 28px 0 10px; padding-top: 14px; border-top: 1px dashed var(--hair); color: var(--ink); }
+  .prose h2 { font-size: 20px; line-height: 1.35; margin: 38px 0 14px; padding-bottom: 8px; border-bottom: 1.5px solid var(--hair); color: var(--navy); }
+  .prose h3 { font-size: 16.2px; margin: 28px 0 10px; padding: 14px 0 0 10px; border-top: 1px dashed var(--hair); border-left: 3px solid var(--blue); color: var(--navy); }
   .prose h2 + h3, .prose h2 + p + h3 { border-top: 0; padding-top: 0; margin-top: 18px; }
-  .prose h4 { font-size: 11.8px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; margin: 16px 0 6px; color: var(--muted); }
+  .prose h4 { font-size: 11.6px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; margin: 16px 0 6px; color: var(--muted); }
   .prose h5, .prose h6 { font-size: 13.5px; margin: 14px 0 5px; color: var(--sub); }
   .prose > p, .prose > ul, .prose > ol { max-width: 96ch; }
   .prose p { margin: 0 0 14px; }
+  .prose strong { color: var(--navy); font-weight: 700; }
   .prose ul, .prose ol { margin: 0 0 16px; padding-left: 22px; }
   .prose li { margin-bottom: 8px; }
   .prose a { color: var(--blue); text-decoration: none; font-weight: 600; }
@@ -1269,13 +1392,20 @@ function renderHtmlPage(doc) {
     margin: 2px 0;
   }
   .m-under-label { font-size: 0.74em; color: var(--blue); }
+  /* Tier 4: Soft Inline Code (never overpowers API identifiers or arguments) */
   .prose code {
     font-family: var(--font-mono);
-    font-size: 0.87em;
-    background: var(--bg-soft);
-    border: 1px solid var(--hair);
-    padding: 1px 5px;
+    font-size: 0.85em;
+    color: var(--ink);
+    background: rgba(148, 163, 184, 0.14);
+    border: none;
+    padding: 1.5px 5px;
     border-radius: 4px;
+  }
+  .param-desc code {
+    color: var(--sub);
+    background: rgba(148, 163, 184, 0.12);
+    font-size: 0.88em;
   }
   .prose pre.prose-code {
     background: var(--code-bg);
@@ -1337,41 +1467,138 @@ function renderHtmlPage(doc) {
     flex-wrap: wrap;
     gap: 7px;
   }
+  /* Tier 2: Primary API Identifier & Return Type Prefix */
   .prose code.param-name {
     font-family: var(--font-mono);
-    font-size: 13.5px;
+    font-size: 14.2px;
     font-weight: 700;
     color: var(--navy);
     background: none;
     border: none;
     padding: 0;
   }
+  .prose code.param-ret-prefix {
+    font-family: var(--font-mono);
+    font-size: 11.6px;
+    font-weight: 700;
+    color: var(--blue);
+    background: var(--blue-fill);
+    border: none;
+    border-radius: 4px;
+    padding: 2px 6px;
+    line-height: 1.35;
+    flex-shrink: 0;
+  }
+  .param-empty-parens { font-weight: 400; color: var(--muted); }
+  /* Tier 2.5: Function Arguments Block (Hanging-Indent Inline + Atomic Type-Var Pairs) */
+  .param-args {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 12.3px;
+    line-height: 1.58;
+    color: var(--ink);
+    background: var(--bg-soft);
+    border-left: 2.5px solid var(--blue);
+    border-radius: 0 6px 6px 0;
+    padding: 5px 10px 5px calc(10px + 1ch);
+    text-indent: -1ch;
+    margin: 3px 0 4px;
+    overflow-wrap: break-word;
+  }
+  .pa-arg { display: inline; }
+  .pa-pair { white-space: nowrap; }
+  .pa-pair.is-long { white-space: normal; overflow-wrap: break-word; }
+  .pa-arg.is-extra { display: none; }
+  .param-args.is-expanded .pa-arg.is-extra { display: inline; }
+  .param-args.is-expanded .pa-more-wrap { display: none; }
+  .pa-more-wrap { display: inline-flex; align-items: baseline; gap: 2px; white-space: nowrap; text-indent: 0; }
+  .pa-more {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    color: var(--blue);
+    font: 600 11px/1.25 var(--font-sans);
+    padding: 1px 6px;
+    border-radius: 999px;
+    cursor: pointer;
+    vertical-align: baseline;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .pa-more:hover { border-color: var(--blue); background: var(--blue-fill); }
+  .pa-type { color: var(--blue); font-weight: 700; }
+  .pa-var { color: var(--sub); font-weight: 500; }
+  .pa-def { color: var(--muted); font-weight: 400; font-size: 0.94em; overflow-wrap: anywhere; }
+  .pa-punct { color: var(--muted); }
+  .param-item.is-fn .param-head, .param-item.is-fn .param-args { cursor: default; }
+  .decl-popover {
+    position: fixed;
+    z-index: 96;
+    max-width: min(92vw, 760px);
+    background: var(--bg-panel);
+    border: 1px solid var(--blue);
+    border-radius: 8px;
+    padding: 8px 12px;
+    box-shadow: var(--shadow);
+    display: none;
+    pointer-events: none;
+  }
+  .decl-popover.open { display: block; }
+  .decl-pop-label {
+    font: 700 10px/1.2 var(--font-sans);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .decl-pop-code {
+    font: 600 12.6px/1.5 var(--font-mono);
+    color: var(--navy);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .param-submeta { display: flex; flex-wrap: wrap; gap: 6px; margin: 1px 0 2px; }
   .param-sep { color: var(--muted); font-size: 11.5px; }
   .param-badge {
     display: inline-flex;
     align-items: center;
-    font-size: 11px;
+    font-size: 11.2px;
     font-weight: 600;
     line-height: 1.3;
     padding: 1.5px 7px;
-    border-radius: 999px;
+    border-radius: 4px;
   }
   .prose .param-badge code {
     background: none;
     border: none;
     padding: 0;
-    font-size: 11px;
+    font-size: 11.2px;
     color: inherit;
   }
   .param-badge.is-req {
+    border-radius: 999px;
     background: var(--orange-fill);
     color: var(--orange);
     border: 1px solid rgba(213, 94, 0, 0.30);
   }
+  .param-badge.is-type {
+    background: var(--blue-fill);
+    color: var(--blue);
+    border: none;
+    font-family: var(--font-mono);
+    font-weight: 700;
+  }
+  .param-badge.is-ret {
+    background: var(--blue-fill);
+    color: var(--navy);
+    border: none;
+    font-family: var(--font-mono);
+    font-weight: 700;
+  }
   .param-badge.is-def {
-    background: var(--bg-soft);
+    background: transparent;
     color: var(--muted);
     border: 1px solid var(--hair);
+    font-weight: 500;
   }
   .param-desc {
     font-size: 13.2px;
@@ -1479,7 +1706,8 @@ function renderHtmlPage(doc) {
   @media print {
     body { background: #FFFFFF; color: #0F172A; font-size: 11pt; }
     .shell { display: block; }
-    .sidebar, .float-win, .term-popover, .stage-tools, .lightbox, .detached-toast { display: none !important; }
+    .sidebar, .float-win, .term-popover, .decl-popover, .stage-tools, .lightbox, .detached-toast, .pa-more-wrap { display: none !important; }
+    .pa-arg.is-extra { display: inline !important; }
     .stage-canvas { transform: none !important; }
     .svg-stage { border-color: #CBD5E1; break-inside: avoid; }
     .prose { max-width: none; padding: 0; }
@@ -1535,6 +1763,11 @@ function renderHtmlPage(doc) {
 <div class="term-popover" id="termPopover" role="tooltip">
   <div class="term-popover-title" id="tpTitle"></div>
   <div class="term-popover-body" id="tpBody"></div>
+</div>
+
+<div class="decl-popover" id="declPopover" role="tooltip">
+  <div class="decl-pop-label">원본 선언부</div>
+  <div class="decl-pop-code" id="dpCode"></div>
 </div>
 
 <div class="lightbox" id="diagramLightbox" role="dialog" aria-label="도식 전체 화면 보기">
@@ -1912,6 +2145,41 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     btn.addEventListener('click', e => { e.stopPropagation(); showTerm(btn); });
   });
   document.addEventListener('click', hideTerm);
+
+  const declPop = document.getElementById('declPopover');
+  const dpCode = document.getElementById('dpCode');
+  function showDecl(card) {
+    const decl = card.dataset.decl;
+    if (!decl || !declPop) return;
+    dpCode.textContent = decl;
+    declPop.classList.add('open');
+    const head = card.querySelector('.param-head') || card;
+    const rect = head.getBoundingClientRect();
+    const popW = declPop.offsetWidth;
+    const popH = declPop.offsetHeight;
+    const left = Math.min(window.innerWidth - popW - 14, Math.max(14, rect.left));
+    const top = rect.top - popH - 8 >= 10 ? rect.top - popH - 8 : Math.min(window.innerHeight - popH - 12, rect.bottom + 8);
+    declPop.style.left = left + 'px';
+    declPop.style.top = top + 'px';
+  }
+  function hideDecl() { if (declPop) declPop.classList.remove('open'); }
+  document.querySelectorAll('.param-item.is-fn[data-decl]').forEach(card => {
+    const head = card.querySelector('.param-head');
+    const args = card.querySelector('.param-args');
+    [head, args].filter(Boolean).forEach(el => {
+      el.addEventListener('mouseenter', () => showDecl(card));
+      el.addEventListener('mouseleave', hideDecl);
+    });
+    const moreBtn = card.querySelector('.pa-more');
+    if (moreBtn && args) {
+      moreBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        args.classList.add('is-expanded');
+        hideDecl();
+      });
+    }
+  });
+  window.addEventListener('scroll', hideDecl, { passive: true });
 
   // Persist theme preference cleanly across independent HTML pages via localStorage
   const themeBtn = document.getElementById('themeToggle');

@@ -22,6 +22,7 @@ Apply these qualitative copy-editing guidelines whenever authoring or revising E
 ## 4. No Author Notes or Process Leakage
 
 - Do not leave author-side notes (`not verified`, `left for later`, `not found in logs`) or narrate intermediate drafting decisions in reader-facing prose.
+- Do not put methodology or **authoring/rendering tool labels** (`top-down analysis`, `Step 1 doc`, `<canvas> simulator`, `SVG diagram`, `Mermaid chart`) into reader-facing headings, links, or captions. Name the subject directly (e.g., `Async Ring-Buffer Simulator`, `Request Execution Flow`).
 - Keep cross-references explicit by section name rather than vague positional cues (`above`, `below`).
 
 ## 5. Structure, Rhythm, and Scannability
