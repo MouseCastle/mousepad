@@ -643,7 +643,7 @@ function parseDocument(entry) {
         continue;
       }
 
-      const hm = line.match(/^(#{1,3})\s+(.+)$/);
+      const hm = line.match(/^(#{1,6})\s+(.+)$/);
       if (hm) {
         const level = hm[1].length;
         const rawText = hm[2].trim();
@@ -653,7 +653,7 @@ function parseDocument(entry) {
           if (!hasDocTitle) { docTitle = plain; hasDocTitle = true; }
           out.push(`<h1 id="${escHtml(secId)}">${renderInline(rawText)}</h1>`);
         } else {
-          if (level === 2) toc.push({ id: secId, text: plain });
+          if (level === 2 || level === 3) toc.push({ id: secId, text: plain, level });
           out.push(`<h${level} id="${escHtml(secId)}">${renderInline(rawText)}</h${level}>`);
         }
         i++;
@@ -708,7 +708,23 @@ function parseDocument(entry) {
       if (/^-\s+/.test(line.trim())) {
         const items = [];
         while (i < lines.length && /^-\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^-\s+/, '')); i++; }
-        out.push(`<ul>${items.map(it => `<li>${renderInline(it)}</li>`).join('')}</ul>`);
+        const paramRe = /^\*\*(`[^`]+`(?:\s*[·,]\s*`[^`]+`)*)\*\*\s+\*\((.+?)\)\*\s*(?:—|--|–|:)\s+([\s\S]+)$/;
+        const parsedParams = items.map(it => it.match(paramRe));
+        if (parsedParams.every(Boolean)) {
+          const singleCls = parsedParams.length < 3 ? ' is-single' : '';
+          const rows = parsedParams.map(m => {
+            const rawNames = m[1].split(/\s*[·,]\s*/).map(n => n.replace(/^`|`$/g, ''));
+            const namesHtml = rawNames.map(n => `<code class="param-name">${escHtml(n)}</code>`).join('<span class="param-sep">·</span>');
+            const meta = m[2].trim();
+            const isReq = /^(필수($|[\s,·])|required\b)/i.test(meta);
+            const badgeCls = isReq ? 'is-req' : 'is-def';
+            const descHtml = renderInline(m[3].trim());
+            return `<div class="param-item"><div class="param-head">${namesHtml}<span class="param-badge ${badgeCls}">${renderInline(meta)}</span></div><div class="param-desc">${descHtml}</div></div>`;
+          }).join('\n');
+          out.push(`<div class="param-list${singleCls}">${rows}</div>`);
+        } else {
+          out.push(`<ul>${items.map(it => `<li>${renderInline(it)}</li>`).join('')}</ul>`);
+        }
         continue;
       }
 
@@ -720,7 +736,7 @@ function parseDocument(entry) {
       }
 
       const p = [];
-      while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|>|---|```|\$\$|\||-\s|\d+\.\s|!\[|<a\s|<details\b|<\/details>)/i.test(lines[i].trim())) {
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|>|---|```|\$\$|\||-\s|\d+\.\s|!\[|<a\s|<details\b|<\/details>)/i.test(lines[i].trim())) {
         p.push(lines[i].trim());
         i++;
       }
@@ -782,7 +798,7 @@ function buildNavManifest() {
 function renderHtmlPage(doc) {
   const isIndexPage = Boolean(indexDoc && doc.relKey === indexDoc.relKey);
   const tocHtml = doc.toc.length
-    ? doc.toc.map(it => `<a class="toc-link" href="#${escHtml(it.id)}">${escHtml(it.text)}</a>`).join('\n')
+    ? doc.toc.map(it => `<a class="toc-link${it.level === 3 ? ' is-sub' : ''}" href="#${escHtml(it.id)}">${escHtml(it.text)}</a>`).join('\n')
     : '';
   const hasRefs = doc.refOrder.length > 0;
   const docMeta = {
@@ -865,12 +881,14 @@ function renderHtmlPage(doc) {
     font-family: var(--font-sans);
     font-size: 15px;
     line-height: 1.74;
+    word-break: keep-all;
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
   }
 
   .shell {
     display: grid;
-    grid-template-columns: 258px minmax(0, 1fr);
+    grid-template-columns: 272px minmax(0, 1fr);
     width: 100%;
     min-height: 100vh;
   }
@@ -1042,6 +1060,11 @@ function renderHtmlPage(doc) {
     border-left: 2px solid transparent;
   }
   .toc-link:hover { background: var(--bg-soft); color: var(--ink); }
+  .toc-link.is-sub {
+    font-size: 11.6px;
+    color: var(--muted);
+    padding: 3px 8px 3px 18px;
+  }
   .toc-link.active { color: var(--navy); border-left-color: var(--blue); background: var(--blue-fill); font-weight: 600; }
 
   .breadcrumb {
@@ -1120,14 +1143,18 @@ function renderHtmlPage(doc) {
   .tool-btn:hover { border-color: var(--blue); color: var(--blue); }
 
   .prose {
-    padding: 32px clamp(24px, 3.5vw, 52px) 88px;
+    padding: 34px clamp(28px, 3.6vw, 60px) 92px;
     width: 100%;
-    max-width: 1380px;
-    margin: 0 auto;
+    max-width: 1460px;
+    margin: 0;
   }
   .prose h1 { font-size: 29px; line-height: 1.28; margin: 0 0 12px; color: var(--navy); letter-spacing: -0.02em; }
-  .prose h2 { font-size: 19.5px; line-height: 1.35; margin: 36px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--hair); color: var(--navy); }
-  .prose h3 { font-size: 16px; margin: 22px 0 8px; color: var(--ink); }
+  .prose h2 { font-size: 19.5px; line-height: 1.35; margin: 38px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--hair); color: var(--navy); }
+  .prose h3 { font-size: 15.8px; margin: 28px 0 10px; padding-top: 14px; border-top: 1px dashed var(--hair); color: var(--ink); }
+  .prose h2 + h3, .prose h2 + p + h3 { border-top: 0; padding-top: 0; margin-top: 18px; }
+  .prose h4 { font-size: 11.8px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; margin: 16px 0 6px; color: var(--muted); }
+  .prose h5, .prose h6 { font-size: 13.5px; margin: 14px 0 5px; color: var(--sub); }
+  .prose > p, .prose > ul, .prose > ol { max-width: 96ch; }
   .prose p { margin: 0 0 14px; }
   .prose ul, .prose ol { margin: 0 0 16px; padding-left: 22px; }
   .prose li { margin-bottom: 8px; }
@@ -1269,10 +1296,91 @@ function renderHtmlPage(doc) {
     font-size: 13.8px;
     color: var(--ink);
   }
-  .table-wrap { overflow-x: auto; margin: 14px 0 20px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--hair); vertical-align: top; }
-  th { font-weight: 700; color: var(--navy); background: var(--bg-soft); border-bottom: 1.5px solid var(--border); }
+  .table-wrap {
+    overflow-x: auto;
+    margin: 14px 0 22px;
+    border: 1px solid var(--hair);
+    border-radius: 9px;
+    background: var(--bg);
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13.6px; line-height: 1.62; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+  th { font-weight: 700; color: var(--navy); background: var(--bg-soft); border-bottom: 1.5px solid var(--border); white-space: nowrap; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover td { background: var(--bg-soft); }
+  td code { overflow-wrap: anywhere; }
+
+  /* Stripe / Mintlify-style API Parameter Stack (Compact Responsive Multi-Col Grid) */
+  .param-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    column-gap: 20px;
+    row-gap: 4px;
+    max-width: 1360px;
+    margin: 6px 0 16px;
+    border-top: 1px solid var(--border);
+  }
+  .param-list.is-single { grid-template-columns: 1fr; max-width: 780px; }
+  .param-item {
+    padding: 9px 6px 10px;
+    border-bottom: 1px solid var(--hair);
+    border-radius: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: background 0.12s;
+  }
+  .param-item:hover { background: var(--bg-soft); }
+  .param-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .prose code.param-name {
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--navy);
+    background: none;
+    border: none;
+    padding: 0;
+  }
+  .param-sep { color: var(--muted); font-size: 11.5px; }
+  .param-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    padding: 1.5px 7px;
+    border-radius: 999px;
+  }
+  .prose .param-badge code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 11px;
+    color: inherit;
+  }
+  .param-badge.is-req {
+    background: var(--orange-fill);
+    color: var(--orange);
+    border: 1px solid rgba(213, 94, 0, 0.30);
+  }
+  .param-badge.is-def {
+    background: var(--bg-soft);
+    color: var(--muted);
+    border: 1px solid var(--hair);
+  }
+  .param-desc {
+    font-size: 13.2px;
+    line-height: 1.56;
+    color: var(--sub);
+  }
+  @media (max-width: 780px) {
+    .param-list { grid-template-columns: 1fr; }
+  }
 
   /* Zoomable & Pannable SVG Stage */
   .svg-stage { margin: 18px 0 26px; padding: 0; border: 1px solid var(--hair); border-radius: 11px; background: var(--bg-soft); overflow: hidden; }
@@ -1823,8 +1931,8 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
   });
   document.getElementById('printBtn').addEventListener('click', () => window.print());
 
-  // TOC active scroll-spy
-  const headings = Array.from(document.querySelectorAll('.prose h2[id]'));
+  // TOC active scroll-spy (tracks both H2 and H3 landmarks)
+  const headings = Array.from(document.querySelectorAll('.prose h2[id], .prose h3[id]'));
   const tocLinks = new Map(Array.from(document.querySelectorAll('.toc-link')).map(a => [a.getAttribute('href').slice(1), a]));
   const io = new IntersectionObserver(entries => {
     entries.forEach(en => {
