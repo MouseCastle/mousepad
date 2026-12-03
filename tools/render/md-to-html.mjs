@@ -21,6 +21,7 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { buildBookNavScript } from './book-nav-runtime.mjs';
 
 if (!process.argv[2]) {
   console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html]');
@@ -567,7 +568,60 @@ if (!discovered.length) {
 function parseDocument(entry) {
   const { absPath, htmlPath, relKey, group } = entry;
   const docDir = path.dirname(absPath);
-  const rawMd = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
+  const rawMdOrig = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
+  let rawMd = rawMdOrig;
+
+  // Extract incremental book metadata (parent doc & exploration intent) from fixed top header
+  let parentRelHtml = null;
+  let intent = '';
+
+  const fmMatch = rawMd.match(/^---\n([\s\S]*?)\n---\n?/);
+  if (fmMatch) {
+    const fm = fmMatch[1];
+    const pm = fm.match(/^parent\s*:\s*['"]?([^'"\n]+)['"]?\s*$/mi);
+    if (pm) {
+      const target = pm[1].trim().split('#')[0];
+      if (target) {
+        const absP = path.resolve(docDir, target);
+        parentRelHtml = path.relative(rootDir, absP).replace(/\\/g, '/').replace(/\.md$/i, '.html');
+      }
+    }
+    const im = fm.match(/^(?:intent|question)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (im) intent = im[1].trim();
+    rawMd = rawMd.slice(fmMatch[0].length);
+  }
+
+  // Scan top fixed metadata header block (lines before first H2 heading)
+  const firstH2Idx = rawMd.search(/\n##\s+/);
+  const headerSlice = firstH2Idx !== -1 ? rawMd.slice(0, firstH2Idx) : rawMd.slice(0, 1200);
+  if (!parentRelHtml) {
+    const parentBullet = headerSlice.match(/^-\s*\*\*(?:상위\s*문서|상위\s*장|부모\s*문서|Parent)\*\*\s*:\s*\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)/mi);
+    if (parentBullet) {
+      const target = parentBullet[1].trim();
+      if (target && !/^https?:/i.test(target)) {
+        const absP = path.resolve(docDir, target);
+        parentRelHtml = path.relative(rootDir, absP).replace(/\\/g, '/').replace(/\.md$/i, '.html');
+      }
+    }
+  }
+  if (!intent) {
+    const intentBullet = headerSlice.match(/^-\s*\*\*(?:탐구\s*의도|탐구\s*질문|탐구\s*분기|목적|문서\s*목적|대상\s*독자|Intent|Purpose|Question)\*\*\s*:\s*(.+)$/mi);
+    if (intentBullet) {
+      intent = intentBullet[1]
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/`|\*\*|\*/g, '')
+        .trim();
+    }
+  }
+  if (!intent) {
+    const keyQuestion = rawMd.match(/^>\s*\*\*핵심\s*질문\*\*\s*:\s*(.+)$/mi);
+    if (keyQuestion) {
+      intent = keyQuestion[1]
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/`|\*\*|\*/g, '')
+        .trim();
+    }
+  }
 
   const refs = {};
   const refOrder = [];
@@ -1068,7 +1122,7 @@ function parseDocument(entry) {
       </section>`
     : '';
 
-  return { absPath, htmlPath, relKey, group, title: docTitle, toc, mainHtml, appendixHtml, refs, refOrder, terms };
+  return { absPath, htmlPath, relKey, group, title: docTitle, parentRelHtml, intent, toc, mainHtml, appendixHtml, refs, refOrder, terms };
 }
 
 const docs = discovered.map(parseDocument).map(d => {
@@ -1084,16 +1138,110 @@ const safeJson = obj => JSON.stringify(obj).replace(/</g, '\\u003c');
 // ---------------------------------------------------------------------------
 // 3. Emit shared nav.js manifest + independent HTML files (graceful standalone)
 // ---------------------------------------------------------------------------
-function buildNavManifest() {
-  const childDocs = indexDoc ? docs.filter(d => d.relKey !== indexDoc.relKey) : docs;
-  const groupMap = new Map();
-  for (const d of childDocs) {
-    if (!groupMap.has(d.group)) groupMap.set(d.group, []);
-    groupMap.get(d.group).push({ relHtml: d.relHtml, title: d.title });
+function hashBookId(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
   }
+  return (h >>> 0).toString(36);
+}
+
+function buildNavManifest() {
+  const nodeMap = new Map();
+  const nodes = docs.map(d => {
+    const n = {
+      id: d.relHtml,
+      relHtml: d.relHtml,
+      relMd: d.relKey,
+      title: d.title,
+      group: d.group,
+      parentId: null,
+      intent: d.intent || '',
+      children: [],
+      num: '',
+      depth: 0,
+      descendantCount: 0
+    };
+    nodeMap.set(n.id, n);
+    return n;
+  });
+
+  // Resolve explicit parent links (preventing self-loops and cycles)
+  let explicitLinks = 0;
+  for (const d of docs) {
+    if (!d.parentRelHtml) continue;
+    const child = nodeMap.get(d.relHtml);
+    const parent = nodeMap.get(d.parentRelHtml);
+    if (!child || !parent || child.id === parent.id) continue;
+    // Cycle check: ensure child is not an ancestor of parent
+    let cur = parent;
+    let cyclic = false;
+    while (cur) {
+      if (cur.id === child.id) { cyclic = true; break; }
+      cur = cur.parentId ? nodeMap.get(cur.parentId) : null;
+    }
+    if (!cyclic) {
+      child.parentId = parent.id;
+      explicitLinks++;
+    }
+  }
+
+  // Backward-compatible auto-rooting when no explicit parent headers exist
+  if (explicitLinks === 0 && nodes.length > 1) {
+    const autoRoot =
+      (indexDoc && nodeMap.get(indexDoc.relHtml)) ||
+      nodes.find(n => n.relMd.toLowerCase() === 'overview.md') ||
+      nodes[0];
+    for (const n of nodes) {
+      if (n.id !== autoRoot.id) n.parentId = autoRoot.id;
+    }
+  }
+
+  // Build children adjacency lists
+  for (const n of nodes) {
+    if (n.parentId && nodeMap.has(n.parentId)) {
+      nodeMap.get(n.parentId).children.push(n.id);
+    }
+  }
+
+  // Identify roots (prioritizing index.md / overview.md first)
+  const roots = nodes.filter(n => !n.parentId);
+  roots.sort((a, b) => {
+    const score = r => {
+      const m = r.relMd.toLowerCase();
+      if (m === 'index.md') return 0;
+      if (m === 'overview.md') return 1;
+      return 2;
+    };
+    return score(a) - score(b);
+  });
+
+  // Assign hierarchical chapter numbers, depths, descendant counts, and DFS linear reading order
+  const linearOrder = [];
+  let maxDepth = 0;
+  function walkTree(node, numStr, depth) {
+    node.num = numStr;
+    node.depth = depth;
+    if (depth > maxDepth) maxDepth = depth;
+    linearOrder.push(node.id);
+    let totalDesc = 0;
+    node.children.forEach((cid, idx) => {
+      const ch = nodeMap.get(cid);
+      if (!ch) return;
+      totalDesc += 1 + walkTree(ch, `${numStr}.${idx + 1}`, depth + 1);
+    });
+    node.descendantCount = totalDesc;
+    return totalDesc;
+  }
+  roots.forEach((r, idx) => walkTree(r, String(idx + 1), 0));
+
+  const rootTitle = roots[0] ? roots[0].title : path.basename(rootDir);
   return {
-    index: indexDoc ? { relHtml: indexDoc.relHtml, title: indexDoc.title } : null,
-    groups: Array.from(groupMap.entries()).map(([name, items]) => ({ name, items }))
+    bookId: hashBookId(`${path.basename(rootDir)}::${rootTitle}`),
+    maxDepth,
+    linearOrder,
+    nodes
   };
 }
 
@@ -1351,7 +1499,7 @@ function renderHtmlPage(doc) {
     border-bottom-left-radius: 0;
   }
 
-  #handbookTreeSlot:empty, #breadcrumbSlot:empty { display: none; }
+  #handbookTreeSlot:empty, #breadcrumbSlot:empty, #bookFooterSlot:empty { display: none; }
   .toc-wrap {
     display: flex;
     flex-direction: column;
@@ -2053,6 +2201,7 @@ function renderHtmlPage(doc) {
   <main class="prose">
     <div id="breadcrumbSlot"></div>
     ${doc.mainHtml}
+    <div id="bookFooterSlot"></div>
     ${doc.appendixHtml}
   </main>
 </div>
@@ -2106,10 +2255,11 @@ function renderHtmlPage(doc) {
 
 <div class="detached-toast" id="detachedToast" role="status" aria-live="polite"></div>
 
+<script>window.__MOUSEPAD_DOC_META__ = ${safeJson(docMeta)};</script>
 ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
 <script>
 (() => {
-  const DOC_META = ${safeJson(docMeta)};
+  const DOC_META = window.__MOUSEPAD_DOC_META__;
   const NAV = window.__MOUSEPAD_NAV__ || null;
   const REFS = ${safeJson(doc.refs)};
   const REF_ORDER = ${safeJson(doc.refOrder)};
@@ -2117,62 +2267,9 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
-  // Hydrate handbook navigation ONLY when nav.js is reachable alongside the document.
-  // If this HTML file is opened standalone outside its folder, keep pure single-doc mode with zero broken links.
-  if (NAV && DOC_META.multiPage) {
-    const homeSlot = document.getElementById('handbookHomeSlot');
-    const treeSlot = document.getElementById('handbookTreeSlot');
-    const bcSlot = document.getElementById('breadcrumbSlot');
-    const tocWrap = document.getElementById('tocWrap');
-    const footerBrand = document.getElementById('footerBrand');
-
-    if (NAV.index && homeSlot) {
-      const homeHref = DOC_META.rootPrefix + NAV.index.relHtml;
-      const isHome = DOC_META.relHtml === NAV.index.relHtml;
-      homeSlot.innerHTML =
-        '<a class="home-card' + (isHome ? ' active' : '') + '" href="' + esc(homeHref) + '">' +
-          '<div class="home-eyebrow"><span class="home-icon" aria-hidden="true">&#8962;</span><span>INDEX</span>' +
-          (isHome ? '<span class="home-pill">현재 위치</span>' : '<span class="home-back">홈으로 &rarr;</span>') +
-          '</div>' +
-          '<div class="home-title">' + esc(NAV.index.title) + '</div>' +
-        '</a>';
-      if (footerBrand) footerBrand.style.display = 'block';
-    }
-
-    if (NAV.groups && NAV.groups.length && treeSlot) {
-      const groupsHtml = NAV.groups.map(g => {
-        const hasActive = g.items.some(it => it.relHtml === DOC_META.relHtml);
-        const links = g.items.map(it => {
-          const href = DOC_META.rootPrefix + it.relHtml;
-          const active = it.relHtml === DOC_META.relHtml ? ' active' : '';
-          return '<a class="doc-link' + active + '" href="' + esc(href) + '">' + esc(it.title) + '</a>';
-        }).join('');
-        return '<details class="tree-group" open>' +
-          '<summary class="tree-folder' + (hasActive ? ' has-active' : '') + '">' +
-            '<span class="tree-caret" aria-hidden="true"></span>' +
-            '<span class="tree-name">' + esc(g.name) + '</span>' +
-            '<span class="tree-count">' + g.items.length + '</span>' +
-          '</summary>' +
-          '<div class="tree-branch">' + links + '</div>' +
-        '</details>';
-      }).join('');
-      treeSlot.innerHTML = '<div class="nav-tree-wrap"><div class="nav-section-label">문서 트리</div><nav class="doc-tree" aria-label="문서 트리">' + groupsHtml + '</nav></div>';
-    }
-
-    if (NAV.index && !DOC_META.isIndex && bcSlot) {
-      const homeHref = DOC_META.rootPrefix + NAV.index.relHtml;
-      bcSlot.innerHTML =
-        '<nav class="breadcrumb" aria-label="현재 위치">' +
-          '<a class="bc-home" href="' + esc(homeHref) + '">' + esc(NAV.index.title) + '</a>' +
-          '<span class="bc-sep" aria-hidden="true">/</span>' +
-          '<span class="bc-group">' + esc(DOC_META.group) + '</span>' +
-        '</nav>';
-    }
-
-    if (DOC_META.isIndex && tocWrap) {
-      tocWrap.style.display = 'none';
-    }
-  } else if (DOC_META.multiPage) {
+  // If this multi-page HTML file is opened standalone outside its folder (nav.js missing),
+  // keep pure single-doc mode with zero broken links and show a gentle toast on cross-doc clicks.
+  if (!NAV && DOC_META.multiPage) {
     const toast = document.getElementById('detachedToast');
     let toastTimer = null;
     function showDetachedToast(msg) {
@@ -2583,11 +2680,9 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
 
 if (multiPage) {
   const navPath = path.join(rootDir, 'nav.js');
-  const navSource =
-    `/* mousepad · shared handbook navigation manifest (auto-generated by md-to-html.mjs) */\n` +
-    `window.__MOUSEPAD_NAV__ = ${JSON.stringify(buildNavManifest(), null, 2)};\n`;
+  const navSource = buildBookNavScript(buildNavManifest());
   fs.writeFileSync(navPath, navSource, 'utf8');
-  console.log(`Generated manifest ${navPath} (${(navSource.length / 1024).toFixed(2)} KB)`);
+  console.log(`Generated shared navigator ${navPath} (${(navSource.length / 1024).toFixed(2)} KB)`);
 }
 
 for (const doc of docs) {
