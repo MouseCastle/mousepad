@@ -1,30 +1,19 @@
 # mousepad
 
-Codex, Claude Code, Antigravity, Gemini CLI에서 일관된 기준과 시각화 품질로 기술 문서를 작성하기 위한 툴셋입니다.  
-문서 분류별 작성 원칙, 한/영 윤문 규칙, 무의존성 HTML Canvas · SVG 프리미티브를 한 저장소에 모아 어느 환경에서든 그대로 가져다 쓸 수 있게 정리했습니다.
+Codex, Claude Code, Antigravity, Gemini CLI에서 일관된 기준과 시각화 품질로 구조화된 학습 · 기술 문서를 작성하기 위한 툴셋입니다.  
+문서 분류별 작성 원칙, 조합형 구성 패턴, 한/영 윤문 규칙, 무의존성 HTML Canvas · SVG 프리미티브를 한 저장소에 모아 어느 환경에서든 그대로 가져다 쓸 수 있게 정리했습니다.
 
-## 구성 요소
+## Hello World
 
-| 영역 | 구성 파일 | 역할 |
-| :--- | :--- | :--- |
-| **문서 분류 규칙** | [`rules/categories/`](./rules/categories/) | 3대 축(SW: 코드 분석·라이브러리 / 공학: 원리·최적화 / 일반: 개념·인문·창작) + 횡단 시각화 기준 |
-| **문서 · 챕터 구성 패턴** | [`rules/patterns/`](./rules/patterns/) | 공통 전개 아크 · 검증 블록 · 시각 아키타입([`core.md`](./rules/patterns/core.md)) 및 축별 조합 패턴 |
-| **언어별 윤문** | [`rules/language/`](./rules/language/) | 한국어([`ko.md`](./rules/language/ko.md)) · 영문([`en.md`](./rules/language/en.md)) 번역투 제거, 실무 용어 보존, 어투 통일 |
-| **시각화 · 렌더링 도구** | [`tools/`](./tools/) | 오프라인 HiDPI HTML Canvas([`canvas-primitives.js`](./tools/visual/canvas-primitives.js)), 설명형 SVG + 자동 린터([`svg-primitives.mjs`](./tools/visual/svg-primitives.mjs)), `.md` → 반응형 HTML 렌더러([`md-to-html.mjs`](./tools/render/md-to-html.mjs)) |
-| **품질 검증** | [`checklists/quality-gate.md`](./checklists/quality-gate.md) | 논리적 빌드업, 능동 검증, 색약 배려 대비, 레이아웃 겹침 제출 전 점검 |
-| **패키징 · 배포** | [`export/`](./export/README.md) | SSOT 원본을 Skill(`SKILL.md`) 또는 Plugin(`plugin.json`) 번들로 자동 변환 및 무결성 검증 |
+> [!TIP]
+> 처음 설치했다면 아래 한 줄을 에이전트에 바로 입력해 보세요.  
+> 직관적인 그림과 직접 조작해 볼 수 있는 시뮬레이터가 담긴 웹 문서로, `mousepad`가 어떤 결과물을 만들어 주는지 한 번에 체험할 수 있습니다.
 
-- **설명 중심 시각화**: Text-in-Boxes를 배제하고, 데이터 Shape·확대/축소·연산 축·우회 경로·Before/After 대비를 기하학적으로 표현합니다.
-- **접근성과 UX 기준**: 적록 색약 배려 팔레트(파랑↔주황 + 명도 대비 + 텍스트/선 패턴)와 Light 모드 기본 + Dark 모드 토글을 표준으로 둡니다.
-- **외부 의존성 0개**: HTML 문서와 SVG 생성 스크립트 모두 외부 CDN이나 서드파티 패키지 없이 오프라인으로 동작합니다.
+```text
+직관에 반하는 '몬티 홀 문제(Monty Hall Problem)'를 3초 만에 납득할 수 있게 그림과 시뮬레이터로 정리해 줘
+```
 
-## 지원 에이전트 플랫폼
-
-| 플랫폼 | 진입점 파일 | 역할 |
-| :--- | :--- | :--- |
-| **Codex / 표준 에이전트** | [`AGENTS.md`](./AGENTS.md) | 단일 진실 공급원(SSOT) · 실행 프로토콜 및 분류 라우터 |
-| **Claude Code** | [`CLAUDE.md`](./CLAUDE.md) | Claude Code 전용 진입점 (`@AGENTS.md` 참조) |
-| **Antigravity / Gemini CLI** | [`GEMINI.md`](./GEMINI.md) | Antigravity · Gemini CLI 전용 진입점 (중복 로딩 방지 어댑터) |
+*(에이전트가 `mousepad`를 처음 불러왔는데 아직 요청할 주제가 정해지지 않았을 때도, 동작 확인을 겸해 이 예시 실행을 먼저 제안합니다.)*
 
 ## 빠른 시작
 
@@ -37,19 +26,44 @@ git clone https://github.com/MouseCastle/mousepad.git
 - **외부 프로젝트 적용**: 대상 저장소에서 `mousepad`를 서브모듈이나 로컬 참조 경로로 연결하고, 작업 시 `mousepad/AGENTS.md` 규칙을 따르도록 지시합니다.
 - **Skill / Plugin으로 설치**: `node export/export-skill.mjs` 또는 `node export/export-plugin.mjs --target antigravity|claude`로 패키징해 원하는 플랫폼에 바로 설치할 수 있습니다. 자세한 옵션은 [`export/README.md`](./export/README.md)를 참고하세요.
 
-### 프롬프트 예시
+### 영역별 프롬프트 예시
 
 ```text
-# 공학적 학습 · 설명형 Markdown + SVG
+# [General Engineering] 공학적 학습 · 설명형 Markdown + 도식
 B-Tree와 LSM-Tree 스토리지 엔진의 쓰기 증폭과 읽기 경로 트레이드오프를 기초부터 정리한 한국어 가이드를 작성해 줘.
-핵심 구조와 컴팩션 흐름은 SVG 도식으로 함께 만들어 줘.
 
-# 인터랙티브 시각 시뮬레이터 (Standalone <canvas> HTML)
-Token Bucket과 Sliding Window Rate Limiter가 버스트 트래픽을 처리하는 차이를 단계별로 조작하며 볼 수 있는 단일 오프라인 HTML 문서를 작성해 줘.
-
-# 코드 분석
+# [SW Engineering] 코드 분석
 src/engine/ 디렉터리의 실행 진입점부터 상태 전이, 모듈 책임 경계, 리스크를 근거 파일과 함께 분석해 줘.
+
+# [General Study] 일반 개념 · 설계 학습
+게임 스토리 구상의 핵심 원리와 분기 구조, 페이싱 설계를 실존 작품 사례와 함께 정리해 줘.
+
+# [Visualization] 인터랙티브 시뮬레이터 (오프라인 HTML)
+Token Bucket과 Sliding Window Rate Limiter가 버스트 트래픽을 처리하는 차이를 단계별로 조작하며 볼 수 있는 단일 오프라인 HTML 문서를 작성해 줘.
 ```
+
+## 구성 요소
+
+| 영역 | 구성 파일 | 역할 |
+| :--- | :--- | :--- |
+| **문서 분류 규칙** | [`rules/categories/`](./rules/categories/) | 3대 축(SW: 코드 분석·라이브러리 / 공학: 원리·최적화 / 일반: 개념·인문·창작) + 횡단 시각화 기준 |
+| **문서 · 챕터 구성 패턴** | [`rules/patterns/`](./rules/patterns/) | 공통 전개 아크 · 검증 블록 · 시각 아키타입([`core.md`](./rules/patterns/core.md)) 및 축별 조합 패턴 |
+| **언어별 윤문** | [`rules/language/`](./rules/language/) | 한국어([`ko.md`](./rules/language/ko.md)) · 영문([`en.md`](./rules/language/en.md)) 번역투 제거, 실무 용어 보존, 어투 통일 |
+| **시각화 · 렌더링 도구** | [`tools/`](./tools/) | 오프라인 HiDPI HTML Canvas([`canvas-primitives.js`](./tools/visual/canvas-primitives.js)), 설명형 SVG + 자동 린터([`svg-primitives.mjs`](./tools/visual/svg-primitives.mjs)), `.md` → 반응형 HTML 렌더러([`md-to-html.mjs`](./tools/render/md-to-html.mjs)) |
+| **품질 검증** | [`checklists/quality-gate.md`](./checklists/quality-gate.md) | 논리적 빌드업, 능동 검증, 색약 배려 대비, 레이아웃 겹침 제출 전 점검 |
+| **패키징 · 배포** | [`export/`](./export/README.md) | SSOT 원본을 Skill(`SKILL.md`) 또는 Plugin(`plugin.json`) 번들로 자동 변환 및 무결성 검증 |
+
+- **설명 중심 시각화**: 단순한 텍스트 박스 나열을 피하고, 좌표·면적·곡선·구조 아이콘처럼 그림 자체가 설명을 담는 시각화를 지향합니다.
+- **접근성과 UX 기준**: 적록 색약을 배려한 조화로운 강조 팔레트와 Light/Dark 모드 전환을 기본으로 제공합니다.
+- **외부 의존성 0개**: HTML 문서와 SVG 생성 스크립트 모두 외부 CDN이나 서드파티 패키지 없이 오프라인으로 동작합니다.
+
+## 지원 에이전트 플랫폼
+
+| 플랫폼 | 진입점 파일 | 역할 |
+| :--- | :--- | :--- |
+| **Codex / 표준 에이전트** | [`AGENTS.md`](./AGENTS.md) | 단일 진실 공급원(SSOT) · 실행 프로토콜 및 분류 라우터 |
+| **Claude Code** | [`CLAUDE.md`](./CLAUDE.md) | Claude Code 전용 진입점 (`@AGENTS.md` 참조) |
+| **Antigravity / Gemini CLI** | [`GEMINI.md`](./GEMINI.md) | Antigravity · Gemini CLI 전용 진입점 (중복 로딩 방지 어댑터) |
 
 ## 저장소 구조
 

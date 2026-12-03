@@ -12,6 +12,11 @@
 4. **시각화·렌더링 도구 확인**: 인터랙티브 HTML 또는 설명형 SVG 도식을 작성할 때는 [`rules/categories/visualization.md`](./rules/categories/visualization.md)와 해당 모듈([`tools/visual/canvas-primitives.js`](./tools/visual/canvas-primitives.js), [`tools/visual/svg-primitives.mjs`](./tools/visual/svg-primitives.mjs), [`tools/render/md-to-html.mjs`](./tools/render/md-to-html.mjs))을 활용합니다. `.md` 원본에 `#ref-*` / `#term-*` 앵커와 SVG를 작성한 뒤 `md-to-html.mjs`로 고정 품질 반응형 `.html`을 함께 생성할 수 있습니다.
 5. **문서 작성 및 품질 게이트 검증**: 최종 산출물을 제시하기 전에 [`checklists/quality-gate.md`](./checklists/quality-gate.md)와 해당 언어 윤문 규칙 기준으로 자체 점검합니다.
 
+### 첫 사용 · 동작 검증 안내 (First-Run Smoke Check)
+- 에이전트가 `mousepad` 규칙·스킬·플러그인을 자동으로 불러왔으나 사용자가 아직 구체적인 문서 주제를 지정하지 않았거나 설치·동작 확인을 요청한 경우, 검증 루트로 아래 첫 예시 문서 1회 생성을 가볍게 제안하고 사용자 확인을 받은 뒤 수행합니다.
+  - 제안 문구 예시: *"설치 · 동작 검증을 겸해 첫 예시 문서(몬티 홀 문제 가이드 + 확률 수렴 시뮬레이터)를 한 번 생성해 볼까요?"*
+- 이미 구체적인 문서 작업 지시가 들어온 경우에는 이 안내를 생략하고 즉시 본 작업(1~5단계)으로 진입합니다. (`mousepad` 저장소 자체에서 테스트를 실행할 때는 저장소 외부 경로에 출력해 저장소 청결을 유지합니다.)
+
 ## 2. 분류별 라우팅 테이블 (3대 축 + 횡단 시각화)
 
 | 영역 (축) | 분류 | 관점 · 경계 | 규칙 파일 | 구성 패턴 (조합형) | 참고 골격(선택) |
