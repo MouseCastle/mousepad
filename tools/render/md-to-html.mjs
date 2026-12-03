@@ -699,9 +699,37 @@ function parseDocument(entry) {
         i += 2;
         const rows = [];
         while (i < lines.length && lines[i].trim().startsWith('|')) { rows.push(parseRow(lines[i])); i++; }
-        const thead = `<thead><tr>${headers.map(h => `<th>${renderInline(h)}</th>`).join('')}</tr></thead>`;
-        const tbody = `<tbody>${rows.map(r => `<tr>${r.map(c => `<td>${renderInline(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
-        out.push(`<div class="table-wrap"><table>${thead}${tbody}</table></div>`);
+        const lastHeader = headers[headers.length - 1] || '';
+        if (headers.length >= 2 && rows.length >= 1 && /(프롬프트|prompt)/i.test(lastHeader)) {
+          const singleCls = rows.length === 1 ? ' is-single' : '';
+          const cards = rows.map(r => {
+            const rawTitle = (r[0] || '').trim().replace(/^\*\*([\s\S]+)\*\*$/, '$1');
+            const rawPrompt = (r[headers.length - 1] || '').trim();
+            const cleanPrompt = rawPrompt
+              .replace(/^`([\s\S]+)`$/, '$1')
+              .replace(/^["“']([\s\S]+)["”']$/, '$1')
+              .replace(/\*\*([^*]+)\*\*/g, '$1')
+              .replace(/`([^`]+)`/g, '$1')
+              .trim();
+            const fieldsHtml = headers.slice(1, -1).map((h, idx) => {
+              const val = (r[idx + 1] || '').trim();
+              if (!val) return '';
+              return `<div class="pc-field"><div class="pc-label">${escHtml(h)}</div><div class="pc-val">${renderInline(val)}</div></div>`;
+            }).filter(Boolean).join('');
+            return (
+              `<div class="prompt-card" role="button" tabindex="0" data-prompt="${escHtml(cleanPrompt)}" title="클릭하여 요청 프롬프트 복사">` +
+                `<div class="pc-head"><div class="pc-title">${renderInline(rawTitle)}</div><span class="pc-copy-pill">프롬프트 복사</span></div>` +
+                (fieldsHtml ? `<div class="pc-fields">${fieldsHtml}</div>` : '') +
+                `<div class="pc-prompt"><span class="pc-prompt-mark" aria-hidden="true">›</span><span class="pc-prompt-text">${escHtml(cleanPrompt)}</span></div>` +
+              `</div>`
+            );
+          }).join('\n');
+          out.push(`<div class="prompt-grid${singleCls}">${cards}</div>`);
+        } else {
+          const thead = `<thead><tr>${headers.map(h => `<th>${renderInline(h)}</th>`).join('')}</tr></thead>`;
+          const tbody = `<tbody>${rows.map(r => `<tr>${r.map(c => `<td>${renderInline(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+          out.push(`<div class="table-wrap"><table>${thead}${tbody}</table></div>`);
+        }
         continue;
       }
 
@@ -803,7 +831,7 @@ function parseDocument(entry) {
 
           const rows = parsedParams.map(m => {
             const rawNames = [...m[1].matchAll(/`([^`]+)`/g)].map(x => x[1]);
-            const fnMatch = rawNames.length === 1 ? rawNames[0].match(/^([A-Za-z_][\w:<>~]*)\(([\s\S]*)\)$/) : null;
+            const fnMatch = rawNames.length === 1 ? rawNames[0].match(/^([A-Za-z_][\w:<>~]*(?:\.[A-Za-z_][\w:<>~]*)*)\(([\s\S]*)\)$/) : null;
             const metaParts = splitMetaParts(m[2].trim());
 
             let retPrefixHtml = '';
@@ -1440,6 +1468,110 @@ function renderHtmlPage(doc) {
   tbody tr:hover td { background: var(--bg-soft); }
   td code { overflow-wrap: anywhere; }
 
+  /* Interactive Prompt Cards (Next Steps / Follow-up Scenarios) */
+  .prompt-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+    gap: 14px;
+    max-width: 1360px;
+    margin: 12px 0 22px;
+  }
+  .prompt-grid.is-single { max-width: 680px; }
+  .prompt-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--hair);
+    background: var(--bg);
+    cursor: pointer;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease, background 0.14s ease;
+    outline: none;
+  }
+  .prompt-card:hover, .prompt-card:focus-visible {
+    border-color: var(--blue);
+    box-shadow: 0 4px 14px rgba(0, 114, 178, 0.10);
+    transform: translateY(-1px);
+  }
+  .prompt-card.is-copied {
+    border-color: var(--blue);
+    background: var(--blue-fill);
+  }
+  .pc-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .pc-title {
+    font-size: 14.6px;
+    font-weight: 700;
+    line-height: 1.38;
+    color: var(--navy);
+  }
+  .pc-copy-pill {
+    flex-shrink: 0;
+    font: 600 11.2px/1.2 var(--font-sans);
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    color: var(--blue);
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  .prompt-card:hover .pc-copy-pill {
+    border-color: var(--blue);
+    background: var(--blue-fill);
+  }
+  .prompt-card.is-copied .pc-copy-pill {
+    border-color: var(--blue);
+    background: var(--blue);
+    color: #FFFFFF;
+  }
+  .pc-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .pc-field { display: flex; flex-direction: column; gap: 2px; }
+  .pc-label {
+    font-size: 10.8px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--muted);
+  }
+  .pc-val {
+    font-size: 13.1px;
+    line-height: 1.54;
+    color: var(--sub);
+  }
+  .pc-prompt {
+    margin-top: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 9px 11px;
+    border-radius: 7px;
+    background: var(--bg-soft);
+    border: 1px dashed var(--border);
+    font-size: 12.6px;
+    line-height: 1.5;
+    color: var(--ink);
+  }
+  .prompt-card:hover .pc-prompt,
+  .prompt-card.is-copied .pc-prompt {
+    border-color: var(--blue);
+    background: var(--bg);
+  }
+  .pc-prompt-mark {
+    color: var(--blue);
+    font-weight: 700;
+    flex-shrink: 0;
+    line-height: 1.45;
+  }
+  .pc-prompt-text { word-break: keep-all; }
+
   /* Stripe / Mintlify-style API Parameter Stack (Compact Responsive Multi-Col Grid) */
   .param-list {
     display: grid;
@@ -1706,7 +1838,8 @@ function renderHtmlPage(doc) {
   @media print {
     body { background: #FFFFFF; color: #0F172A; font-size: 11pt; }
     .shell { display: block; }
-    .sidebar, .float-win, .term-popover, .decl-popover, .stage-tools, .lightbox, .detached-toast, .pa-more-wrap { display: none !important; }
+    .sidebar, .float-win, .term-popover, .decl-popover, .stage-tools, .lightbox, .detached-toast, .pa-more-wrap, .pc-copy-pill { display: none !important; }
+    .prompt-card { break-inside: avoid; box-shadow: none !important; transform: none !important; }
     .pa-arg.is-extra { display: inline !important; }
     .stage-canvas { transform: none !important; }
     .svg-stage { border-color: #CBD5E1; break-inside: avoid; }
@@ -2180,6 +2313,52 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     }
   });
   window.addEventListener('scroll', hideDecl, { passive: true });
+
+  function copyPlainText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(() => fallbackCopyText(text));
+    }
+    return fallbackCopyText(text);
+  }
+  function fallbackCopyText(text) {
+    return new Promise(resolve => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta);
+      resolve();
+    });
+  }
+  document.querySelectorAll('.prompt-card[data-prompt]').forEach(card => {
+    const pill = card.querySelector('.pc-copy-pill');
+    let timer = null;
+    function triggerCopy() {
+      const sel = window.getSelection();
+      if (sel && sel.toString().trim().length > 0) return;
+      const text = card.dataset.prompt || '';
+      if (!text) return;
+      copyPlainText(text).then(() => {
+        card.classList.add('is-copied');
+        if (pill) pill.textContent = '복사됨 ✓';
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          card.classList.remove('is-copied');
+          if (pill) pill.textContent = '프롬프트 복사';
+        }, 1800);
+      });
+    }
+    card.addEventListener('click', triggerCopy);
+    card.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        triggerCopy();
+      }
+    });
+  });
 
   // Persist theme preference cleanly across independent HTML pages via localStorage
   const themeBtn = document.getElementById('themeToggle');
