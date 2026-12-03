@@ -75,14 +75,62 @@ const LANG_KEYWORDS = {
     'switch', 'case', 'break', 'continue', 'try', 'catch', 'throw', 'nullptr', 'true', 'false',
     'template', 'typename', 'public', 'private', 'protected', 'virtual', 'override', 'include'
   ]),
-  bash: new Set(['if', 'then', 'else', 'fi', 'for', 'do', 'done', 'in', 'export', 'set', 'echo', 'cd', 'git', 'node', 'pip'])
+  rust: new Set([
+    'fn', 'let', 'mut', 'const', 'static', 'struct', 'enum', 'trait', 'impl', 'for', 'in',
+    'while', 'loop', 'if', 'else', 'match', 'return', 'break', 'continue', 'use', 'mod',
+    'pub', 'crate', 'super', 'self', 'Self', 'as', 'where', 'type', 'ref', 'move', 'async',
+    'await', 'unsafe', 'extern', 'dyn', 'true', 'false'
+  ]),
+  go: new Set([
+    'func', 'var', 'const', 'type', 'struct', 'interface', 'map', 'chan', 'package', 'import',
+    'return', 'if', 'else', 'for', 'range', 'switch', 'case', 'default', 'break', 'continue',
+    'go', 'defer', 'select', 'fallthrough', 'nil', 'true', 'false', 'make', 'new', 'len', 'cap'
+  ]),
+  java: new Set([
+    'class', 'interface', 'enum', 'record', 'extends', 'implements', 'public', 'private', 'protected',
+    'static', 'final', 'abstract', 'synchronized', 'volatile', 'void', 'return', 'if', 'else',
+    'for', 'while', 'do', 'switch', 'case', 'default', 'break', 'continue', 'try', 'catch',
+    'finally', 'throw', 'throws', 'new', 'this', 'super', 'import', 'package', 'null', 'true', 'false', 'var'
+  ]),
+  sql: new Set([
+    'SELECT', 'FROM', 'WHERE', 'JOIN', 'LEFT', 'RIGHT', 'INNER', 'OUTER', 'ON', 'AS', 'AND', 'OR',
+    'NOT', 'IN', 'IS', 'NULL', 'GROUP', 'BY', 'ORDER', 'HAVING', 'LIMIT', 'OFFSET', 'INSERT', 'INTO',
+    'VALUES', 'UPDATE', 'SET', 'DELETE', 'CREATE', 'TABLE', 'INDEX', 'DROP', 'ALTER', 'WITH', 'CASE',
+    'WHEN', 'THEN', 'ELSE', 'END', 'DISTINCT', 'UNION', 'ALL', 'select', 'from', 'where', 'join',
+    'on', 'as', 'and', 'or', 'not', 'in', 'is', 'null', 'group', 'by', 'order', 'limit', 'with'
+  ]),
+  toml: new Set(['true', 'false']),
+  json: new Set(['true', 'false', 'null']),
+  bash: new Set([
+    'if', 'then', 'else', 'fi', 'for', 'do', 'done', 'in', 'export', 'set', 'echo', 'cd',
+    'git', 'node', 'pip', 'uv', 'cargo', 'rustc', 'rustup', 'cmake', 'python', 'pytest'
+  ])
+};
+
+const LANG_TYPES = {
+  rust: new Set([
+    'i8', 'i16', 'i32', 'i64', 'i128', 'isize',
+    'u8', 'u16', 'u32', 'u64', 'u128', 'usize',
+    'f32', 'f64', 'bool', 'char', 'str'
+  ]),
+  go: new Set([
+    'int', 'int8', 'int16', 'int32', 'int64', 'uint', 'uint8', 'uint16', 'uint32', 'uint64',
+    'uintptr', 'float32', 'float64', 'bool', 'byte', 'rune', 'string', 'error', 'any'
+  ]),
+  java: new Set(['int', 'long', 'short', 'byte', 'float', 'double', 'boolean', 'char'])
 };
 
 function normLang(lang) {
   const l = String(lang || '').toLowerCase();
   if (l === 'py' || l === 'python') return 'python';
-  if (l === 'js' || l === 'mjs' || l === 'ts' || l === 'javascript' || l === 'typescript') return 'js';
+  if (l === 'js' || l === 'mjs' || l === 'ts' || l === 'tsx' || l === 'jsx' || l === 'javascript' || l === 'typescript') return 'js';
   if (l === 'c' || l === 'cpp' || l === 'c++' || l === 'h' || l === 'hpp') return 'cpp';
+  if (l === 'rs' || l === 'rust') return 'rust';
+  if (l === 'go' || l === 'golang') return 'go';
+  if (l === 'java') return 'java';
+  if (l === 'sql') return 'sql';
+  if (l === 'toml') return 'toml';
+  if (l === 'json' || l === 'jsonc') return 'json';
   if (l === 'sh' || l === 'bash' || l === 'zsh' || l === 'shell') return 'bash';
   return l;
 }
@@ -91,8 +139,82 @@ function highlightLine(line, lang) {
   const nl = normLang(lang);
   const kws = LANG_KEYWORDS[nl];
   if (!kws) return escHtml(line) || ' ';
+  const primTypes = LANG_TYPES[nl];
 
-  const commentPat = nl === 'python' || nl === 'bash' ? '#[^\\n]*' : '\\/\\/[^\\n]*';
+  if (nl === 'rust') {
+    const rsRe = new RegExp(
+      '(\\/\\/[^\\n]*)|' +
+      '(r#*"[^"]*"#*|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\(?:x[0-9a-fA-F]{2}|u\\{[0-9a-fA-F_]+\\}|.)|[^\'\\\\])\')|' +
+      '(#!?\\[[^\\]\\n]*\\]|\'[A-Za-z_][A-Za-z0-9_]*\\b(?!\'))|' +
+      '(\\b0x[0-9a-fA-F_]+\\b|\\b\\d[\\d_]*(?:\\.[\\d_]+)?(?:e[+-]?\\d+)?(?:[iu](?:8|16|32|64|128|size)|f(?:32|64))?\\b)|' +
+      '(\\b[A-Za-z_][A-Za-z0-9_]*!|\\b[A-Za-z_][A-Za-z0-9_]*\\b(?=\\s*(?:::<[^>]*>)?\\s*\\())|' +
+      '(\\b[A-Za-z_][A-Za-z0-9_]*\\b)',
+      'g'
+    );
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = rsRe.exec(line)) !== null) {
+      if (m.index > last) out += escHtml(line.slice(last, m.index));
+      const [full, cmt, str, dec, num, fn, id] = m;
+      if (cmt) out += `<span class="tok-cmt">${escHtml(cmt)}</span>`;
+      else if (str) out += `<span class="tok-str">${escHtml(str)}</span>`;
+      else if (dec) out += `<span class="tok-dec">${escHtml(dec)}</span>`;
+      else if (num) out += `<span class="tok-num">${escHtml(num)}</span>`;
+      else if (fn) {
+        out += kws.has(fn) ? `<span class="tok-kw">${escHtml(fn)}</span>` : `<span class="tok-fn">${escHtml(fn)}</span>`;
+      } else if (id) {
+        if (kws.has(id)) out += `<span class="tok-kw">${escHtml(id)}</span>`;
+        else if (primTypes && primTypes.has(id)) out += `<span class="tok-ty">${escHtml(id)}</span>`;
+        else if (/^[A-Z][A-Za-z0-9_]*$/.test(id) && !/^[A-Z0-9_]+$/.test(id)) out += `<span class="tok-ty">${escHtml(id)}</span>`;
+        else if (/^[A-Z][A-Z0-9_]{2,}$/.test(id)) out += `<span class="tok-cn">${escHtml(id)}</span>`;
+        else out += escHtml(id);
+      } else {
+        out += escHtml(full);
+      }
+      last = rsRe.lastIndex;
+    }
+    if (last < line.length) out += escHtml(line.slice(last));
+    return out || ' ';
+  }
+
+  if (nl === 'toml') {
+    const tomlRe = /(#[^\n]*)|("(?:\\.|[^"\\])*"|'[^'\n]*')|(\[[^\]\n]+\])|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_-]*\b)(?=\s*=)|(\b(?:true|false)\b)/g;
+    let out = '', last = 0, m;
+    while ((m = tomlRe.exec(line)) !== null) {
+      if (m.index > last) out += escHtml(line.slice(last, m.index));
+      const [full, cmt, str, sec, num, key, boolv] = m;
+      if (cmt) out += `<span class="tok-cmt">${escHtml(cmt)}</span>`;
+      else if (str) out += `<span class="tok-str">${escHtml(str)}</span>`;
+      else if (sec) out += `<span class="tok-ty">${escHtml(sec)}</span>`;
+      else if (num) out += `<span class="tok-num">${escHtml(num)}</span>`;
+      else if (key || boolv) out += `<span class="tok-kw">${escHtml(full)}</span>`;
+      else out += escHtml(full);
+      last = tomlRe.lastIndex;
+    }
+    if (last < line.length) out += escHtml(line.slice(last));
+    return out || ' ';
+  }
+
+  if (nl === 'json') {
+    const jsonRe = /(\/\/[^\n]*)|("(?:\\.|[^"\\])*")(?=\s*:)|("(?:\\.|[^"\\])*")|(-?\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b)|(\b(?:true|false|null)\b)/g;
+    let out = '', last = 0, m;
+    while ((m = jsonRe.exec(line)) !== null) {
+      if (m.index > last) out += escHtml(line.slice(last, m.index));
+      const [full, cmt, key, str, num, kw] = m;
+      if (cmt) out += `<span class="tok-cmt">${escHtml(cmt)}</span>`;
+      else if (key) out += `<span class="tok-kw">${escHtml(key)}</span>`;
+      else if (str) out += `<span class="tok-str">${escHtml(str)}</span>`;
+      else if (num) out += `<span class="tok-num">${escHtml(num)}</span>`;
+      else if (kw) out += `<span class="tok-kw">${escHtml(kw)}</span>`;
+      else out += escHtml(full);
+      last = jsonRe.lastIndex;
+    }
+    if (last < line.length) out += escHtml(line.slice(last));
+    return out || ' ';
+  }
+
+  const commentPat = nl === 'python' || nl === 'bash' ? '#[^\\n]*' : (nl === 'sql' ? '--[^\\n]*' : '\\/\\/[^\\n]*');
   const tokenRe = new RegExp(
     `(${commentPat})|` +
     `("""[\\s\\S]*?"""|'''[\\s\\S]*?'''|"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*')|` +
@@ -117,6 +239,7 @@ function highlightLine(line, lang) {
       out += kws.has(fn) ? `<span class="tok-kw">${escHtml(fn)}</span>` : `<span class="tok-fn">${escHtml(fn)}</span>`;
     } else if (id) {
       if (kws.has(id)) out += `<span class="tok-kw">${escHtml(id)}</span>`;
+      else if (primTypes && primTypes.has(id)) out += `<span class="tok-ty">${escHtml(id)}</span>`;
       else if (/^[A-Z][A-Za-z0-9_]*$/.test(id) && !/^[A-Z0-9_]+$/.test(id)) out += `<span class="tok-ty">${escHtml(id)}</span>`;
       else if (/^[A-Z][A-Z0-9_]{2,}$/.test(id)) out += `<span class="tok-cn">${escHtml(id)}</span>`;
       else out += escHtml(id);
@@ -501,7 +624,7 @@ function parseDocument(entry) {
   }
 
   let mainMd = rawMd;
-  const refHeadingIdx = rawMd.search(/\n---\s*\n##\s+(참조 코드|용어 정리)/);
+  const refHeadingIdx = rawMd.search(/\n(?:---\s*\n+)?##\s+(?:\d+\.\s*)?(?:참조 코드|용어 정리|Glossary|Reference Code)/i);
   if (refHeadingIdx !== -1 && (refOrder.length > 0 || Object.keys(terms).length > 0)) {
     mainMd = rawMd.slice(0, refHeadingIdx).trim();
   }
@@ -563,6 +686,7 @@ function parseDocument(entry) {
 
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+    s = s.replace(/&lt;a\s+id=&quot;([a-zA-Z0-9_-]+)&quot;&gt;&lt;\/a&gt;\s*/gi, '<a id="$1"></a>');
     s = s.replace(/&lt;br\s*\/?&gt;/gi, '<br/>');
     s = s.replace(/\x00CODE(\d+)\x00/g, (_, i) => `<code>${escHtml(codeSpans[Number(i)])}</code>`);
     s = s.replace(/\x00MATH(\d+)\x00/g, (_, i) => mathSpans[Number(i)]);

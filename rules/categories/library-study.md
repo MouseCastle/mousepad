@@ -1,6 +1,6 @@
 # Library Study Rules (라이브러리 학습 규칙)
 
-> 적용 대상: 프레임워크, SDK, 오픈소스 패키지 학습, 실전 사용 패턴 및 API 레퍼런스 정리  
+> 적용 대상: 프레임워크, SDK, 오픈소스 패키지 학습, 프로그래밍 언어 입문 · 전환, 실전 사용 패턴 및 API 레퍼런스 정리  
 > 관점 경계: **사용자(Caller) 관점**으로 "어떻게 올바르고 안전하게 가져다 쓰는가"에 집중합니다. 내부 구현 소스 추적과 수정·확장 리스크 분석은 [`code-analysis.md`](./code-analysis.md)의 경계로 구분해 복합 적용합니다.  
 > 구성 패턴(조합형): [`rules/patterns/library-study.md`](../patterns/library-study.md) · [`rules/patterns/core.md`](../patterns/core.md)  
 > 참고 골격(선택): [`templates/library-study.md`](../../templates/library-study.md)
