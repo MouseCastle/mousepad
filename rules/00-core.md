@@ -1,70 +1,55 @@
-# 00. Core Document Rules (공통 핵심 원칙)
+# 00. Core Document Rules
 
-이 문서는 모든 분류(`rules/categories/`)에 공통으로 적용되는 **정성적 품질 기준**입니다.
-특정 고정 양식이나 고정 탭 개수를 강제하지 않으며, 주제의 성격과 독자의 이해 흐름에 맞춰 구조를 유연하게 설계합니다.
+Invariant qualitative standards across all categories. Adapt section count and structure to the topic; never force a rigid template.
 
-## 1. 논리적 빌드업 (Logical Build-up)
+## 1. Logical Build-Up & Depth Floor
 
-- **개념 의존성 우선**: 독자가 앞 단계를 이해해야 다음 단계가 자연스럽게 열리도록 서술 순서를 설계합니다. 결과 수치나 압축된 요약을 맥락보다 먼저 쏟아내지 않습니다.
-- **기초 완결 후 확장/최적화 파생**: 구조와 최적화(또는 원리와 응용)를 함께 다루는 문서라면, 기초 구조가 먼저 스스로 완결된 뒤 그 구조에서 드러나는 구체적 비용·한계의 귀결로 최적화/응용을 도출합니다.
-- **단원 수와 구조의 유연성 · 양식 고착 방지 (단, 정보 밀도 하한선 유지)**: 단원·탭·섹션의 개수는 고정 템플릿에 맞추지 않고 주제의 개념 깊이와 자연스러운 호흡에 따라 자유롭게 결정합니다. 모든 문서를 동일한 골격(`Before/After` 2단 도식 + `Do/Don't` 표 등)으로 되풀이하지 않고, [`rules/patterns/core.md`](./patterns/core.md)와 분류별 패턴 카탈로그에서 **문서 전체 또는 챕터별로 가장 설득력 있는 전개 아크·강화 블록·시각 아키타입을 선택·조합**합니다. 단, 구성 다양화가 핵심 개념 체계와 실존 근거를 덜어내는 구실이 되어서는 안 되며, AI가 즉석에서 지어낸 긴 가상 예시보다 검증된 실제 사례와 원리·메커니즘을 우선합니다.
-- **인과적 전환 (Narrative Bridges)**: 각 단원은 답해야 할 **핵심 질문**으로 열고, 말미에 핵심 정리와 다음 단원으로 이어지는 질문을 배치해 화면·챕터 전환 시 맥락이 급변하지 않게 연결합니다.
+- **Dependency order**: Introduce prerequisites before conclusions, metrics, or compressed jargon.
+- **Foundation before optimization**: Complete the base mechanism first, then derive optimizations from its concrete cost or bottleneck.
+- **Pattern variety with a Depth Floor**: Mix narrative arcs, reinforcement blocks, and visual archetypes from [`rules/patterns/core.md`](./patterns/core.md) and category catalogs to avoid template fatigue. Never use variety to dilute substance: overview docs must retain core taxonomy, verified real-world cases/sources, concrete mechanisms, and trade-offs (prefer real canonical cases over AI-invented stories).
+- **Narrative bridges**: Open each major section with a concrete core question and close with a causal link to the next section.
 
-## 2. 어투 · 윤문 · 도메인 용어 처리 (Tone & Jargon Layering)
+## 2. Tone, Jargon Layering & Implicit Reader Tier
 
-- **언어별 윤문 규칙 적용**: 작성 언어에 따라 [`rules/language/ko.md`](./language/ko.md)(한국어) 또는 [`rules/language/en.md`](./language/en.md)(영어)를 함께 로드하고 제출 전 윤문 점검을 거칩니다.
-- **담백한 공학 설명체**: 과장된 서사 비유나 장식적 미사여구를 배제하고, 현상·메커니즘·수치·구조 대비로 직관을 전달합니다.
-- **현상 선행, 용어 후부착**: 독자가 아직 모르는 전문 용어를 이용해 새 개념을 설명하지 않습니다. 먼저 "왜 이것이 필요한가 / 어떤 현상인가"를 풀어낸 뒤 공식 용어를 붙입니다.
-- **용어 3단 계층화**:
-  1. **핵심 직관 용어**: 본문에서 현상과 역할로 먼저 풀이한 뒤 원어/기호를 병기합니다.
-  2. **방법론·도메인 용어**: 첫 등장 시 해독 기준(예: 기호의 의미)을 짧게 제시하고, HTML 문서에서는 **인라인 툴팁**, Markdown 문서에서는 간결한 인라인 정의/용어 정리로 즉시 참조할 수 있게 합니다.
-  3. **심화 증명·구현 세목**: 첫 독해 흐름을 끊는 수식 유도, 최악 케이스(Worst-Case), 런타임 구현 세목은 **접이식 심화 영역(`<details>`)**으로 분리해 필요할 때만 펼쳐 보게 합니다.
-- **독자 수준 암묵 추정 및 3층계 설계 (질문 없이 요청에서 추출)**:
-  - 독자 수준을 매번 되묻지 않고, 작업 공간·이전 대화 문맥과 **사용자 요청 문장의 어휘·질문 입도**에서 아래 3층계를 직접 추출합니다.
+- **Apply language copy-editing**: Always load [`rules/language/ko.md`](./language/ko.md) or [`rules/language/en.md`](./language/en.md). Keep tone sober and concrete—no hype, clichés, or rendering-tool meta-labels (`<canvas> simulator`, `SVG diagram`, `Step 1 doc`).
+- **Phenomenon first, term second**: Explain *why it matters / what happens* before naming the formal term.
+- **3-Layer Progressive Depth**:
+  1. Surface intuition in plain language.
+  2. Inline `#term-*` tooltips (defined under `## 용어 정리` / `## Glossary` as `- <a id="term-id"></a>**Term**: definition`).
+  3. Collapsible `<details>` blocks for derivations, worst-case edge cases, and advanced options.
+- **Infer reader level without asking** from workspace context and prompt granularity:
 
-  | 층계 | 요청 신호 예시 | 서술 · 용어 · 깊이 조절 기준 |
-  | :--- | :--- | :--- |
-  | **1층계: 입문** | 넓은 주제명, `"~이 뭐야? 설명해 줘"`, `"쉽게"`, `"3초 만에 납득"` | **제목과 도입부(1~2장)는 일상어와 직관 도식**으로만 열고, 학술·전문 용어는 직관이 선 뒤에 괄호 풀이·툴팁으로 도입. 수식 유도·고급 옵션은 `<details>`로 분리 |
-  | **2층계: 입문~중급 · 실무** | 특정 메커니즘·기능 지목 (`"~의 원리가 이해가 안 돼"`, `"~의 비동기 오버플로 제어법 정리해 줘"`), 타 언어·도메인 실무자의 새 언어·도구 전환 (`"C++/Python에 익숙한데 Rust를 실무에 쓰고 싶어"`) | 기초 전산 상식·배경 개요는 압축하고 **지목한 핵심 메커니즘·실전 패턴·경계 조건**(언어 전환 시 기존 언어 대비 고유 멘탈 모델은 직관부터 전개)에 집중. 표준 실무 용어는 자연스럽게 쓰되 낯선 세부 용어만 `#term-*` 툴팁으로 보강 |
-  | **3층계: 중급~전문가** | 원리의 일반화, 서비스·시스템 설계 모델, 최적화·수식 지목 (`"~를 일반화해 서비스 설계 사례를 분석해 줘"`) | 입문 배경은 생략하고 **일반화 모델·불변식·사례 간 구조 대비·실패 모드와 트레이드오프**로 곧장 진입. 전문 용어를 정확히 쓰되 전제 조건과 근거를 엄밀하게 제시 |
+| Tier | Prompt Signals | Depth & Jargon Control |
+| :--- | :--- | :--- |
+| **Tier 1: Beginner** | Broad topic, `"What is X?"`, `"explain simply"` | Plain-language titles & opening chapters; attach formal terms after intuition + `#term-*` tooltips; move derivations to `<details>`. |
+| **Tier 2: Practitioner / Switcher** | Specific mechanism/task, or experienced dev learning a new language/tool (`"I know C++/Python, learning Rust"`) | Compress basic CS/overview; focus on the requested mechanism, paradigm differences, idioms, and edge cases; use `#term-*` for unfamiliar domain terms. |
+| **Tier 3: Expert** | Generalization, system/service modeling, formal trade-offs | Skip intro background; jump straight to generalized models, invariants, failure modes, and rigorous trade-offs. |
 
-  - **중립적 요청(문맥 부재)일수록 층계 분리를 명확히**: 요청이 짧거나 중립적이어서 수준이 애매할수록 **점진적 깊이 공개 3층 구조**(표면층은 1층계 일상어·직관 → 인라인 `#term-*` 용어 툴팁 → 심화 `<details>`에 2~3층계 엄밀 유도·고급 세목)를 분명하게 갈라, 입문자와 전문가 모두 불편함 없이 읽게 설계합니다.
+- For **neutral / zero-context prompts**, enforce clean 3-layer separation (plain surface → `#term-*` tooltips → `<details>` deep dives) so beginners and experts both read comfortably.
 
-## 3. 능동적 검증 우선 (Active Verification First)
+## 3. Active Verification First
 
-- **끝까지 확인해 채우기**: 코드 열람, 공식 문서·논문 확인, 웹 검색, 명시적 이론 계산으로 확인할 수 있는 사실과 수치는 끝까지 검증해 정확히 기입합니다.
-- **도피성 플레이스홀더 금지**: 조사나 계산으로 확인 가능한 내용을 `[확인 필요]`, `[수치 필요]`, `[추정]` 같은 임시 표기로 비워 두고 넘어가지 않습니다.
-- **불가피한 미측정 처리**: 아직 실행하지 않은 로컬 환경 실측치처럼 물리적으로 확인할 수 없는 경우에 한해, 미측정 상태임을 전제로만 짧게 밝히고 확인 가능한 공식 스펙·이론 근거로 설명을 완결합니다.
-- **실측치와 이론치 구분**: 실측치와 이론 계산치는 반드시 구분해 표기하며, 비교 대상·기준선(Baseline)·성립 조건을 함께 명시합니다.
-- **증분 수정 및 승인본 보호**: 이미 승인된 문장의 뜻·용어·어투를 요청 없이 임의로 흔들지 않습니다. 단, 사용자가 표현이나 수정을 명시하면 즉시 반영하고 같은 용어가 쓰인 곳도 일관되게 맞춥니다.
+- **Verify before writing**: Check source files, official docs/papers, web search, or explicit math. Never leave escape placeholders (`[TBD]`, `[확인 필요]`, `[추정]`).
+- **Distinguish measured vs theoretical**: State baselines, assumptions, and conditions explicitly. If a local benchmark cannot be run, note that briefly and complete the argument from verified specs/theory.
+- **Preserve approved text**: On incremental revisions, keep approved phrasing and terminology consistent unless explicitly asked to change them.
 
-## 4. 출력 포맷 선택 원칙 (Markdown · 반응형 HTML · `<canvas>` 시뮬레이터)
+## 4. Output Format Selection
 
-| 포맷 | 적합한 경우 |
-| :--- | :--- |
-| **Markdown (`.md`) + 반응형 HTML 병행** | 코드 분석·라이브러리·공학 가이드처럼 깔끔한 원본 유지, Git diff, 다중 문서 확장이 중요하면서 열람 시 고정 품질(플로팅 코드 창, 오프라인 수식, 접이식 심화, 확대 SVG, `nav.js` 동적 트리 + 단독 파일 폴백)이 필요한 문서 (`tools/render/md-to-html.mjs`) |
-| **Standalone `<canvas>` Interactive HTML (`.html`)** | **시간축 상태 누적, 파라미터 슬라이더(What-If) 탐색, Before/After 실시간 속도·병목 대비, 인터랙티브 데모·발표**처럼 동적 `<canvas>` 애니메이션과 직접 조작 자체가 이해의 핵심인 문서 (`tools/visual/canvas-primitives.js`) |
-| **하이브리드 (Markdown 핸드북 + 보조 `<canvas>` HTML)** | 전체 문서는 `.md` + `md-to-html.mjs`로 정리하되, 동적 직관이 결정적인 핵심 메커니즘 1~2개만 별도 `<canvas>` 시뮬레이터(예: `demos/<topic>.html`)로 병행 제공하거나 확장 방향으로 제안하는 구성 |
+| Format | Best For | Tooling |
+| :--- | :--- | :--- |
+| **Markdown (`.md`) + Offline HTML** | Code analysis, library/language guides, engineering & conceptual handbooks (clean Git diff + fixed-quality HTML with code copy, syntax highlighting, offline TeX math, zoomable SVGs, popovers, Copy MD, PDF appendix) | `node tools/render/md-to-html.mjs <file\|dir>` |
+| **Standalone `<canvas>` HTML** | Time-axis state accumulation, interactive What-If sliders, or real-time Before/After races where manipulation is the core insight | `tools/visual/canvas-primitives.js` |
+| **Hybrid (`.md`/`.html` + `demos/*.html`)** | Full handbook in `.md`/`.html` plus 1–2 standalone interactive simulators for dynamic mechanisms | Both |
 
-- 정적 SVG와 동적 `<canvas>` 애니메이션 중 어느 쪽을 선택할지에 대한 구체적 판단 기준은 [`rules/categories/visualization.md`](./categories/visualization.md) 4절을 따릅니다.
+## 5. Scope Sizing & Incremental Book Chain
 
-## 5. 문서 규모 판별 및 분리 질문 시퀀스 (Large-Scope Splitting)
-
-방대한 코드베이스나 다중 대분류 주제를 무리하게 한 파일에 몰아넣지 않도록, 작성 전에 범위를 먼저 가늠합니다.
-
-- **자율 진행 (소·중규모)**: 한 문서로 완결해도 핵심 흐름과 호흡이 무너지지 않는 규모라면 불필요하게 묻지 않고 에이전트가 단일 문서로 바로 작성합니다.
-- **조건부 질문 (대규모)**: 탐색 결과 독립 대분류가 여러 갈래로 나뉘거나, 전체 개요(`overview.md`)와 방대한 레퍼런스·세부 영역을 한 문서에 섞으면 핵심 맥락이 묻힐 규모일 때만 **본문 작성 전에** 분리 방식을 짧게 확인합니다.
-  - 기본 선택지:
-    1. **개요 선작성 → 선택 확장**: 전체 지도(`overview.md`)만 먼저 완결하고, 사용자가 선택한 영역만 후속 문서로 순차 작성
-    2. **대분류 일괄 분리**: 처음부터 `overview.md` + 독립 주제/레퍼런스 파일 세트로 분리 작성
-    3. **단일 압축 요약**: 깊이를 의도적으로 줄이고 핵심 진입점과 비교만 1편에 압축
-- **문서·폴더 네이밍 확장 규칙**:
-  - **소규모 (1~2개 문서)**: 불필요한 빈 폴더 없이 루트에 직배치합니다(단일 문서는 `overview.md`, 두 경계 분리 시 `architecture.md` · `guide.md`).
-  - **확장 시 (3개 이상 문서)**: 역할별 하위 폴더(`architecture/`, `guide/`, `concepts/`, `figs/`)로 분리합니다. 일괄 분리형 대규모 핸드북은 필요 시 루트에 `index.md`를 두고, **증분형 탐구 서적**은 별도 허브나 관계 전용 문서를 억지로 만들지 않고 출발 문서(`overview.md`)를 루트로 유지합니다.
-- **증분형 서적 구성 프로토콜 (Incremental Book Chain)**:
-  - 사용자가 기존 문서에서 꼬리를 물고 하위 주제로 파고들 때는 각 문서를 **단독으로도 완결되는 독립 문서**로 작성하되, 상단 고정 메타데이터 영역(첫 `##` 이전)에 아래 2줄을 기록합니다.
-    - **`상위 문서` 항목**: `- **상위 문서**:` 뒤에 상위 문서를 가리키는 Markdown 상대 링크(예: `../overview.md`)를 기입
-    - **`탐구 의도` 항목**: `- **탐구 의도**:` 뒤에 어떤 의문·목표로 이 주제로 파고들었는지 1문장 기입
-  - **상위 문맥 계승 · 중복 제거**: 상위 문서를 먼저 확인해 이미 설명한 기초는 반복하지 않고, `탐구 의도`가 가리키는 질문에서 바로 전개합니다.
-  - **상위 문서 무수정 · 폴더 1회 재렌더링**: 새 하위 문서를 추가한 뒤 기존 상위 `.md`를 일일이 고치지 않고 `node tools/render/md-to-html.mjs <문서 폴더>`를 1회 실행합니다. 루트에 공유 `nav.js`가 자동 갱신되어 상단 `서적 탐색` 버튼(현재 깊이 기준 최대 5계층 드래그 트리), 경로 브레드크럼, `탐구 의도` 복원, 오프라인 읽음·이어 읽기 추적, 작성 완료된 확장 카드 자동 링크 승격이 모든 문서에 일괄 반영됩니다(단독 문서에는 노출되지 않음).
-- 각 분류별 구체적 분리 기준점은 [`code-analysis.md`](./categories/code-analysis.md), [`library-study.md`](./categories/library-study.md), [`engineering.md`](./categories/engineering.md)를 참고합니다.
+- **Small / medium scope**: Write a single complete `overview.md` autonomously without asking.
+- **Large scope**: Only when 3+ independent subsystems or massive references would break single-doc flow, ask briefly before writing: *(1) Overview first → expand on demand, (2) Split upfront, or (3) Compressed 1-doc summary*.
+- **Incremental Book Chain (Growing Personal Textbook)**:
+  - Keep every document **self-contained**; never create artificial glue documents or force an `index.md` hub when growing from `overview.md`.
+  - When branching into a child `.md` (under `concepts/`, `guide/`, or `architecture/`), add two fixed metadata bullets before the first `##` heading:
+    - `- **상위 문서**:` *(or `**Parent**:`)* relative Markdown link to the parent `.md` (e.g., `` `../overview.md` ``)
+    - `- **탐구 의도**:` *(or `**Intent**:`)* one sentence stating the triggering question/goal
+    - *(Optional)* `- **문서 성격**:` (`개요`/`원리`/`레시피`/`레퍼런스`/`분석` — auto-inferred from path/filename when omitted)
+  - **Inherit parent context**: Do not re-explain basics already covered in the parent doc; start from the new question.
+  - **Zero parent edits**: Re-run `node tools/render/md-to-html.mjs <book-dir>` once. It auto-generates shared root `nav.js` (5-level draggable book tree, reading progress, auto-upgraded prompt cards, bottom compact local tree) and `llms.txt` (hierarchical agent index) across all pages while keeping standalone single docs clutter-free.

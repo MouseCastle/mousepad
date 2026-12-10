@@ -1,87 +1,36 @@
-# Visualization & Interactive UX Rules (시각화 및 인터랙티브 UX 규칙)
+# Visualization & Interactive UX Rules
 
-> 적용 대상: 설명형 SVG 도식, 아키텍처 다이어그램, 구조·상태·데이터 흐름 애니메이션, 인터랙티브 HTML 시각 리포트  
-> 크로스 플랫폼 드로잉 기본 도구: [`tools/visual/canvas-primitives.js`](../../tools/visual/canvas-primitives.js) (HTML Canvas), [`tools/visual/svg-primitives.mjs`](../../tools/visual/svg-primitives.mjs) (설명형 SVG + 자동 린트)  
-> 참고 골격(선택): [`templates/visualization.md`](../../templates/visualization.md)
+> Scope: Explanatory SVGs, architecture/concept diagrams, interactive `<canvas>` simulations, standalone HTML visual reports  
+> Tools: [`tools/visual/svg-primitives.mjs`](../../tools/visual/svg-primitives.mjs) (SVG + layout linter) · [`tools/visual/canvas-primitives.js`](../../tools/visual/canvas-primitives.js) (HiDPI Canvas) · [`tools/render/md-to-html.mjs`](../../tools/render/md-to-html.mjs) (MD → HTML)  
+> Template: [`templates/visualization.md`](../../templates/visualization.md)
 
-## 1. 독자에게 어필하는 설명 중심 퀄리티 (Explanatory Appeal First)
+## 1. Explanatory Appeal First (Earn Your Visual)
 
-단순히 "예쁘게 그리기"보다 **그림만 봐도 왜 기존 방식이 문제였고, 데이터·구조가 어떻게 변형되며 어떤 차이를 만드는지 독자가 즉각 납득하는 설명력**을 최우선합니다.
+- **Ban text-in-boxes**: If removing borders leaves a plain table or bullet list with equal clarity, do not draw the diagram. Use rectangles only for literal physical boundaries (memory blocks, layers, frames).
+- **Encode with ≥2 visual channels**: Convey meaning via position, bubble radius, curve slope, translucent territories (`scatterZone`), structural mini-glyphs (`glyph`), proportional bars (`propBar`), 2.5D blocks (`isoBlock`), and clean unboxed callouts (`calloutNote` / `dataPoint`).
+- **1 figure = 1 decisive point**: Keep elements and text lines restrained with generous whitespace; never cram an entire repo directory list into one diagram.
+- **Watch point above**: Place a 1–2 sentence `> **관전 포인트**: ...` *(or `> **Watch Point**: ...`)* callout directly *above* every diagram or interactive stage.
+- **Match archetype to insight**: Pick from `V1–V6` in [`rules/patterns/core.md`](../patterns/core.md) instead of repeating Before/After boxes. Write self-contained labels without cryptic abbreviations.
 
-- **네모 친 줄글(Text-in-Boxes) 금지 · 시각 인코딩 필수 (Earn Your Visual)**:
-  - 도형과 테두리를 지우고 표나 줄글만 남겼을 때 전달력이 거의 같다면 그 그림은 그리지 않습니다. 설명 문구를 둥근 사각형(`box`) 안에 가두어 나열하는 기본 습관을 금지합니다.
-  - 사각형은 메모리 블록·레이어·화면 프레임처럼 **물리적 경계 자체를 표현할 때만** 사용하고, 개념·사례·전략을 배치할 때는 **좌표 위치, 원 반경(크기·비용), 곡선 변화율, 반투명 영역(`scatterZone`), 미니 기하 글리프(`glyph`), 비례 막대(`propBar`), 2.5D 등각 입체(`isoBlock`) 등 최소 2가지 이상의 시각 채널**로 글보다 빠르게 정보를 인코딩합니다. 라벨은 테두리 없는 깔끔한 타이포와 얇은 지시선(`calloutNote` / `dataPoint`)으로 얹습니다.
-- **1그림 = 1개의 결정적 논점 (정보 밀도 절제)**: 한 장의 그림에 아키텍처 전체와 세부 모듈·배지를 억지로 몰아넣지 않습니다. 하나의 그림이 하나의 명확한 인과·대비·변환을 선명하게 증명하도록 요소 수와 텍스트 줄 수를 절제하고 충분한 여백을 남깁니다.
-- **개념과 Shape의 기하학적 시각 번역**:
-  - 데이터의 차원·크기 변화, 확대/축소, 분할/병합, 특정 요소 추출을 괄호 텍스트로만 적지 않고, **도형의 물리적 가로·세로 비율, 확장/수렴 투영 리본, 분리된 레인, 우회 합류 경로** 등 기하학적 형태로 직접 표현합니다.
-  - 서로 다른 연산 축(예: 요소 간 교차 혼합 vs 요소별 독립 변환)은 연결선의 방향과 단절 여부로 대비시켜, 설명을 읽기 전에 구조 차이가 눈에 들어오게 합니다.
-- **축약보다 설명 완결이 우선**: 라벨을 멋부려 1~2단어로 과도하게 줄이지 않습니다. 각 단계·지점의 문구만 읽어도 무슨 동작이 일어나고 어떤 결과로 이어지는지 완결되게 적습니다.
-- **관전 포인트 선배치**: 시각화 바로 *위쪽*에 "무엇을 보면 되는지" 1~2문장 가이드를 먼저 제시합니다. 설명을 그림 아래 작은 회색 글씨로 숨기지 않습니다.
-- **주제에 맞는 시각 아키타입 선택 (Before/After 원툴 지양)**: 개선 효과를 입증할 때만 Before/After 대비를 사용하고, 그 외에는 [`rules/patterns/core.md`](../patterns/core.md) 3절의 6가지 아키타입(Before/After 대비, 2축 트레이드오프 맵, 위상·상태 전이도, 계층·단면 해부도, 곡선·페이싱 타임라인, 의사결정 플로우차트) 중 핵심 논점이 가장 선명히 드러나는 형태를 선택합니다. Before/After를 쓸 때는 같은 시야·기준축 안에서 나란히 대비시키고 수치·여백 요약 주석으로 결론을 드러냅니다.
+## 2. Color & Accessibility
 
-## 2. 색 절제와 접근성 (White-Base + 색약 배려 팔레트)
+- **White-base + tone-mapped 4-role palette**: Match perceptual luminance across roles—Primary Blue (`#0B6E99`), Structural Teal (`#0F766E`), Deep-Dive Plum (`#5B4B8A`), Caution/Constraint Amber-Orange (`#C2590A`), Navy anchor (`#13294B`). No garish primaries.
+- **Red-green colorblind safe**: Never separate meaning by green vs red alone. Contrast Blue/Teal vs Orange/Amber + luminance difference, and always pair color with text labels, numbers, or solid/dashed patterns.
 
-- **White-Base + 톤매핑된 다중 의미 강조 (Tone-Mapped Semantic Accents)**:
-  - 기본 도형과 문서는 흰 배경과 여백을 중심으로 두고, 단조로운 단일 파랑에만 의존하지 않되 **명도와 채도 상한을 동일하게 맞춘 3~4개의 절제된 톤매핑 강조색**(예: 주 강조 슬레이트 블루 · 보조 구조 틸 · 심화/인용 인디고 · 주의/제약 앰버)으로 역할별 시각 구분을 만듭니다.
-  - 채도가 튀는 원색 혼합이나 의미 없는 장식색은 금지하며, Light/Dark 테마 모두에서 명도 대비가 균일하게 유지되도록 톤매핑합니다.
-- **적록 색약 배려 (Red-Green Safe Contrast)**:
-  - **초록과 빨강·주황의 색 차이만으로 의미를 가르지 않습니다.**
-  - 기본 대비 축은 **파랑·틸 계열(정상 · 개선 · 구조 · 권장) ↔ 주황·앰버 계열(이슈 · 경고 · 주의)** + **회색(기준 · 전 · 비활성)**으로 두고, 밝기(명도) 차이를 크게 벌립니다.
-  - 색만으로 상태를 구분하지 않도록 **텍스트 라벨, 번호 배지, 실선/점선(확정 vs 선택·그룹·비활성) 패턴**을 항상 함께 표기합니다.
+## 3. Static SVG vs Dynamic `<canvas>` Selection
 
-## 3. 화면 UX 및 레이아웃 절제 원칙 (Standalone HTML)
-
-- **Light 모드 기본 + Dark 모드 토글**:
-  - 초기 렌더링은 **Light 모드(`data-theme="light"`)**를 기본으로 하고, 사용자가 직접 Dark 모드로 전환할 수 있는 토글을 제공합니다.
-  - 테마 전환 시 HTML 영역뿐 아니라 Canvas/SVG 도식의 색상도 CSS 변수 기반으로 즉시 재렌더링되어야 합니다.
-- **카드 절제 (Card Restraint · Box-in-Box 금지)**:
-  - 헤더, 챕터 질문 도입, 핵심 개념 대비, 심화 접기(`<details>`), 다음 단원 브리지는 페이지 배경 위에 타이포그래피와 얇은 구분선(Hairline)으로 배치해 여백과 위계를 살립니다.
-  - 경계 박스(Anchor Card)는 **인터랙티브 시각화 스테이지·핵심 비교 패널**처럼 시선을 집중시켜야 하는 핵심 영역에 한해 최소한으로 절제하고, 관련 컨트롤·스크러버·지표는 카드 내부에 경계선으로 일체화해 중첩 박스를 만들지 않습니다.
-- **유동적 내비게이션 (고정 탭 수 금지)**:
-  - 주제의 분량과 계층 구조에 맞는 탐색 방식을 선택합니다. 단일 흐름으로 충분하면 탭을 두지 않고, 소수의 단원은 간결한 상단 바를, 단원이 많거나 상위 그룹(Part) 계층이 필요하면 확장 가능한 **좌측 그룹 목차 사이드바**를 선택합니다.
-- **독자 주도형 모션 제어**:
-  - 애니메이션은 자동 재생에만 의존하지 않고 **수동 단계 제어(`◀ 이전` / `다음 ▶`, 스텝 선택 또는 슬라이더)**와 **`재생 / 일시정지`**를 함께 제공합니다.
-- **화면 여백 균형과 시선 흐름 (Whitespace & Visual Aesthetics)**:
-  - 와이드 화면에서 본문이 사이드바와 동떨어진 좁은 섬처럼 떠서 좌우에 과도한 빈 공간을 남기지 않도록, 본문 영역은 사이드바에 자연스럽게 이어지는 유동 폭을 활용합니다.
-  - 줄글 단락은 읽기 편한 폭(`~90–96ch`)을 유지하고, 표·코드 블록·도식은 넓은 화면 폭을 살려 좌우 공백 편중을 줄입니다.
-  - 표의 한 셀 안에 `<br>`로 수십 줄을 몰아넣어 인접 열에 빈 세로 기둥이 생기지 않게 구조를 분리하며, 한국어 문서는 `word-break: keep-all`로 1~2글자 어절 끊김(`객/체`, `함/정`)을 방지합니다.
-- **강조 계층화 원칙 (5-Tier Visual Emphasis Hierarchy)**:
-  - 문서 안의 모든 강조·코드·배지 요소는 아래 5단 시각 무게 순서를 지켜, 하위 요소(예: 본문 인라인 코드)가 상위 요소(예: API 함수명 · 인자명)를 시각적으로 압도하지 않게 합니다.
-    1. **구조 앵커 (`H1` → `H2` → `H3`)**: 가장 높은 시각 위계(딥 네이비 + 구조선·좌측 액센트).
-    2. **핵심 식별자 · 타입 계약 · 본문 핵심 강조**: API 함수명·인자명(`.param-name`), 호출 계약인 **인자·반환 타입(`.pa-type`, `.param-ret-prefix`, `.is-type`)**, 본문 핵심 결론(`strong`). 함수 카드의 인자 블록에서는 타입을 인자명보다 진하게 강조하되 **타입과 인자명이 줄바꿈으로 갈라지지 않고 괄호 위치가 일관되도록 내어쓰기 정렬**하며, 인자가 3개 이상이면 앞 2개 + `+N개 인자`로 축약하고 호버 시 들여쓰기된 원본 전체 선언부를 제공합니다.
-    3. **인터랙션 신호**: 클릭형 소스 참조 칩(점+실선 테두리), 용어 팝오버(점선 밑줄), 필수 제약(`필수` 주황 필) — 클릭 요소와 정적 타입 태그의 시각 문법을 분리.
-    4. **본문 · 소프트 인라인 코드**: 일반 설명과 테두리 없는 연한 틴트 인라인 `<code>`.
-    5. **보조 메타 · 기본값**: 기본값(`= ...`, `.is-def`), `H4` 소그룹 라벨, 캡션.
-- **용어 툴팁과 접이식 심화 분리**:
-  - 본문의 도메인 용어는 호버·클릭 가능한 인라인 툴팁으로 즉시 풀이를 제공하고, 수식 증명·최악 케이스·구현 세목은 접이식 `<details>` 영역으로 분리합니다.
-
-## 4. 정적 SVG vs 동적 `<canvas>` 선택 및 크로스 플랫폼 품질 기준
-
-플랫폼(Claude Code, Codex, Antigravity, Gemini CLI)에 관계없이 동일한 그림 품질을 재현하고, 정적 도식과 동적 애니메이션을 목적에 맞게 선택하기 위해 아래 기준을 따릅니다.
-
-### 4.1 정적 SVG vs 동적 `<canvas>` 애니메이션 선택 기준
-
-정적 그림 1장으로 3초 안에 이해되는 구조에 장식용 움직임을 넣기 위해 `<canvas>`를 남용하지 않습니다. 반대로 **아래 4가지 조건 중 하나라도 이해의 핵심이라면 정적 도식 여러 장으로 억지로 풀어 쓰지 않고 `<canvas>` 애니메이션(`tools/visual/canvas-primitives.js`)을 적극 선택(또는 하이브리드로 병행 제안)**합니다.
-
-| 판단 기준 | **정적 SVG** (`svg-primitives.mjs`) | **동적 `<canvas>` 애니메이션** (`canvas-primitives.js`) |
+| Criterion | Static SVG (`svg-primitives.mjs`) | Dynamic `<canvas>` (`canvas-primitives.js`) |
 | :--- | :--- | :--- |
-| **시간축 · 상태 누적** | 한 프레임의 정지 구조·경계·Shape 변환·정량 비교만으로 완결될 때 | 입력·요청·블록이 스텝별로 쌓이며 버퍼·캐시·큐·메모리 상태가 누적·해제되는 과정이 핵심일 때 |
-| **파라미터 조작 (What-If)** | 고정된 대표 조건 1~2개의 대비로 충분할 때 | 슬라이더·토글로 크기·길이·배치·임계값을 바꿀 때 병목과 결과가 즉시 재계산·재렌더링되어야 직관이 설 때 |
-| **실시간 대비 (Race)** | 정적 면적·높이·경로 차이로 우열이 바로 읽힐 때 | Before/After 두 방식의 왕복 횟수, 대기 지연, 처리량 격차를 같은 시간축에서 나란히 체감시킬 때 |
-| **문서 성격 · 활용** | 핸드북 본편, Git diff, PDF 인쇄, 장기 레퍼런스 | 인터랙티브 시뮬레이터, 발표·강의 데모, 핵심 메커니즘 체험 페이지 (`demos/<topic>.html` 하이브리드 병행 포함) |
+| **Core insight** | Fixed structure, geometry, 2-axis positioning, curves, pipeline topology | Time-axis state accumulation (queues, memory, convergence), What-If parameter sliders, real-time race |
+| **Output role** | Embedded `./figs/*.svg` in `.md` / `.html`, Git diff, PDF print | Standalone interactive HTML or hybrid `demos/<topic>.html` |
 
-### 4.2 크로스 플랫폼 드로잉 · 품질 고정 기준
+## 4. Technical & Layout Quality Standards
 
-- **외부 의존성 0개 (Standalone Offline)**:
-  - HTML 문서는 외부 CDN에 의존하지 않는 단일 오프라인 파일로 작성합니다.
-- **포맷별 도식 구현 방식**:
-  - **동적 애니메이션이 필요한 HTML**: ASCII·정적 텍스트 박스로 대체하지 않고 **HTML5 `<canvas>` 2D + Vanilla JS**로 직접 구현합니다. 단순 정적 토폴로지 위의 흐름 강조는 인라인 **SVG + CSS `@keyframes`**를 사용할 수 있습니다.
-  - **정적 설명 도식이 핵심인 Markdown (`.md`)**: 단순 흐름도는 GitHub 호환 **Mermaid**(특수문자 라벨 따옴표 필수)를, 설명력과 다중 시점 대비가 중요한 핵심 도식은 **자체 생성 벡터 SVG(`./figs/*.svg`)**를 임베드합니다.
-- **직교 라우팅 · 비례 `viewBox` · 자동 레이아웃 품질 점검**:
-  - 연결선은 특별한 궤적·아크 표현이 아닌 한 **수평·수직 직교 라우팅**을 기본으로 하며, `Box` 상대 좌표(`l, t, r, b, cx, cy`)에 정렬합니다.
-  - 2~3개 영역의 간결한 도식에 과도하게 넓은 `viewBox`(예: `1200px` 이상)를 잡아 본문 임베드 시 글자가 축소되지 않도록, 내용에 맞는 밀도 있는 `viewBox`(예: `760~960px`)로 내부 공간을 최대한 활용하거나 도식을 분리합니다.
-  - 생성된 도식은 **최소 가독 글자 크기 준수, 박스·타원 테두리 침범(텍스트나 내부 요소가 그룹 원·타원 밖으로 삐져나감) 없음, 인접 도형·리본·화살표 간 충분한 공간 여유(`≥ 12px`) 확보, 도형 내부 텍스트의 상하좌우 중앙 정렬, 영역 이탈·텍스트 겹침 없음**을 코드 또는 스크립트로 자동 점검한 뒤 제출합니다.
-- **공통 드로잉 · 렌더링 모듈 활용**:
-  - **HTML 인터랙티브 문서**: [`tools/visual/canvas-primitives.js`](../../tools/visual/canvas-primitives.js)의 `readPalette()`(색약 배려 기본 축 + Light/Dark 동기화), `prepHiDPI()`(`devicePixelRatio` 보정), `Box` / `drawOrthogonalArrow()`, `createActiveLoop()`(활성 화면 전용 `dt` 클램핑 루프), `bindTermPopover()`를 인라인·적용합니다.
-  - **Markdown 설명형 SVG**: [`tools/visual/svg-primitives.mjs`](../../tools/visual/svg-primitives.mjs)의 `SvgCanvas`와 비-박스 인포그래픽·기하 프리미티브(`scatterZone`, `dataPoint`, `smoothCurve`, `glyph`, `calloutNote`, `propBar`, `lanes`, `isoBlock`, `docIcon`, `cylinder`, `panelWindow`, `projectionRibbon`, `legend`, `group`, 인라인 `**bold**`/`{{accent}}`), 내장 레이아웃 린터(최소 글자 크기·박스 넘침·영역 이탈·텍스트 겹침·사선 경고)를 활용해 경고 0건으로 생성합니다.
-  - **Markdown → 고정 품질 반응형 HTML 변환**: [`tools/render/md-to-html.mjs`](../../tools/render/md-to-html.mjs)로 `.md` + `./figs/*.svg`를 독립 오프라인 `.html`(+ 공유 `nav.js` 동적 트리, 단독 열람 폴백)로 변환하면 오프라인 수식, 접이식 `<details>`, 확대·축소·패닝 SVG 뷰어, 클릭형 Floating Code Window, 클릭 복사형 확장 프롬프트 카드, Light/Dark 토글, PDF 인쇄 부록까지 파서 편차 없이 일관되게 제공됩니다.
+- **Zero external CDNs**: Every generated HTML/SVG must run 100% offline via `file:///`.
+- **Standalone HTML UX** (for custom `<canvas>` sims):
+  - Default **Light mode (`data-theme="light"`) + Dark mode toggle** syncing Canvas colors via `readPalette()`.
+  - Avoid Box-in-Box nesting; place controls cleanly inside the primary stage anchor.
+  - Provide reader-driven motion controls: `◀ Prev` / `Next ▶`, step slider/selector, and `Play / Pause` via `prepHiDPI()` and `createActiveLoop()`.
+- **SVG Geometry & Mandatory Lint (`warnings === 0`)**:
+  - Use dense proportional `viewBox` (`760–960px` wide) and orthogonal routing anchored to `Box.pt()` unless curves/arcs express the concept.
+  - Always inspect `c.render().warnings` and fix every warning before delivery: minimum readable font (`>= 11px`), exact centered text inside shapes, zero box/ellipse border crossing, `>= 12px` clearance between shapes/ribbons/arrows, zero out-of-bounds or overlapping text.

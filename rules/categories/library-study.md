@@ -1,39 +1,32 @@
-# Library Study Rules (라이브러리 학습 규칙)
+# Library & Language Study Rules
 
-> 적용 대상: 프레임워크, SDK, 오픈소스 패키지 학습, 프로그래밍 언어 입문 · 전환, 실전 사용 패턴 및 API 레퍼런스 정리  
-> 관점 경계: **사용자(Caller) 관점**으로 "어떻게 올바르고 안전하게 가져다 쓰는가"에 집중합니다. 내부 구현 소스 추적과 수정·확장 리스크 분석은 [`code-analysis.md`](./code-analysis.md)의 경계로 구분해 복합 적용합니다.  
-> 구성 패턴(조합형): [`rules/patterns/library-study.md`](../patterns/library-study.md) · [`rules/patterns/core.md`](../patterns/core.md)  
-> 참고 골격(선택): [`templates/library-study.md`](../../templates/library-study.md)
+> Scope: Frameworks, SDKs, open-source packages, **programming language onboarding & paradigm shifts**, practical API recipes & references  
+> Lens: **Caller / Switcher** (how to use idioms and APIs safely and effectively). Separate internal source tracing into [`code-analysis.md`](./code-analysis.md).  
+> Patterns: [`rules/patterns/library-study.md`](../patterns/library-study.md) · [`rules/patterns/core.md`](../patterns/core.md) | Template: [`templates/library-study.md`](../../templates/library-study.md)
 
-## 1. 정리 원칙
+## 1. Core Principles
 
-- **버전 명시 필수**: 라이브러리는 버전에 따라 API와 동작이 달라지므로 대상 버전을 반드시 문서 상단에 명시합니다.
-- **개념 → 최소 예제 → 실전 패턴**: 단순 API 나열을 지양하고, 라이브러리의 설계 철학과 핵심 추상화(Mental Model)를 먼저 설명합니다.
-- **실행 가능한 예제**: 코드 예제는 생략 없이 핵심 import·초기화·호출·결과 흐름이 드러나게 작성합니다.
-- **규모 분리 기준점 (`00-core.md` 5절 연계)**:
-  - 핵심 API가 간결한 라이브러리는 1편에 멘탈 모델·사용 예시·주요 API 표·함정을 함께 정리합니다.
-  - 독립된 기능 축·운영 영역(예: 실행 백엔드, 확장 인터페이스, 성능 튜닝 등)이 3개 이상이거나 API 표면이 방대해 `overview`와 `api-reference`를 합치기 무거우면, 작성 전에 분리 방식을 사용자에게 확인합니다.
+- **Pin version / edition**: Always state the exact target library version or language edition at the top.
+- **Mental model → minimal runnable example → practical patterns**: Explain core abstractions before listing APIs. Keep code examples runnable end-to-end (imports, setup, call, output).
+- **Language paradigm shifts**: When an experienced developer learns a new language (e.g., C++/Python → Rust), use pattern `L6` in [`rules/patterns/library-study.md`](../patterns/library-study.md)—organize linearly around the new language's defining pillars and differences, resolving habit conflicts immediately inside each pillar instead of backtracking.
 
-## 2. 필수 포함 요소
+## 2. Required Elements
 
-1. **개요 및 도입 목적**: 이 라이브러리가 해결하는 문제, 대안과의 차이, 기준 버전.
-2. **핵심 멘탈 모델**: 반드시 이해해야 할 핵심 개념·객체·생명주기(Lifecycle).
-3. **설치 및 최소 동작 예제 (Quickstart)**: 가장 단순한 정상 동작 코드와 예상 결과.
-4. **주요 API 및 실전 패턴**: 자주 쓰는 기능별 사용법, 옵션 의미, 권장 패턴(Best Practices).
-5. **함정 및 주의사항 (Pitfalls)**: 버전 호환성, 성능 병목, 흔한 오용 사례와 해결책.
-6. **다음 확장 방향 (2갈래)**:
-   - **기능 영역별 심화**: 대규모 라이브러리의 세부 기능·API 레퍼런스(`guide/api-reference.md`, `guide/<area>.md`).
-   - **실전 응용 · 구현 시나리오**: 라이브러리 API를 조합해 실제 워크플로·알고리즘·서비스 파이프라인을 구성하는 응용 문서(`guide/recipe-<usecase>.md`).
-   - 각 항목에는 독자가 그대로 복사해 후속 문서를 요청할 수 있도록 **담백한 요청 프롬프트 예시**를 함께 제시합니다(과장되거나 유도하는 어투는 배제).
+1. **Overview & version**: Problem solved, key differences vs alternatives, baseline version/edition.
+2. **Core mental model**: Essential abstractions, lifecycles, and ownership/execution semantics.
+3. **Quickstart & practical patterns**: Minimal runnable snippet + real-world task patterns.
+4. **API / idiom guide**: Discovery map + layered core parameters/methods.
+5. **Pitfalls & verification block**: Choose the reinforcement block that fits best (`R1–R5` in `patterns/core.md`: failure anatomy, situational selector, Do/Don't, etc.).
+6. **2-track follow-up prompt table**: Area/concept deep dives (`concepts/` or `guide/<area>.md`) and practical recipes (`guide/recipe-<usecase>.md`) with a final column named `요청 프롬프트 예시` or `Prompt` (rendered automatically as clickable copy/navigation cards).
 
-## 3. 표기 규칙
+## 3. API Notation Rules (Renderer-Synced Markdown)
 
-- **API 선택 지도 선배치 (API Discovery First)**:
-  - API 레퍼런스 절 맨 위에 **"하고 싶은 작업 → 사용할 API(바로가기 앵커) → 핵심 포인트"**를 1화면 요약 표로 먼저 배치해, 독자가 세부 인자를 읽기 전에 어떤 API를 골라야 하는지 즉시 판단할 수 있게 합니다.
-- **API 인자 위계와 타입 · 공간 밀도 (핵심 4~6개 상시 노출 + 나머지 `<details>` 접기)**:
-  - `인자 | 기본값 | 설명` 3열 균등 표는 기본값이 독립 열을 차지해 시선 위계가 평평해지므로, 핵심 다중 인자 API는 **파라미터 스택(`- **`arg`** *(`Type` · 기본: `...`)* — 설명` 또는 `*(필수)*`)**으로 작성합니다(`md-to-html.mjs`가 인자명 강조 + 타입/반환타입/필수/기본값 배지 + 컴팩트 다단 그리드로 자동 렌더링).
-  - **정적 타입 언어(C/C++/Rust/Go/Java/TypeScript 등) 필수 규칙**: 인자 타입(`size_t`, `const std::string &` 등)과 함수의 반환 타입(`-> void`, `-> std::shared_ptr<T>` 등)을 생략하지 않고 명시합니다. 함수·메서드 항목은 `md-to-html.mjs`가 **반환 타입(앞단 고정) → 굵은 함수명 → 인자 단위 정렬 블록(타입 우선 강조 · 괄호 내어쓰기 정렬, 3개 이상 시 `+N개 인자` 축약 · 호버 멀티라인 선언부) → 설명**으로 자동 분리하므로, 함수명과 인자가 평문처럼 뭉치거나 타입과 인자명이 줄바꿈으로 갈라지지 않습니다(`필수` 배지는 함수 자체가 아니라 필수 인자 항목에만 사용).
-  - **인자 수에 따른 구조 분리**: 인자가 **0~3개인 함수**는 함수 카드 그리드로 간결하게 나열하고, **인자가 4개 이상인 복합 함수 · 생성자**는 한 카드에 억지로 우겨넣지 않고 전용 `H3` 섹션으로 승격해 헤더에 대표 시그니처를 둔 뒤 아래에 인자별 파라미터 카드 그리드로 설명합니다.
-  - 단일 API 하나가 화면 세로 전체를 점유하지 않도록 **자주 쓰는 핵심 인자 4~6개만 기본 노출**하고, 빈도가 낮은 세부·고급 옵션은 `<details>` 접이식 영역으로 분리합니다.
-  - 인자가 0~3개인 보조 API만 간결한 요약 표로 묶되, 단일 셀 안에 `<br>`를 3줄 넘게 몰아넣지 않습니다.
-- **맥락에 맞는 실전 검증 블록 선택**: 오용 기준이 뚜렷하면 "권장(Do) vs 지양(Don't)" 대비를 쓰고, 상황별 선택이나 장애 진단이 중심이면 [`rules/patterns/core.md`](../patterns/core.md) 2절의 상황별 선택 매트릭스·실패 사례 해부·셀프 점검 체크리스트 중 주제에 맞는 형식을 고릅니다.
+- **API Discovery First**: Start API reference sections with a 1-screen mapping table (`Goal | API | Key Point`).
+- **Parameter & function stacks** (avoid flat 3-column `Arg | Default | Description` tables for multi-arg APIs):
+  - Parameter item: `` - **`arg_name`** *(`Type` · 필수 / 기본: `val`)* — concise description ``
+  - Function / method item (supports dot-qualified names like `pkg.Class.method`): `` - **`fn_name(TypeA a, TypeB b = def)`** *(`-> ReturnType`)* — concise description ``
+  - **Static-typed languages (C/C++/Rust/Go/Java/TS)**: Always include explicit parameter types and `-> ReturnType`. Never attach `필수`/`required` to the function itself (only to required parameters).
+- **Card sizing & layering**:
+  - Functions with **0–3 args**: group cleanly as a function-card stack.
+  - Functions/constructors with **4+ args**: promote to a dedicated `###` section with the signature at the top and a parameter-card stack below.
+  - Expose only the **4–6 most common parameters** by default; fold rare/advanced options into `<details>`.

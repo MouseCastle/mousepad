@@ -1,48 +1,17 @@
-# Library Study Composition Patterns (라이브러리 학습 구성 패턴)
+# Library & Language Composition Patterns
 
-> 연계 규칙: [`rules/categories/library-study.md`](../categories/library-study.md) · 공통 패턴: [`rules/patterns/core.md`](./core.md)  
-> 활용법: 대상 라이브러리의 크기, 독자 숙련도, 사용 목적에 따라 아래 패턴 중 하나를 주축으로 삼거나 챕터별로 조합합니다.
+> Paired with [`rules/categories/library-study.md`](../categories/library-study.md) · [`rules/patterns/core.md`](./core.md)
 
----
+| ID | Flow | Best For | Common Pairings |
+| :--- | :--- | :--- | :--- |
+| **L1. Quickstart-First** | Minimal 5-min runnable example → reverse-explain core objects → top 4–6 options | Small utilities, clients, CLI wrappers | `A3` + `R3` + `V3` |
+| **L2. Task-Driven Cookbook** | Task discovery map → 3–5 end-to-end recipes (goal → code → why these options) → compact API summary | Multi-API workflow libs (auth, streaming, async, batching) | `A4` + `R1` + `V6` |
+| **L3. Discovery Map + Layered Stack** | Core mental model → 1-screen API selector → core 4–6 args exposed + advanced `<details>` | Large SDKs/frameworks with dense options | `A5` + `R5`/`R2` + `V4` |
+| **L4. Mental-Model Shift & Migration** | Friction in old tool → 1:1 concept mapping → Before/After code → subtle behavioral breaks | Upgrading major versions or migrating across tools/bindings | `A2` + `R2` + `V1`/`V2` |
+| **L5. Defaults vs Production Overrides** | Hidden costs of defaults → critical prod levers (threads/pools/memory) → symptom diagnosis table | Runtimes, DB drivers, inference engines under load | `A1` + `R4` + `V5`/`V1` |
+| **L6. Language Paradigm-Shift Build** | Dilemma of prior languages & 2–3 core pillars → linear pillar-by-pillar anatomy (**resolve habit clashes & compiler/runtime errors immediately inside each pillar**) → unified runnable example + toolchain + production ecosystem map | Experienced devs switching to a new language (Rust, Go, Zig, TS). **Never detach toolchain or error anatomy to backtrack over earlier chapters.** | `A1` + `R2` (`<details>` predict checks) + `V4`/`V3` + optional sim |
 
-## 1. 전용 구성 패턴
-
-### L1. 빠른 시작 우선형 (Quickstart-First Onboarding)
-- **흐름**: 5분 내 실행 가능한 최소 예제 → 결과에서 핵심 객체 역해설 → 자주 바꾸는 옵션 4~6개 → 다음 단계
-- **잘 맞는 대상**: API 표면이 간결한 유틸리티·클라이언트·CLI 래퍼, 빠른 첫 성공 경험이 중요한 입문 가이드.
-- **어울리는 공통 패턴**: `A3 실습·워크숍형` + `R3 셀프 점검 체크리스트` + `V3 파이프라인`.
-
-### L2. 시나리오 레시피형 (Task-Driven Cookbook)
-- **흐름**: 작업별 선택 지도 → 실전 시나리오 3~5개(각 시나리오마다 "목표 → 완성 코드 → 왜 이 옵션을 썼는가") → 최소 API 요약
-- **잘 맞는 대상**: 단독 API보다 **여러 API를 조합하는 패턴**(인증, 스트리밍, 비동기, 캐싱, 배칭 등)이 핵심인 실무 라이브러리.
-- **어울리는 공통 패턴**: `A4 의사결정형` + `R1 상황별 선택 매트릭스` + `V6 의사결정 플로우차트`.
-
-### L3. 탐색 지도 + 계층형 API 레퍼런스 (Discovery Map + Layered Stack)
-- **흐름**: 핵심 멘탈 모델 → 1화면 API 선택 지도 → 핵심 인자 4~6개 상시 노출 + 고급 옵션 `<details>` 접기 → 경계·주의사항
-- **잘 맞는 대상**: 생성자·설정 옵션이 방대해 독자가 "무엇부터 건드려야 할지" 길을 잃기 쉬운 SDK · 프레임워크.
-- **어울리는 공통 패턴**: `A5 탐색·해부형` + `R5 Do/Don't` (또는 `R2 실패 사례 해부`) + `V4 계층 해부도`.
-
-### L4. 대안 비교 · 마이그레이션형 (Mental-Model Shift & Migration)
-- **흐름**: 기존 표준 도구에서 겪는 마찰 → 새 라이브러리의 핵심 개념 1:1 매핑 표 → 동일 작업 Before/After 코드 대응 → 이식 시 깨지는 미묘한 차이
-- **잘 맞는 대상**: 기존 도구(예: 동기 클라이언트 → 비동기 클라이언트, 언어 간 바인딩 이식, 구버전 → 신버전 업그레이드)에서 넘어오는 독자.
-- **어울리는 공통 패턴**: `A2 사례 역추출형` + `R2 실패 사례 해부` + `V1 Before/After 대비` 또는 `V2 스펙트럼 맵`.
-
-### L5. 운영 튜닝 · 장애 예방형 (Defaults vs Production Overrides)
-- **흐름**: 기본값으로 실행할 때의 숨은 비용 → 프로덕션에서 반드시 조정할 핵심 레버(스레드·풀·메모리·캐시) → 증상별 진단표("증상 → 원인 옵션 → 조치")
-- **잘 맞는 대상**: 개발 환경에서는 잘 돌지만 트래픽·메모리·지연 요구가 올라가면 장애가 터지는 런타임·DB 드라이버·추론 엔진.
-- **어울리는 공통 패턴**: `A1 문제 해결형` + `R4 성립 조건 · 깨지는 경계` + `V5 타임라인/곡선` 또는 `V1 Before/After 대비`.
-
-### L6. 언어 · 패러다임 차별점 선형형 (Language Paradigm-Shift Build)
-- **흐름**: 기존 주력 언어의 딜레마 · 새 언어 핵심 설계 축(2~3개) 조감 → 축별 차별점 선형 해부(각 축 직후 기존 습관 충돌 · 대표 컴파일/런타임 에러를 바로 봉합) → 모든 축이 한 코드에 합류하는 통합 예제 · 툴체인 루틴 · 실무 생태계 지도
-- **핵심 제약**: 툴체인 설정이나 컴파일 에러 해부를 별도 후반 장으로 떼어내 앞 개념으로 역행하는 단절 흐름을 피하고, 1장에서 세운 차별점 축 순서 그대로 단방향 인과 사슬을 유지합니다.
-- **잘 맞는 대상**: 타 언어 실무 경험이 있는 개발자가 새 프로그래밍 언어(Rust, Go, Zig, TypeScript 등)나 패러다임의 핵심 특성과 기존 언어 대비 차별점을 중심으로 실무 전환을 준비할 때.
-- **어울리는 공통 패턴**: `A1 문제 해결형` + `R2 실패 사례 해부`(컴파일/실행 결과 예측 `<details>` 병행) + `V4 단면 해부도` · `V3 파이프라인` + (필요 시 동적 상태 시뮬레이터).
-
----
-
-## 2. 챕터별 조합 예시
-
-- **소규모 라이브러리 1편 가이드**: 도입 `L1 빠른 시작` → 중반 `L3 계층형 API 스택` → 마무리 `R2 실패 사례 2개 해부` (`Do/Don't` 표 생략).
-- **대규모 멀티 백엔드 SDK 가이드**: 도입 `L4 개념 매핑` → 실전 `L2 시나리오 레시피` → 레퍼런스 `L3 선택 지도 + 스택` → 운영 `L5 증상별 진단표`.
-- **언어 바인딩 병행 가이드 (예: Python + C++)**: 본편은 주 언어로 `L1`+`L2`를 전개하고, 대응 챕터에서 `L4 1:1 매핑 표`와 정적 타입 시그니처 카드로 이식 지점만 집중 비교.
-- **타 언어 실무자용 프로그래밍 언어 전환 가이드**: `L6 차별점 선형형`을 주축으로 1장에서 기존 언어 대비 핵심 설계 축 2~3개를 먼저 세우고, 각 축 장 안에서 개념·도식·에러 해부(`R2`)를 즉시 완결한 뒤 마지막 장에서 통합 예제 + `L1` 툴체인 루틴 + `L3` 실무 생태계 지도로 묶어 마무리.
+## Chapter Mixing Examples
+- **Small library guide**: `L1` quickstart → `L3` layered API stack → `R2` 2 failure cases.
+- **Large multi-backend SDK**: `L4` mental-model map → `L2` recipes → `L3` discovery + stack → `L5` prod tuning.
+- **Language switch guide (e.g., C++/Python → Rust)**: `L6` spine (Ch1 3 pillars → Ch2–4 each pillar + immediate `R2` compiler errors → Ch5 unified example + `L1` toolchain + `L3` ecosystem map).

@@ -1,67 +1,58 @@
-# [프로젝트명] 코드 분석
+# [Repository / Subsystem] Architecture Analysis
 
 <a id="top"></a>
 
-- **분석 대상**: `<경로 또는 저장소>` (`<브랜치 / 커밋 해시>`)
-- **연계 문서 (선택)**: 사용법 · API 레퍼런스는 `<library-guide.md>` 연계 참고
+- **Target**: `<repo-name>` (`<branch or commit>`)
+- **Purpose**: `<1-sentence scope of this analysis>`
+<!-- For child deep dives, add two bullets before the first H2:
+- **Parent**: relative Markdown link to `../overview.md`
+- **Intent**: `<triggering question>`
+-->
 
-## 1. 핵심 구조 요약
+## 1. Core Architecture Summary
+> **Core Question**: What problem does this system solve, and what are its top-level boundaries?
 
-> 2~4문장으로 이 코드베이스의 아키텍처 목적과 핵심 경계를 요약합니다.
+## 2. Entry Points & Minimal Trigger
+- Public API / CLI / `main()` entry symbols with [`file:line`](#ref-entry) links.
 
-## 2. 진입점과 내부 호출 입구
+## 3. Main Execution Spine
+> **Watch Point**: State what data transform or boundary crossing to observe in the diagram below.
 
-- 외부 호출이 내부 파이프라인으로 들어가는 진입 심볼(`__init__.py`, CLI, `main()` 등)과 최소 호출 경로를 정리합니다.
+<!-- Embed generated SVG here: ./figs/execution_flow.svg -->
 
-## 3. 메인 실행 흐름
+1. Stage 1 — [`module/entry.ext:10-42`](#ref-entry)
+2. Stage 2 — [`module/core.ext:55-98`](#ref-core)
 
-> 필요 시, 데이터가 경계를 넘으며 형태가 바뀌거나 우회하는 핵심 흐름 1가지만 여백 있는 도식으로 제시합니다.
+## 4. Design Conventions & Implicit Invariants
+- State ownership, error/fallback contracts, and rules maintainers must preserve.
 
-1. **진입 ([`file:line`](#ref-entry))**: 요청·입력 수신
-2. **핵심 변환 ([`file:line`](#ref-transform))**: 중간 표현·계획 생성
-3. **실행 및 출력 ([`file:line`](#ref-exec))**: 실제 연산·부수효과 반환
-
-## 4. 설계 철학 · 컨벤션 · 불변식
-
-- 코드베이스 전반에서 반복되는 구조적 규칙, 설정 전달 방식, 상태 변경·에러 처리 계약과 수정 시 지켜야 할 불변식을 정리합니다.
-
-## 5. 모듈 책임 경계
-
-| 경로 / 모듈 | 소유하는 책임 | 소유하지 않는 영역 | 주요 진입 심볼 |
+## 5. Module Boundaries & Edit Risks
+| Directory / Module | Owned Responsibility | Explicitly Not Owned | Edit Risk |
 | :--- | :--- | :--- | :--- |
-| `path/to/module` | 핵심 책임 | 경계 밖 책임 | `SymbolName` |
+| `src/core/` | ... | ... | ... |
 
-## 6. 다음 확장 방향
-
-### 6.1 서브시스템 심화 분석
-
-| 주제 | 주요 대상 파일 | 다루는 핵심 내용 | 요청 프롬프트 예시 |
+## 6. Next Exploration Directions
+| Topic | Scope | When to Read | Prompt |
 | :--- | :--- | :--- | :--- |
-| **[서브시스템 A]** | `path/a/` | 내부 동작 추적·디버깅 포인트 | `"<서브시스템 A>의 내부 흐름과 상태 전이를 architecture/<subsystem-a>.md로 정리해 줘"` |
-
-### 6.2 기능 추가 · 수정 시나리오
-
-| 시나리오 | 주요 변경 지점 | 확인할 불변식 | 요청 프롬프트 예시 |
-| :--- | :--- | :--- | :--- |
-| **[새 기능/연산/백엔드 추가]** | `path/registry/`, `path/core/` | 수정 시 깨지기 쉬운 계약 | `"<기능>을 추가할 때 수정할 파일과 불변식을 architecture/extend-<feature>.md로 작성해 줘"` |
+| **Subsystem Deep Dive** | Internal state transitions | Modifying `<subsystem>` | "Analyze `<subsystem>` internals and invariants into architecture/<subsystem>.md" |
+| **Extension Guide** | Files & contracts to add `<feature>` | Adding a new `<feature>` | "Write an extension guide for `<feature>` in architecture/extend-<feature>.md" |
 
 ---
 
-## 참조 코드
+## Reference Code
 
 <a id="ref-entry"></a>
 <details>
-<summary><code>path/to/file:1-20</code> — 진입점 핵심 로직</summary>
+<summary><code>module/entry.ext:10-25</code> — Entrypoint Summary</summary>
 
-```python start=1 highlight=5,6
-# 실제 파일에서 발췌한 최소 범위 코드
+```python start=10 highlight=14,15
+# Verified excerpt
 ```
 
-해당 코드가 수행하는 역할과 계약을 1~2문장으로 해석합니다. [↑ 본문으로](#top)
+Brief explanation of the highlighted lines. [↑ Back to body](#top)
 </details>
 
 ---
 
-## 용어 정리
-
-- <a id="term-example"></a>**핵심 용어**: 이 코드베이스에서의 정확한 의미 정의
+## Glossary
+- <a id="term-invariant"></a>**Invariant**: Condition that must hold across every state transition.

@@ -120,7 +120,7 @@ function buildSkillBodyFromAgents(repoRoot, skillMdDest, sourceToDest) {
 
   // Drop top title and Section 3 (Repository Hygiene applies only to editing the mousepad repo itself)
   let body = raw.replace(/^# .*\n+/, '');
-  body = body.replace(/\n## 3\. 저장소 청결 원칙[\s\S]*$/m, '').trim();
+  body = body.replace(/\n## 3\. (?:Repository Hygiene|저장소 청결 원칙)[\s\S]*$/m, '').trim();
 
   // Rewrite relative links from AGENTS.md to exported skill paths
   body = rewriteMarkdownLinks(body, agentsPath, skillMdDest, sourceToDest);

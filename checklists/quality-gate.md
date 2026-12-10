@@ -1,32 +1,21 @@
-# Quality Gate Checklist (문서 제출 전 자가 검증)
+# Quality Gate Checklist
 
-최종 문서를 제시하기 전에 아래 정성적 기준을 점검합니다. 기준을 충족하지 못하면 보완한 뒤 출력합니다.
+Run this concise check before delivering any document.
 
-## 1. 논리적 빌드업 · 윤문 · 검증 (`rules/00-core.md`, `rules/language/`)
-- [ ] 결과 수치·압축 용어를 맥락 없이 선배치하지 않고, 개념 의존성 순서대로 자연스럽게 빌드업했는가?
-- [ ] 구조와 최적화(원리와 응용)를 함께 다룰 때, 기초 구조가 먼저 완결된 뒤 그 비용·한계에서 최적화가 파생되는가?
-- [ ] 고정된 탭 개수나 획일적 양식(`Before/After` 2단 도식 · `Do/Don't` 표의 기계적 반복)에 기대지 않고, [`rules/patterns/core.md`](../rules/patterns/core.md)와 분류별 패턴 카탈로그에서 주제와 챕터 목적에 맞는 전개 아크·강화 블록·시각 아키타입을 의도적으로 선택·조합했는가?
-- [ ] 각 단원이 핵심 질문으로 열리고, 다음 단원으로 이어지는 인과적 브리지가 존재하는가?
-- [ ] 요청 문장에서 추정한 독자 수준(1~3층계)에 맞게 용어 난이도와 전개 깊이를 조절했는가? (입문·중립 요청의 제목과 도입부에 낯선 전문 용어를 그대로 던지지 않고, 표면 직관 · `#term-*` 툴팁 · `<details>` 심화로 층계를 분명히 분리했는가?)
-- [ ] 작성 언어의 윤문 규칙(`rules/language/ko.md` / `en.md`)을 점검해 번역투, 과장 메타포, 메타 안내 문장, 제작 도구 노출 라벨(`<canvas> 시뮬레이터`, `SVG 도식` 등), 모호한 동사, 억지 반번역 용어, 작성자 메모를 제거했는가?
-- [ ] 확인 가능한 사실·수치를 코드/문서/검색/계산으로 끝까지 검증했는가? (도피성 `[확인 필요]`·`[수치 필요]`·`[추정]` 남기지 않았는가?)
+## 1. Structure, Depth & Copy-Editing
+- [ ] **Logical build-up**: Prerequisites precede conclusions; foundation completes before optimizations; sections open with a core question and bridge cleanly.
+- [ ] **Reader tier & Depth Floor**: Depth/jargon matches the inferred tier (neutral prompts separate plain surface, `#term-*` tooltips, and `<details>` deep dives); real verified cases/sources outweigh invented stories.
+- [ ] **Pattern variety**: Narrative arc, reinforcement block, and visual archetype fit the topic rather than repeating a fixed template.
+- [ ] **Copy-editing & hygiene**: Matches `rules/language/ko.md` or `en.md` (no translationese, hype, placeholders, author notes, or tool meta-labels like `<canvas> simulator` / `SVG diagram`).
+- [ ] **Active verification**: All versions, symbols, citations, and numbers are verified; measured vs theoretical values are distinguished.
 
-## 2. 분류별 핵심 요건
-- [ ] **여백 · 표 밀도 · 강조 계층 미감**: 와이드 화면에서 사이드바-본문 간 과도한 공백 단절이나 좌우 여백 편중이 없는가? 표 한 셀에 `<br>`를 과밀하게 몰아넣지 않았으며, 한국어 어절 깨짐이 없고, 본문 인라인 `<code>`나 보조 배지가 API 함수명·인자명보다 강하게 튀는 **강조 계층 역전**이 없는가?
-- [ ] **코드 분석 (Maintainer 관점)**: 실제 소스(`파일:라인` · `#ref-*`) 기반으로 진입점 → 메인 흐름 → 설계 철학·컨벤션·불변식 → 책임 경계 → 심화 주제로 이어지는가? (개요에 저수준 구현을 쏟아붓거나 방법론 메타 라벨을 붙이지 않았는가?)
-- [ ] **라이브러리 학습 (Caller 관점)**: 대상 버전, 사용자 멘탈 모델, 실행 가능한 사용 예시, **상황별 API 선택 지도 선배치 + 핵심 인자(4~6개) 중심 파라미터 스택(정적 타입 언어는 인자·반환 타입 명시, 세부 옵션 접기)**, 맥락에 맞는 실전 검증 블록(Do/Don't · 실패 사례 해부 · 상황별 선택 매트릭스 등) 및 함정이 포함되었는가?
-- [ ] **공학적 학습/설명 (General Engineering)**: 대안의 한계(Why), 직관→메커니즘→검증 흐름, 수식 기호 정의, `<details>` 심화 분리, `#term-*` 용어 연결, 주제에 실제로 의미 있는 트레이드오프·전제 조건 및 2갈래 확장 방향이 포함되었는가? (무관한 평가 축을 억지로 나열하지 않았는가?)
-- [ ] **일반 주제 · 개념 학습 (General Study)**: 사전식 정의 대신 구체적 실존 사례·질문으로 열었으며, 해당 분야의 핵심 개념 체계·검증된 이론/출처·트레이드오프가 밀도 있게 담겼는가? (구성을 다변화하느라 AI가 지어낸 긴 가상 예시나 얕은 에세이로 흐르지 않았으며, 비공학 주제에 무관한 공학·코드 틀을 억지로 끼워 맞추지 않았는가?)
-- [ ] **시각화 자료 / Interactive HTML**:
-  - [ ] 정적 SVG로 완결할 주제와 동적 `<canvas>` 애니메이션(시간축 상태 누적 · 파라미터 What-If · 실시간 Before/After 대비)이 필요한 주제를 기준에 맞게 선택했는가?
-  - [ ] 네모 친 줄글(Text-in-Boxes)에 그치지 않고, Shape·확대/축소·연결 축·우회 경로·대비 면적 등 기하학적 시각화로 글보다 빠르게 증명하는가? (1그림 = 1핵심 논점)
-  - [ ] 그림이 과도한 축약 없이 스스로 설명을 완결하는가?
-  - [ ] 초록↔빨강 대비에 기대지 않고 색약 배려 축(파랑↔주황 + 명도 대비)과 텍스트·모양 표기를 함께 사용했는가?
-  - [ ] 도식의 최소 글자 크기, 박스 넘침, 영역 이탈, 텍스트 겹침을 점검했는가?
-  - [ ] (HTML) 외부 CDN 없이 단일 오프라인 파일로 동작하며, **Light 모드 기본 + Dark 모드 토글(Canvas 색상 동기화 포함)**을 지원하는가?
-  - [ ] (HTML) 불필요한 중첩 박스(Box-in-Box) 없이 핵심 앵커 영역 중심으로 여백과 위계를 살렸는가?
-  - [ ] 시각화 바로 *위*에 관전 포인트가 제시되고, (애니메이션 시) 수동 스텝 제어(`이전/다음`/슬라이더)와 `재생/일시정지`가 함께 동작하는가?
+## 2. Category & Format Checks
+- [ ] **Code Analysis**: Verified `file:line` (`#ref-*`) citations; outside-in flow (entry → spine → invariants → boundaries); no low-level layer bleeding in `overview.md`.
+- [ ] **Library & Language**: Version/edition stated; API discovery map first; core 4–6 args in parameter stacks (with explicit types & `-> ReturnType` for static languages, advanced opts in `<details>`); `L6` linear flow for language switches.
+- [ ] **Engineering / General Study**: Why-before-what; clear symbol definitions; relevant trade-offs & breakdown boundaries; 2-track clickable follow-up prompt table (`요청 프롬프트 예시` / `Prompt`) at the end.
+- [ ] **Incremental Book Chain** *(when adding child docs)*: Fixed top header (`상위 문서`/`Parent` + `탐구 의도`/`Intent`), no redundant basics, and folder re-rendered (`nav.js` + `llms.txt` updated).
 
-## 3. 완성도 및 저장소 청결
-- [ ] HTML 내 스크립트 문법 오류나 깨진 용어 툴팁 매핑이 없는가? (Markdown의 경우 코드 블록 언어 태그·Mermaid 특수문자 따옴표·링크 오류 확인)
-- [ ] 툴셋 저장소(`mousepad`) 자체를 임시 파일이나 테스트 산출물로 오염시키지 않았는가?
+## 3. Visuals & Technical Integrity
+- [ ] **Earn Your Visual**: Non-box geometric encoding (≥2 visual channels, 1 core point per figure); watch-point callout placed *above* the visual; red-green colorblind-safe palette (Blue/Teal/Plum vs Orange + shape/text cues).
+- [ ] **Layout & Offline HTML**: `svg-primitives.mjs` warnings = 0 (no text overlap, out-of-bounds, or ellipse/border crossing); zero external CDNs; Light default + Dark toggle synced; no script syntax errors or broken `#term-*` / `#ref-*` / relative links.
+- [ ] **Repo cleanliness**: Zero test files, temp scripts, or personal paths left inside `mousepad`.

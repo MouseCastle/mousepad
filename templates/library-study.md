@@ -1,81 +1,50 @@
-# [라이브러리명] 사용 가이드
+# [Library / Language] Practical Guide
 
 <a id="top"></a>
 
-- **대상 라이브러리**: `<패키지명>` (`<버전 또는 커밋 해시>`)
-- **연계 문서 (선택)**: 내부 소스 구조 추적은 `<code-analysis.md>` 연계 참고
+- **Target**: `<package or language>` (`<version / edition>`)
+- **Purpose**: `<1-sentence goal & audience>`
 
-## 1. 한눈에 보기
+## 1. Overview & Mental Model
+> **Core Question**: What friction does this tool/language solve, and what is its core abstraction?
 
-- **해결하는 문제**:
-- **핵심 강점**:
-- **대안과의 차이**:
-
-## 2. 핵심 멘탈 모델
-
-| 핵심 개념 / 객체 | 사용자 관점의 역할 | 생명주기 / 관계 |
-| :--- | :--- | :--- |
-| `ConceptA` | 설명 | 설명 |
-
-## 3. 설치 및 실전 사용 패턴
-
-### 3.1 최소 동작 예제 (Quickstart)
-
+## 2. Quickstart & Minimal Runnable Example
 ```bash
-# 설치 명령
+# Install / init
 ```
 
 ```python
-# 생략 없이 바로 실행 가능한 최소 예제
+# Complete minimal runnable example
 ```
 
-### 3.2 자주 쓰는 실전 패턴
+## 3. API Discovery & Core Reference
 
-- 핵심 시나리오별(예: 학습 루프, 동적 입력, 장치 전환 등) 동작 예제를 제시합니다.
-
-## 4. 자주 쓰는 핵심 API 레퍼런스
-
-| 하고 싶은 작업 | 사용할 API | 핵심 포인트 |
+| Goal | API | Key Point |
 | :--- | :--- | :--- |
-| 핵심 작업 A | [`CoreAPI`](#41-coreapi) | 기본 세션 · 핵심 진입점 |
-| 보조 작업 B | [`helper`](#42-보조-api-요약) | 경량 유틸리티 · 검증 |
+| Core task A | [`CoreAPI`](#31-coreapi) | Primary entrypoint |
 
-### 4.1 `CoreAPI`
-
-> 반환 타입과 핵심 역할·주의사항을 1~2문장으로 먼저 요약합니다. (정적 타입 언어는 인자 타입과 `-> 반환타입`을 함께 표기, 자주 쓰는 핵심 인자 4~6개만 기본 노출)
-
-- **`arg_a`** *(`TypeA` · 필수)* — 입력 데이터 역할과 제약 조건을 한 문장으로 설명합니다.
-- **`arg_b`** *(`bool` · 기본: `true`)* — 옵션이 제어하는 핵심 동작을 설명합니다.
-- **`do_action(TypeA a)`** *(`-> Result`)* — 함수·메서드 항목은 `-> 반환타입`을 적으면 렌더러가 반환 타입을 앞단에 고정하고 인자를 하위 계층으로 분리합니다.
+### 3.1 `CoreAPI`
+- **`arg_a`** *(`TypeA` · required)* — Role and constraint in one sentence.
+- **`arg_b`** *(`bool` · default: `true`)* — Behavior controlled by this option.
+- **`pkg.do_action(TypeA a, int limit = 10)`** *(`-> Result`)* — Static-typed method card with explicit return type.
 
 <details>
-<summary><strong>세부 · 고급 옵션 보기</strong></summary>
+<summary><strong>Advanced options</strong></summary>
 
-- **`advanced_opt`** *(`OptType` · 기본: `default`)* — 특수 환경에서만 조정하는 고급 옵션 설명.
+- **`advanced_opt`** *(`OptType` · default: `auto`)* — Rarely tuned option.
 
 </details>
 
-### 4.2 보조 API 요약
+## 4. Pitfalls & Failure Anatomy
+- Concrete broken snippet → why it fails → idiomatic fix.
 
-| API 시그니처 (반환 · 인자 타입 포함) | 주요 인자 및 설명 | 동작 및 주의사항 |
-| :--- | :--- | :--- |
-| `Result helper(TypeX x, bool flag = false)` | `x`: 대상 객체 · `flag`: 세부 동작 전환 | 반환값과 예외 조건 |
-
-## 5. 권장 패턴(Do) · 지양 패턴(Don't) 및 함정
-
-- **권장 (Do)** vs **지양 (Don't)** 대비
-- **버전 호환성 · 성능 · 흔한 실수와 해결책**
-
-## 6. 다음 확장 방향
-
-### 6.1 기능 영역별 심화
-
-| 영역 | 다루는 내용 | 언제 읽으면 좋은가 | 요청 프롬프트 예시 |
+## 5. Next Exploration Directions
+| Topic | Scope | When to Read | Prompt |
 | :--- | :--- | :--- | :--- |
-| **[기능 영역 A]** | 세부 옵션 · 운영 패턴 | 해당 기능 실무 적용 시 | `"<기능 영역 A>의 옵션과 실전 사용법을 guide/<area-a>.md로 정리해 줘"` |
+| **Area Deep Dive** | Detailed options & internals | Using `<area>` in production | "Document `<area>` patterns and pitfalls into concepts/<area>.md" |
+| **End-to-End Recipe** | Combining APIs for `<usecase>` | Building `<usecase>` | "Write a runnable `<usecase>` recipe into guide/recipe-<usecase>.md" |
 
-### 6.2 실전 응용 · 구현 시나리오
+---
 
-| 시나리오 | 조합하는 핵심 API | 구현 목표 | 요청 프롬프트 예시 |
-| :--- | :--- | :--- | :--- |
-| **[실전 파이프라인/서비스 구현]** | `API A` + `API B` | 실전 동작 예제 완성 | `"<API 조합>으로 <파이프라인>을 구현하는 예제를 guide/recipe-<usecase>.md로 작성해 줘"` |
+## Glossary
+- <a id="term-example"></a>**Example Term**: Concise definition shown in inline popovers.

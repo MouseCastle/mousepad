@@ -1,0 +1,33 @@
+{
+  "name": "mousepad",
+  "version": "0.2.0",
+  "description": "Multi-platform AI agent documentation, incremental book chain, and zero-dependency Canvas/SVG/HTML visualization toolset.",
+  "type": "module",
+  "license": "MIT",
+  "author": "MouseCastle",
+  "keywords": [
+    "ai-coding-agent",
+    "documentation",
+    "visualization",
+    "svg",
+    "markdown-to-html",
+    "llms-txt",
+    "agent-skills",
+    "claude-code",
+    "codex",
+    "gemini-cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MouseCastle/mousepad.git"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/mousepad.test.mjs",
+    "export:skill": "node export/export-skill.mjs",
+    "export:antigravity": "node export/export-plugin.mjs --target antigravity",
+    "export:claude": "node export/export-plugin.mjs --target claude"
+  }
+}

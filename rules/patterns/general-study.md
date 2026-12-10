@@ -1,41 +1,16 @@
-# General Study Composition Patterns (일반 주제 · 개념 학습 구성 패턴)
+# General Study Composition Patterns
 
-> 연계 규칙: [`rules/categories/general-study.md`](../categories/general-study.md) · 공통 패턴: [`rules/patterns/core.md`](./core.md)  
-> 활용법: 인문·사회 중심의 **해석·지식형** 주제인지, 기획·디자인·창작 중심의 **제작·실무형** 주제인지에 따라 아래 패턴을 단독 선택하거나 챕터별로 조합합니다.
+> Paired with [`rules/categories/general-study.md`](../categories/general-study.md) · [`rules/patterns/core.md`](./core.md)
 
----
+| ID | Flow | Best For | Common Pairings |
+| :--- | :--- | :--- | :--- |
+| **G1. Case-to-Principle** | 1–2 real cases/scenes → dissect why people/markets reacted → extract principle → extend | Design, UX, narrative craft, product strategy, negotiation | `A2` + `R2` + `V4`/`V5` |
+| **G2. Perspectives & Frameworks Map** | Core question → place 2–4 competing schools/frameworks on shared axes → strengths & blind spots → lens selector | Economics, psychology, history, sociology, strategy | `A4` + `R1` + `V2`/`V6` |
+| **G3. Guided Creation Workshop** | Define output goal → step-by-step build on a concrete subject → decision points → draft audit. **Guardrail**: never replace core taxonomy & real cases in overview docs with long invented stories; use for dedicated `workshop-*.md` or a concise closing section. | Dedicated craft workshops & applied diagnostics | `A3` + `R3` + `V3` |
+| **G4. Causal & Historical Evolution** | Starting constraints → catalyst/turning point → evolution chain → modern legacy & limits | History, art/architecture movements, policy & media evolution | `A5` + `R4` + `V5` |
+| **G5. Myth-Busting & Critique** | Common misconception or weak draft → exact breakdown point → core fix principles → improved contrast | Editing, critique reviews, cognitive bias correction | `A2` + `R2` + `R3` + `V1` |
 
-## 1. 전용 구성 패턴
-
-### G1. 사례 해부 · 원리 역추출형 (Case-to-Principle)
-- **흐름**: 구체적 성공 사례 또는 어색한 실패 장면 1~2개 제시 → "왜 독자·사용자·시장이 이렇게 반응했는가" 해부 → 기저의 일반 원리 명명 → 다른 맥락으로 확장
-- **잘 맞는 대상**: 디자인 원칙, 서사·연출, UX, 제품 전략, 마케팅, 협상처럼 추상 정의보다 구체 사례에서 직관이 먼저 열리는 주제.
-- **어울리는 공통 패턴**: `A2 사례 역추출형` + `R2 실패 사례 해부` + `V4 단면 해부도` 또는 `V5 곡선/페이싱`.
-
-### G2. 관점 · 학파 비교 지도형 (Perspectives & Frameworks Map)
-- **흐름**: 핵심 질문 제시 → 서로 다른 2~4개의 이론·학파·프레임워크를 동일 평가 축에 배치 → 각 관점이 잘 설명하는 영역과 맹점 대비 → 상황별 렌즈 선택 가이드
-- **잘 맞는 대상**: 경제학, 심리학, 역사 해석, 철학, 조직·경영 이론, 정책 분석처럼 **복수의 해석 틀**이 공존하는 인문·사회 주제.
-- **어울리는 공통 패턴**: `A4 의사결정·비교형` + `R1 상황별 선택 매트릭스` + `V2 2축 트레이드오프 맵` 또는 `V6 플로우차트`.
-
-### G3. 백지 → 산출물 워크숍형 (Guided Creation Workshop)
-- **흐름**: 최종 산출물 목표 정의 → 구체 소재 1개를 정해 1단계~N단계까지 직접 채워 나감 → 각 단계마다 판단 기준과 분기점 해설 → 완성 초안 점검
-- **적용 경계 (정보 밀도 보호)**: 입문·개요 문서의 **메인 뼈대를 가상 시나리오 워크숍으로 대체하면 핵심 개념 체계와 실존 근거가 빠지기 쉽습니다.** 이 패턴은 ① 독자가 실제 소재를 제시한 별도 워크숍 문서(`workshop-*.md`)이거나, ② 본편에서 핵심 원리·실존 사례·구조 체계를 완결한 뒤 압축 적용하는 짧은 보조 절로 사용합니다.
-- **어울리는 공통 패턴**: `A3 실습·워크숍형` + `R3 실전 셀프 점검 체크리스트` + `V3 위상/흐름도`.
-
-### G4. 인과 · 맥락 타임라인형 (Causal & Historical Evolution)
-- **흐름**: 출발 시대의 제약과 문제 → 촉발 사건과 전환점 → 사조·제도·기법의 진화 연쇄 → 현대 맥락에 남은 유산과 한계
-- **잘 맞는 대상**: 역사, 미술·건축·음악 사조, 경제사, 법·제도 변천, 미디어 변화처럼 **시간축 인과**가 이해의 핵심인 주제.
-- **어울리는 공통 패턴**: `A5 탐색·해부형` + `R4 성립 조건 · 깨지는 경계` + `V5 타임라인 차트`.
-
-### G5. 오해 해체 · 비평 진단형 (Myth-Busting & Critique)
-- **흐름**: 입문자가 흔히 믿는 통념이나 전형적인 약한 초안 제시 → 실제 현장에서 무너지는 지점 진단 → 핵심 수정 원칙 적용 → 개선본과 전후 차이 비교
-- **잘 맞는 대상**: 글쓰기 퇴고, 발표 설계, 기획 리뷰, 흔한 인지 편향·투자 오해 교정.
-- **어울리는 공통 패턴**: `A2 사례 역추출형` + `R2 실패 사례 해부` + `R3 셀프 점검 체크리스트` + `V1 Before/After 대비`.
-
----
-
-## 2. 챕터별 조합 예시
-
-- **창작 · 기획 입문 가이드 (이론 + 실무 혼합)**: 1장 `G1 사례 역추출` → 2장 `G2 구조·전략 비교` (`V2` 또는 `V3`) → 3장 `G3 5단계 워크숍` → 마무리 `G5 흔한 오해 진단` + `R3 셀프 체크리스트`.
-- **인문 · 사회 개념 해설**: 1장 `G4 역사적·맥락적 출발` (`V5`) → 2장 `G2 핵심 학파·관점 비교` (`V2`) → 3장 현대 사례 적용 + `R4 성립 조건 · 한계`.
-- **실전 리디자인 · 퇴고 가이드**: 1장 `G5 약한 초안 해부` → 2장 핵심 수정 원리 3축 → 3장 `G3 단계별 개선 워크숍` (`V1` 대비).
+## Chapter Mixing Examples
+- **Craft / design analysis**: `G1` real cases → `G2` framework positioning (`V2`) → `R4` breakdown boundaries → `R3` practitioner checklist.
+- **Humanities / social concept**: `G4` historical context (`V5`) → `G2` competing lenses (`V2`) → modern case + `R4`.
+- **Critique / redesign workshop**: `G5` weak draft diagnosis → core fix axes → `G3` guided revision (`V1`).

@@ -1,0 +1,593 @@
+/**
+ * mousepad · Markdown Document Parser
+ * Extracts fixed-header book metadata (parent, intent, kind), #ref-* code blocks,
+ * #term-* glossary definitions, typed API parameter/function cards, clickable prompt
+ * cards, math-safe tables, callouts, zoomable SVG stages, and collapsible deep-dives.
+ */
+import fs from 'fs';
+import path from 'path';
+import { escHtml, formatLangLabel, highlightCode, highlightLine, renderCodeBlock, slugify } from './highlight.mjs';
+import { renderTex } from './tex-math.mjs';
+
+export function resolveDocKind(rawKind, relKey) {
+  const norm = String(rawKind || '').trim().toLowerCase();
+  const byExplicit = [
+    [/^(overview|intro|개요|입문)$/, { code: 'overview', label: '개요' }],
+    [/^(concept|explanation|원리|개념|이론)$/, { code: 'concept', label: '원리' }],
+    [/^(recipe|how-to|howto|tutorial|workshop|guide|레시피|실습|워크숍|가이드)$/, { code: 'recipe', label: '레시피' }],
+    [/^(reference|api|ref|레퍼런스|명세)$/, { code: 'reference', label: '레퍼런스' }],
+    [/^(analysis|architecture|분석|아키텍처|해부)$/, { code: 'analysis', label: '분석' }]
+  ];
+  for (const [re, res] of byExplicit) {
+    if (re.test(norm)) return res;
+  }
+  const rel = String(relKey || '').toLowerCase();
+  const base = path.basename(rel, '.md');
+  if (base === 'index' || base === 'overview') return { code: 'overview', label: '개요' };
+  if (/(?:^|-)reference(?:$|-)|api-ref|cheatsheet/.test(base)) return { code: 'reference', label: '레퍼런스' };
+  if (rel.startsWith('guide/') || /^(?:recipe|workshop)-/.test(base)) return { code: 'recipe', label: '레시피' };
+  if (rel.startsWith('architecture/') || /(?:^|-)analysis(?:$|-)/.test(base)) return { code: 'analysis', label: '분석' };
+  if (rel.startsWith('concepts/')) return { code: 'concept', label: '원리' };
+  return { code: 'concept', label: '원리' };
+}
+
+function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey) {
+  let rawMd = rawMdOrig;
+  let parentRelHtml = null;
+  let intent = '';
+  let rawKind = '';
+
+  const fmMatch = rawMd.match(/^---\n([\s\S]*?)\n---\n?/);
+  if (fmMatch) {
+    const fm = fmMatch[1];
+    const pm = fm.match(/^parent\s*:\s*['"]?([^'"\n]+)['"]?\s*$/mi);
+    if (pm) {
+      const target = pm[1].trim().split('#')[0];
+      if (target) {
+        const absP = path.resolve(docDir, target);
+        parentRelHtml = path.relative(rootDir, absP).replace(/\\/g, '/').replace(/\.md$/i, '.html');
+      }
+    }
+    const im = fm.match(/^(?:intent|question|purpose)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (im) intent = im[1].trim();
+    const km = fm.match(/^(?:kind|type)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (km) rawKind = km[1].trim();
+    rawMd = rawMd.slice(fmMatch[0].length);
+  }
+
+  const firstH2Idx = rawMd.search(/\n##\s+/);
+  const headerSlice = firstH2Idx !== -1 ? rawMd.slice(0, firstH2Idx) : rawMd.slice(0, 1200);
+  const cleanPlain = s => s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/`|\*\*|\*/g, '').trim();
+
+  if (!parentRelHtml) {
+    const parentBullet = headerSlice.match(/^-\s*\*\*(?:상위\s*문서|상위\s*장|부모\s*문서|Parent)\*\*\s*:\s*\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)/mi);
+    if (parentBullet) {
+      const target = parentBullet[1].trim();
+      if (target && !/^https?:/i.test(target)) {
+        const absP = path.resolve(docDir, target);
+        parentRelHtml = path.relative(rootDir, absP).replace(/\\/g, '/').replace(/\.md$/i, '.html');
+      }
+    }
+  }
+  if (!intent) {
+    const intentBullet = headerSlice.match(/^-\s*\*\*(?:탐구\s*의도|탐구\s*질문|탐구\s*분기|목적|문서\s*목적|대상\s*독자|Intent|Purpose|Question)\*\*\s*:\s*(.+)$/mi);
+    if (intentBullet) intent = cleanPlain(intentBullet[1]);
+  }
+  if (!intent) {
+    const keyQuestion = rawMd.match(/^>\s*\*\*(?:핵심\s*질문|Core\s*Question)\*\*\s*:\s*(.+)$/mi);
+    if (keyQuestion) intent = cleanPlain(keyQuestion[1]);
+  }
+  if (!rawKind) {
+    const kindBullet = headerSlice.match(/^-\s*\*\*(?:문서\s*성격|문서\s*유형|유형|Kind|Type)\*\*\s*:\s*(.+)$/mi);
+    if (kindBullet) rawKind = kindBullet[1].replace(/`|\*\*|\*/g, '').trim();
+  }
+
+  return { rawMd, parentRelHtml, intent, kind: resolveDocKind(rawKind, relKey) };
+}
+
+function parseTableRow(r) {
+  const inner = r.trim().replace(/^\||\|$/g, '');
+  const cells = [];
+  let cur = '', inTick = false, inMath = false;
+  for (let k = 0; k < inner.length; k++) {
+    const ch = inner[k];
+    if (ch === '\\' && k + 1 < inner.length) {
+      if (inner[k + 1] === '|') { cur += '|'; k++; continue; }
+      cur += ch + inner[k + 1]; k++; continue;
+    }
+    if (ch === '`' && !inMath) { inTick = !inTick; cur += ch; continue; }
+    if (ch === '$' && !inTick) { inMath = !inMath; cur += ch; continue; }
+    if (ch === '|' && !inTick && !inMath) { cells.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function splitMetaParts(raw) {
+  const parts = [];
+  let cur = '', inTick = false;
+  for (let k = 0; k < raw.length; k++) {
+    const ch = raw[k];
+    if (ch === '`') { inTick = !inTick; cur += ch; continue; }
+    if (!inTick && ch === '·') {
+      if (cur.trim()) parts.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+function splitFnArgs(rawArgs) {
+  const parts = [];
+  let cur = '', depth = 0;
+  for (let k = 0; k < rawArgs.length; k++) {
+    const ch = rawArgs[k];
+    if (ch === '<' || ch === '(' || ch === '[') depth++;
+    else if (ch === '>' || ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) {
+      if (cur.trim()) parts.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+function renderOneFnArg(arg) {
+  let eqIdx = -1, d = 0;
+  for (let k = 0; k < arg.length; k++) {
+    const ch = arg[k];
+    if (ch === '<' || ch === '(' || ch === '[') d++;
+    else if (ch === '>' || ch === ')' || ch === ']') d = Math.max(0, d - 1);
+    if (ch === '=' && d === 0) { eqIdx = k; break; }
+  }
+  const lhs = (eqIdx === -1 ? arg : arg.slice(0, eqIdx)).trim();
+  const defPart = eqIdx === -1 ? '' : arg.slice(eqIdx).trim();
+  const defHtml = defPart ? `<span class="pa-def"> ${escHtml(defPart)}</span>` : '';
+  const longCls = lhs.length > 36 ? ' is-long' : '';
+
+  const fp = lhs.match(/^([\s\S]*?\(\*)([A-Za-z_]\w*)(\)[\s\S]*)$/);
+  if (fp) {
+    return `<span class="pa-pair${longCls}"><span class="pa-type">${escHtml(fp[1])}</span><span class="pa-var">${escHtml(fp[2])}</span><span class="pa-type">${escHtml(fp[3])}</span></span>${defHtml}`;
+  }
+  const tp = lhs.match(/^([\s\S]+?[\s*&>])([A-Za-z_]\w*)$/);
+  if (tp) {
+    return `<span class="pa-pair${longCls}"><span class="pa-type">${escHtml(tp[1])}</span><span class="pa-var">${escHtml(tp[2])}</span></span>${defHtml}`;
+  }
+  return `<span class="pa-pair${longCls}"><span class="pa-var">${escHtml(lhs)}</span></span>${defHtml}`;
+}
+
+function renderParamStack(parsedParams, renderInline) {
+  const singleCls = parsedParams.length < 3 ? ' is-single' : '';
+  const rows = parsedParams.map(m => {
+    const rawNames = [...m[1].matchAll(/`([^`]+)`/g)].map(x => x[1]);
+    const fnMatch = rawNames.length === 1
+      ? rawNames[0].match(/^([A-Za-z_][\w:<>~]*(?:\.[A-Za-z_][\w:<>~]*)*)\(([\s\S]*)\)$/)
+      : null;
+    const metaParts = splitMetaParts(m[2].trim());
+
+    let retPrefixHtml = '';
+    let cleanRetStr = '';
+    const otherBadges = [];
+    for (const part of metaParts) {
+      const plainPart = part.replace(/`/g, '').trim();
+      if (/^(->|→)/.test(plainPart)) {
+        cleanRetStr = plainPart.replace(/^(->|→)\s*/, '');
+        if (fnMatch) {
+          retPrefixHtml = `<code class="param-ret-prefix" title="반환 타입">${escHtml(cleanRetStr)}</code>`;
+        } else {
+          otherBadges.push(`<span class="param-badge is-ret">${renderInline(part.replace(/->/, '→'))}</span>`);
+        }
+      } else if (/^(필수($|[\s,·])|required\b)/i.test(plainPart)) {
+        otherBadges.push(`<span class="param-badge is-req">${renderInline(part)}</span>`);
+      } else if (!/^(기본|default|인자\s*없음|no\s*args)/i.test(plainPart) && /^`/.test(part) && /`$/.test(part)) {
+        otherBadges.push(`<span class="param-badge is-type">${renderInline(part)}</span>`);
+      } else {
+        otherBadges.push(`<span class="param-badge is-def">${renderInline(part)}</span>`);
+      }
+    }
+
+    const descHtml = renderInline(m[3].trim());
+    if (fnMatch) {
+      const fnName = fnMatch[1];
+      const fnArgs = fnMatch[2].trim();
+      const argParts = fnArgs ? splitFnArgs(fnArgs) : [];
+      const emptyParens = fnArgs ? '' : '<span class="param-empty-parens">()</span>';
+      let argsBlock = '';
+      if (argParts.length) {
+        const collapse = argParts.length >= 3;
+        const visibleCount = collapse ? 2 : argParts.length;
+        const chunks = argParts.map((arg, idx) => {
+          const openP = idx === 0 ? '<span class="pa-punct">(</span>' : '';
+          const comma = idx < argParts.length - 1 ? '<span class="pa-punct">,</span>' : '';
+          const closeP = idx === argParts.length - 1 ? '<span class="pa-punct">)</span>' : '';
+          const extraCls = idx >= visibleCount ? ' is-extra' : '';
+          return `<span class="pa-arg${extraCls}">${openP}${renderOneFnArg(arg)}${comma}${closeP}</span>`;
+        });
+        if (collapse) {
+          const hidden = argParts.length - visibleCount;
+          chunks.splice(
+            visibleCount,
+            0,
+            `<span class="pa-more-wrap"><button type="button" class="pa-more" title="클릭하여 전체 인자 펼치기 (호버로 원본 선언부 보기)">+${hidden}개 인자</button><span class="pa-punct">)</span></span>`
+          );
+        }
+        argsBlock = `<div class="param-args${collapse ? ' is-collapsible' : ''}">${chunks.join(' ')}</div>`;
+      }
+      const fnMetaRow = otherBadges.length ? `<div class="param-submeta">${otherBadges.join('')}</div>` : '';
+      const prefix = (cleanRetStr ? `${cleanRetStr} ` : '') + fnName;
+      const single = `${prefix}(${fnArgs})`;
+      const fullDecl = (argParts.length >= 3 || (argParts.length >= 2 && single.length > 68))
+        ? `${prefix}(\n${argParts.map(p => `    ${p}`).join(',\n')}\n)`
+        : single;
+      const declAttr = escHtml(fullDecl).replace(/\n/g, '&#10;');
+      return `<div class="param-item is-fn" data-decl="${declAttr}"><div class="param-head">${retPrefixHtml}<code class="param-name">${escHtml(fnName)}${emptyParens}</code></div>${argsBlock}${fnMetaRow}<div class="param-desc">${descHtml}</div></div>`;
+    }
+    const namesHtml = rawNames.map(n => `<code class="param-name">${escHtml(n)}</code>`).join('<span class="param-sep">·</span>');
+    return `<div class="param-item"><div class="param-head">${namesHtml}${otherBadges.join('')}</div><div class="param-desc">${descHtml}</div></div>`;
+  }).join('\n');
+  return `<div class="param-list${singleCls}">${rows}</div>`;
+}
+
+export function parseDocument(entry, rootDir) {
+  const { absPath, htmlPath, relKey, group } = entry;
+  const docDir = path.dirname(absPath);
+  const rawMdOrig = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
+  const { rawMd, parentRelHtml, intent, kind: docKind } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey);
+
+  const refs = {};
+  const refOrder = [];
+  const terms = {};
+
+  const refRegex = /<a\s+id="(ref-[a-zA-Z0-9_-]+)"><\/a>\s*<details>\s*<summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g;
+  let rm;
+  while ((rm = refRegex.exec(rawMd)) !== null) {
+    const [, id, summaryHtml, innerBody] = rm;
+    const locMatch = summaryHtml.match(/<code>([^<]+)<\/code>/);
+    const fileLoc = locMatch ? locMatch[1].trim() : id;
+    const title = summaryHtml.replace(/<[^>]+>/g, '').replace(fileLoc, '').replace(/^\s*[—–-]\s*/, '').trim();
+
+    const fenceMatch = innerBody.match(/```([^\n]*)\n([\s\S]*?)```/);
+    let lang = 'text', startLine = 1, highlights = [], code = '';
+    if (fenceMatch) {
+      const tokens = fenceMatch[1].trim().split(/\s+/);
+      lang = tokens[0] || 'text';
+      for (const tk of tokens.slice(1)) {
+        const [k, v] = tk.split('=');
+        if (k === 'start' && v) startLine = parseInt(v, 10) || 1;
+        if (k === 'highlight' && v) {
+          highlights = v.split(',').flatMap(part => {
+            if (part.includes('-')) {
+              const [a, b] = part.split('-').map(n => parseInt(n, 10));
+              return Array.from({ length: Math.max(0, b - a + 1) }, (_, idx) => a + idx);
+            }
+            const n = parseInt(part, 10);
+            return Number.isFinite(n) ? [n] : [];
+          });
+        }
+      }
+      code = fenceMatch[2].replace(/\n$/, '');
+    }
+
+    const note = innerBody
+      .replace(/```[\s\S]*?```/g, '')
+      .replace(/\[↑[^\]]*\]\([^)]+\)/g, '')
+      .trim();
+
+    refs[id] = {
+      id, fileLoc, title, lang, startLine, highlights, code, note,
+      htmlLines: code.split('\n').map(ln => highlightLine(ln, lang)),
+      maxCols: Math.max(0, ...code.split('\n').map(ln => ln.length))
+    };
+    refOrder.push(id);
+  }
+
+  const termRegex = /-\s*<a\s+id="(term-[a-zA-Z0-9_-]+)"><\/a>\s*\*\*([^*]+)\*\*\s*:\s*(.+)/g;
+  let tm;
+  while ((tm = termRegex.exec(rawMd)) !== null) {
+    const [, id, term, def] = tm;
+    terms[id] = { id, term: term.trim(), def: def.trim() };
+  }
+
+  let mainMd = rawMd;
+  const refHeadingIdx = rawMd.search(/\n(?:---\s*\n+)?##\s+(?:\d+\.\s*)?(?:참조 코드|용어 정리|Glossary|Reference Code)/i);
+  if (refHeadingIdx !== -1 && (refOrder.length > 0 || Object.keys(terms).length > 0)) {
+    mainMd = rawMd.slice(0, refHeadingIdx).trim();
+  }
+
+  const toc = [];
+  let docTitle = path.basename(relKey, '.md');
+  let hasDocTitle = false;
+
+  function renderInline(str) {
+    const codeSpans = [];
+    const mathSpans = [];
+    let s = str.replace(/`([^`]+)`/g, (_, c) => `\x00CODE${codeSpans.push(c) - 1}\x00`);
+    s = s.replace(/\\\$/g, '\x00DOLLAR\x00');
+    s = s.replace(/\$\$([^$\n]+?)\$\$/g, (_, tex) => `\x00MATH${mathSpans.push(renderTex(tex, true)) - 1}\x00`);
+    s = s.replace(/\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (_, tex) => `\x00MATH${mathSpans.push(renderTex(tex, false)) - 1}\x00`);
+    s = escHtml(s);
+
+    s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, rawLabel, target) => {
+      const label = rawLabel
+        .replace(/\x00CODE(\d+)\x00/g, (__, i) => `<code>${escHtml(codeSpans[Number(i)])}</code>`)
+        .replace(/\x00MATH(\d+)\x00/g, (__, i) => mathSpans[Number(i)])
+        .replace(/\x00DOLLAR\x00/g, '$');
+      if (target.startsWith('#ref-')) {
+        const refId = target.slice(1);
+        if (refs[refId]) {
+          return `<button type="button" class="ref-chip" data-ref="${escHtml(refId)}" aria-label="코드 참조 ${escHtml(refs[refId].fileLoc)}"><span class="ref-dot" aria-hidden="true"></span>${label}</button>`;
+        }
+      }
+      if (target.startsWith('#term-')) {
+        const termId = target.slice(1);
+        if (terms[termId]) {
+          return `<button type="button" class="term-btn" data-term="${escHtml(termId)}">${label}</button>`;
+        }
+      }
+      const isExternal = /^https?:\/\//.test(target);
+      let href = target;
+      let isCrossDoc = false;
+      if (!isExternal && !target.startsWith('#')) {
+        const [tPath, tHash = ''] = target.split('#');
+        const absTarget = path.resolve(docDir, tPath);
+        if (/\.md$/i.test(tPath) && fs.existsSync(absTarget)) {
+          href = tPath.replace(/\.md$/i, '.html') + (tHash ? `#${tHash}` : '');
+          isCrossDoc = true;
+        }
+      }
+      const ext = isExternal ? ' target="_blank" rel="noopener"' : '';
+      const cls = isCrossDoc ? ` class="cross-doc-link" data-doc-href="${escHtml(href)}"` : '';
+      return `<a href="${escHtml(href)}"${cls}${ext}>${label}</a>`;
+    });
+
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+    s = s.replace(/&lt;a\s+id=&quot;([a-zA-Z0-9_-]+)&quot;&gt;&lt;\/a&gt;\s*/gi, '<a id="$1"></a>');
+    s = s.replace(/&lt;br\s*\/?&gt;/gi, '<br/>');
+    s = s.replace(/\x00CODE(\d+)\x00/g, (_, i) => `<code>${escHtml(codeSpans[Number(i)])}</code>`);
+    s = s.replace(/\x00MATH(\d+)\x00/g, (_, i) => mathSpans[Number(i)]);
+    s = s.replace(/\x00DOLLAR\x00/g, '$');
+    return s;
+  }
+
+  for (const t of Object.values(terms)) {
+    t.defHtml = renderInline(t.def);
+  }
+
+  function parseBody(mdText) {
+    const lines = mdText.split('\n');
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim() || /^<a\s+id="[^"]+"><\/a>\s*$/.test(line.trim())) { i++; continue; }
+      if (/^---+\s*$/.test(line.trim())) { out.push('<hr class="section-rule"/>'); i++; continue; }
+
+      if (/^<details(?:\s+open)?>\s*$/i.test(line.trim())) {
+        const isOpen = /\bopen\b/i.test(line.trim());
+        const buf = [];
+        i++;
+        while (i < lines.length && !/^<\/details>\s*$/i.test(lines[i].trim())) { buf.push(lines[i]); i++; }
+        if (i < lines.length) i++;
+        const rawInner = buf.join('\n').trim();
+        let summaryText = '심화 보기';
+        let bodyText = rawInner;
+        const sm = rawInner.match(/^<summary>([\s\S]*?)<\/summary>([\s\S]*)$/i);
+        if (sm) {
+          summaryText = sm[1].replace(/<\/?strong>/gi, '').trim();
+          bodyText = sm[2].trim();
+        }
+        out.push(
+          `<details class="deep-dive"${isOpen ? ' open' : ''}>` +
+            `<summary class="deep-dive-sum"><span class="dd-caret" aria-hidden="true"></span><span>${renderInline(summaryText)}</span></summary>` +
+            `<div class="deep-dive-body">${parseBody(bodyText)}</div>` +
+          `</details>`
+        );
+        continue;
+      }
+
+      if (line.trim().startsWith('$$')) {
+        const trimmed = line.trim();
+        if (trimmed.length > 4 && trimmed.endsWith('$$')) {
+          out.push(renderTex(trimmed.slice(2, -2), true));
+          i++;
+          continue;
+        }
+        const buf = [];
+        const firstRest = trimmed.slice(2).trim();
+        if (firstRest) buf.push(firstRest);
+        i++;
+        while (i < lines.length && !lines[i].trim().endsWith('$$')) { buf.push(lines[i]); i++; }
+        if (i < lines.length) {
+          const endRest = lines[i].trim().slice(0, -2).trim();
+          if (endRest) buf.push(endRest);
+          i++;
+        }
+        out.push(renderTex(buf.join('\n'), true));
+        continue;
+      }
+
+      if (line.trim().startsWith('```')) {
+        const lang = line.trim().slice(3).trim().split(/\s+/)[0] || 'text';
+        const buf = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) { buf.push(lines[i]); i++; }
+        i++;
+        const rawCode = buf.join('\n');
+        out.push(
+          `<div class="code-card" data-lang="${escHtml(lang)}">` +
+            `<div class="code-card-head">` +
+              `<span class="code-lang">${escHtml(formatLangLabel(lang))}</span>` +
+              `<button type="button" class="code-copy-btn" aria-label="코드 복사">복사</button>` +
+            `</div>` +
+            `<pre class="prose-code" data-lang="${escHtml(lang)}"><code>${highlightCode(rawCode, lang)}</code></pre>` +
+          `</div>`
+        );
+        continue;
+      }
+
+      const hm = line.match(/^(#{1,6})\s+(.+)$/);
+      if (hm) {
+        const level = hm[1].length;
+        const rawText = hm[2].trim();
+        const plain = rawText.replace(/`|\*\*|\*/g, '');
+        const secId = slugify(plain);
+        if (level === 1) {
+          if (!hasDocTitle) { docTitle = plain; hasDocTitle = true; }
+          out.push(`<h1 id="${escHtml(secId)}">${renderInline(rawText)}</h1>`);
+        } else {
+          if (level === 2 || level === 3) toc.push({ id: secId, text: plain, level });
+          out.push(`<h${level} id="${escHtml(secId)}">${renderInline(rawText)}</h${level}>`);
+        }
+        i++;
+        continue;
+      }
+
+      if (line.trim().startsWith('>')) {
+        const q = [];
+        while (i < lines.length && lines[i].trim().startsWith('>')) { q.push(lines[i].replace(/^>\s?/, '')); i++; }
+        let qText = q.join(' ').trim();
+        let calloutCls = 'callout';
+        if (/^\[!(WARNING|CAUTION)\]/i.test(qText) || /^\*\*(주의|경고|함정|위험|Warning|Caution)/.test(qText)) {
+          calloutCls = 'callout is-warn';
+          qText = qText.replace(/^\[!(WARNING|CAUTION)\]\s*/i, '');
+        } else if (/^\[!(TIP|IMPORTANT)\]/i.test(qText) || /^\*\*(팁|핵심|원칙|요약|포인트|관전\s*포인트|Tip|Key|Summary)/.test(qText)) {
+          calloutCls = 'callout is-tip';
+          qText = qText.replace(/^\[!(TIP|IMPORTANT)\]\s*/i, '');
+        } else if (/^\[!NOTE\]/i.test(qText) || /^\*\*(참고|사례|워크숍|관점|배경|Note)/.test(qText)) {
+          calloutCls = 'callout is-note';
+          qText = qText.replace(/^\[!NOTE\]\s*/i, '');
+        }
+        out.push(`<blockquote class="${calloutCls}">${renderInline(qText)}</blockquote>`);
+        continue;
+      }
+
+      const imgM = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+      if (imgM) {
+        const [, alt, src] = imgM;
+        const absImg = path.resolve(docDir, src);
+        const mediaHtml = src.endsWith('.svg') && fs.existsSync(absImg)
+          ? fs.readFileSync(absImg, 'utf8')
+          : `<img src="${escHtml(src)}" alt="${escHtml(alt)}"/>`;
+        out.push(
+          `<figure class="svg-stage" data-zoom-stage>` +
+            `<div class="stage-bar">` +
+              `<span class="stage-caption">${escHtml(alt)}</span>` +
+              `<div class="stage-tools">` +
+                `<button type="button" class="mini-btn icon-btn" data-zoom="out" title="축소">−</button>` +
+                `<span class="zoom-readout" data-zoom-label>100%</span>` +
+                `<button type="button" class="mini-btn icon-btn" data-zoom="in" title="확대">+</button>` +
+                `<button type="button" class="mini-btn" data-zoom="reset" title="원래 크기 (더블클릭)">맞춤</button>` +
+                `<button type="button" class="mini-btn" data-zoom="full" title="전체 화면 확대 보기">전체 화면</button>` +
+              `</div>` +
+            `</div>` +
+            `<div class="stage-viewport" data-zoom-vp><div class="stage-canvas" data-zoom-canvas>${mediaHtml}</div></div>` +
+          `</figure>`
+        );
+        i++;
+        continue;
+      }
+
+      if (line.trim().startsWith('|') && i + 1 < lines.length && /^\|\s*:?-+:?\s*\|/.test(lines[i + 1].trim())) {
+        const headers = parseTableRow(line);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().startsWith('|')) { rows.push(parseTableRow(lines[i])); i++; }
+        const lastHeader = headers[headers.length - 1] || '';
+        if (headers.length >= 2 && rows.length >= 1 && /(프롬프트|prompt)/i.test(lastHeader)) {
+          const singleCls = rows.length === 1 ? ' is-single' : '';
+          const cards = rows.map(r => {
+            const rawTitle = (r[0] || '').trim().replace(/^\*\*([\s\S]+)\*\*$/, '$1');
+            const rawPrompt = (r[headers.length - 1] || '').trim();
+            const cleanPrompt = rawPrompt
+              .replace(/^`([\s\S]+)`$/, '$1')
+              .replace(/^["“']([\s\S]+)["”']$/, '$1')
+              .replace(/\*\*([^*]+)\*\*/g, '$1')
+              .replace(/`([^`]+)`/g, '$1')
+              .trim();
+            const fieldsHtml = headers.slice(1, -1).map((h, idx) => {
+              const val = (r[idx + 1] || '').trim();
+              if (!val) return '';
+              return `<div class="pc-field"><div class="pc-label">${escHtml(h)}</div><div class="pc-val">${renderInline(val)}</div></div>`;
+            }).filter(Boolean).join('');
+            return (
+              `<div class="prompt-card" role="button" tabindex="0" data-prompt="${escHtml(cleanPrompt)}" title="클릭하여 요청 프롬프트 복사">` +
+                `<div class="pc-head"><div class="pc-title">${renderInline(rawTitle)}</div><span class="pc-copy-pill">프롬프트 복사</span></div>` +
+                (fieldsHtml ? `<div class="pc-fields">${fieldsHtml}</div>` : '') +
+                `<div class="pc-prompt"><span class="pc-prompt-mark" aria-hidden="true">›</span><span class="pc-prompt-text">${escHtml(cleanPrompt)}</span></div>` +
+              `</div>`
+            );
+          }).join('\n');
+          out.push(`<div class="prompt-grid${singleCls}">${cards}</div>`);
+        } else {
+          const thead = `<thead><tr>${headers.map(h => `<th>${renderInline(h)}</th>`).join('')}</tr></thead>`;
+          const tbody = `<tbody>${rows.map(r => `<tr>${r.map(c => `<td>${renderInline(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+          out.push(`<div class="table-wrap"><table>${thead}${tbody}</table></div>`);
+        }
+        continue;
+      }
+
+      if (/^-\s+/.test(line.trim())) {
+        const items = [];
+        while (i < lines.length && /^-\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^-\s+/, '')); i++; }
+        const paramRe = /^\*\*(`[^`]+`(?:\s*[·,]\s*`[^`]+`)*)\*\*\s+\*\((.+?)\)\*\s*(?:—|--|–|:)\s+([\s\S]+)$/;
+        const parsedParams = items.map(it => it.match(paramRe));
+        if (parsedParams.every(Boolean)) {
+          out.push(renderParamStack(parsedParams, renderInline));
+        } else {
+          out.push(`<ul>${items.map(it => `<li>${renderInline(it)}</li>`).join('')}</ul>`);
+        }
+        continue;
+      }
+
+      if (/^\d+\.\s+/.test(line.trim())) {
+        const items = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^\d+\.\s+/, '')); i++; }
+        out.push(`<ol>${items.map(it => `<li>${renderInline(it)}</li>`).join('')}</ol>`);
+        continue;
+      }
+
+      const p = [];
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|>|---|```|\$\$|\||-\s|\d+\.\s|!\[|<a\s|<details\b|<\/details>)/i.test(lines[i].trim())) {
+        p.push(lines[i].trim());
+        i++;
+      }
+      if (p.length) out.push(`<p>${renderInline(p.join(' '))}</p>`);
+    }
+    return out.join('\n');
+  }
+
+  const mainHtml = parseBody(mainMd);
+
+  const printRefsHtml = Object.values(refs).map(r =>
+    `<section class="print-ref-item">
+      <h4><code>${escHtml(r.fileLoc)}</code> — ${escHtml(r.title)}</h4>
+      ${renderCodeBlock(r.code, r.lang, r.startLine, r.highlights)}
+      ${r.note ? `<p class="ref-note">${renderInline(r.note)}</p>` : ''}
+    </section>`
+  ).join('\n');
+
+  const printTermsHtml = Object.values(terms)
+    .map(t => `<li><strong>${escHtml(t.term)}</strong>: ${renderInline(t.def)}</li>`)
+    .join('\n');
+
+  const appendixHtml = (printRefsHtml || printTermsHtml)
+    ? `<section class="print-appendix">
+        ${printRefsHtml ? `<h2>참조 코드 부록</h2>${printRefsHtml}` : ''}
+        ${printTermsHtml ? `<h2>용어 정리</h2><ul>${printTermsHtml}</ul>` : ''}
+      </section>`
+    : '';
+
+  return {
+    absPath, htmlPath, relKey, group, title: docTitle,
+    parentRelHtml, intent, kind: docKind, rawMd: rawMdOrig,
+    toc, mainHtml, appendixHtml, refs, refOrder, terms
+  };
+}

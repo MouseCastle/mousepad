@@ -1,37 +1,23 @@
-# Engineering Study & Explanation Rules (공학적 학습 및 설명 규칙)
+# Engineering & Math Explanation Rules
 
-> 적용 대상: 컴퓨터과학·수학·신호처리·AI·시스템 공학 구조, 원리, 알고리즘, 최적화·트레이드오프 해설  
-> 관점 경계: **원리·설계자 관점**으로 특정 라이브러리나 저장소를 넘어서는 근본 원리·수식·트레이드오프를 다룹니다. 특정 구현체의 사용법은 [`library-study.md`](./library-study.md), 실제 소스 내부 추적은 [`code-analysis.md`](./code-analysis.md)와 경계를 구분해 복합 적용합니다.  
-> 구성 패턴(조합형): [`rules/patterns/engineering.md`](../patterns/engineering.md) · [`rules/patterns/core.md`](../patterns/core.md)  
-> 참고 골격(선택): [`templates/engineering.md`](../../templates/engineering.md)
+> Scope: CS, mathematics, signal processing, AI, distributed & hardware systems—principles, algorithms, equations, quantitative trade-offs  
+> Lens: **First-principles designer** (implementation-agnostic mechanisms). Pair with [`library-study.md`](./library-study.md) for specific library APIs or [`code-analysis.md`](./code-analysis.md) for source traces.  
+> Patterns: [`rules/patterns/engineering.md`](../patterns/engineering.md) · [`rules/patterns/core.md`](../patterns/core.md) | Template: [`templates/engineering.md`](../../templates/engineering.md)
 
-## 1. 설명 빌드업 원칙
+## 1. Build-Up Principles
 
-- **대안의 한계에서 출발 (Why before What)**: 특정 구조나 기법을 소개할 때 "그것이 없는 단순한 방법이라면 어디서 막히는가"를 먼저 짚고 해법을 등장시킵니다.
-- **기초 구조와 최적화의 균형**: 주제에 "구조"와 "최적화"가 함께 포함되면, 기초 구조 자체가 독자적으로 이해될 만큼 충분히 설명된 뒤에야 그 구조의 구체적 비용에서 최적화를 파생시킵니다. 최적화 사례만 앞세워 기초 설명을 생략하지 않습니다.
-- **직관 → 메커니즘 → 수식/검증 → 트레이드오프**:
-  - 본문에서는 전체 흐름과 핵심 메커니즘을 선명하게 설명합니다.
-  - 세부 수식 증명, 경계 조건(Failure Modes / Worst-Case), 구현 세목은 **접이식 심화 영역(`<details>`)**으로 분리해 입문 흐름과 심화 깊이를 동시에 확보합니다.
+- **Why before what**: Open with where the naive/existing approach breaks before introducing the mechanism.
+- **Foundation before optimization**: Make the base structure self-contained first; derive optimizations strictly from its concrete bottleneck.
+- **Intuition → Mechanism → Math/Verification → Trade-offs**: Keep main prose crisp and intuitive; isolate formal derivations, worst-case proofs, and low-level details in collapsible `<details>` blocks.
 
-- **규모 분리 기준점 (`00-core.md` 5절 연계)**:
-  - 단일 주제나 구조+핵심 최적화 조합은 논리적 빌드업에 따라 1편(Part I/II 구성 등)으로 완결합니다.
-  - 기초 원리·구조와 파생 최적화·시스템/하드웨어 적용 축이 각각 독립 문서 분량으로 방대할 때는 작성 전에 분리 방식을 사용자에게 확인합니다.
+## 2. Engineering Rigor
 
-## 2. 공학적 엄밀성
+- **Relevant trade-offs only**: State what is gained, what is paid, and the exact assumptions under which the method holds or breaks. Never pad with irrelevant evaluation axes.
+- **Transparent math & numbers**: Define every symbol near its equation (`$...$` / `$$...$$`, rendered offline by `md-to-html.mjs`). Clearly separate empirical benchmarks from theoretical estimates, stating baseline and test conditions.
+- **Substitutes vs complements**: When comparing multiple techniques, state explicitly which ones are mutually exclusive vs composable, and finish with concrete selection criteria.
 
-- **맥락에 맞는 트레이드오프와 전제 조건**: 공학적 선택에는 항상 얻는 것과 치르는 비용이 따릅니다. 해당 주제에서 실제로 의미 있는 핵심 트레이드오프와 성립 전제(Assumptions)만 짚으며, 주제와 무관한 평가 축을 억지로 나열하지 않습니다.
-- **수치와 기호의 투명성**:
-  - 수식을 사용할 경우 기호의 의미를 주변에 명확히 정의합니다.
-  - 실측치와 이론 계산치를 혼동하지 않도록 해당 수치가 성립하는 실험·계산 전제 조건을 명시합니다.
-- **실전 적용 판단 기준**: 개념 나열로 끝내지 않고, 여러 기법이 등장할 경우 서로 **대체재인지 보완재(조합 가능)인지**와 상황에 따른 선택 기준을 정리해 마무리합니다.
+## 3. Visuals, Glossary & Follow-Up
 
-## 3. 시각화 · 형식 및 인터랙티브 연계
-
-- **시각화 연계**: 시간에 따른 상태 변화, 구조적 변환, 계층 간 이동, Before/After 대비처럼 동적 직관이 이해의 핵심이면 [`rules/categories/visualization.md`](./visualization.md)를 함께 적용해 기하학적 SVG 도식 또는 인터랙티브 시각화로 직관을 보강합니다.
-- **표준 Markdown + 인터랙티브 HTML 쌍**: 본문의 핵심 용어에는 `#term-*` 앵커(문서 말미 `## 용어 정리`)를 연결하고, 세부 수식 유도·경계 조건은 본문 `<details>` 접이식 블록으로 분리합니다. 최종 산출물은 [`tools/render/md-to-html.mjs`](../../tools/render/md-to-html.mjs)로 변환해 수식·접이식 심화·확대/축소 도식·용어 팝오버가 동작하는 독립 HTML을 함께 제공합니다.
-
-## 4. 다음 확장 방향 (문서 말미)
-
-- 문서 말미에 독자가 이어서 요청할 수 있는 후속 주제를 두 갈래로 담백하게 제시하고, 바로 복사해 물어볼 수 있는 **`요청 프롬프트 예시`**를 함께 적습니다.
-  1. **원리 · 수식 · 변형 심화**: 본편에서 압축한 세부 수학 유도, 파생 알고리즘, 경계 조건 분석 (예: `concepts/<topic>.md`)
-  2. **시스템 적용 · 구현 연계 시나리오**: 이 원리를 실제 라이브러리 구현이나 서빙·하드웨어 설계로 옮기는 후속 문서 (예: `guide/recipe-<usecase>.md`, `architecture/<subsystem>.md`)
+- Pair with [`visualization.md`](./visualization.md) when geometric transforms, curves, state transitions, or dynamic simulations prove the insight faster than prose.
+- Link core terms via `[Term](#term-id)` to `## 용어 정리` / `## Glossary` and render paired HTML via `md-to-html.mjs`.
+- End with a 2-track clickable prompt table (`concepts/<topic>.md` for derivations/variants and `guide/recipe-<usecase>.md` or `architecture/<subsystem>.md` for system implementation).
