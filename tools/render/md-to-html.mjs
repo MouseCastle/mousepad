@@ -121,6 +121,24 @@ const LANG_TYPES = {
   java: new Set(['int', 'long', 'short', 'byte', 'float', 'double', 'boolean', 'char'])
 };
 
+const LANG_LABELS = {
+  py: 'Python', python: 'Python',
+  rs: 'Rust', rust: 'Rust',
+  cpp: 'C++', 'c++': 'C++', c: 'C', h: 'C/C++', hpp: 'C++',
+  js: 'JavaScript', mjs: 'JavaScript', jsx: 'JSX', javascript: 'JavaScript',
+  ts: 'TypeScript', tsx: 'TSX', typescript: 'TypeScript',
+  go: 'Go', golang: 'Go', java: 'Java',
+  sh: 'Bash', bash: 'Bash', zsh: 'Zsh', shell: 'Shell',
+  toml: 'TOML', json: 'JSON', jsonc: 'JSON', yaml: 'YAML', yml: 'YAML',
+  xml: 'XML', html: 'HTML', css: 'CSS', sql: 'SQL', md: 'Markdown', markdown: 'Markdown',
+  text: 'Text', txt: 'Text'
+};
+
+function formatLangLabel(lang) {
+  const k = String(lang || 'text').toLowerCase();
+  return LANG_LABELS[k] || (lang ? String(lang).toUpperCase() : 'Text');
+}
+
 function normLang(lang) {
   const l = String(lang || '').toLowerCase();
   if (l === 'py' || l === 'python') return 'python';
@@ -565,15 +583,38 @@ if (!discovered.length) {
 // ---------------------------------------------------------------------------
 // 2. Parse each Markdown file independently
 // ---------------------------------------------------------------------------
+function resolveDocKind(rawKind, relKey) {
+  const norm = String(rawKind || '').trim().toLowerCase();
+  const byExplicit = [
+    [/^(overview|intro|개요|입문)$/, { code: 'overview', label: '개요' }],
+    [/^(concept|explanation|원리|개념|이론)$/, { code: 'concept', label: '원리' }],
+    [/^(recipe|how-to|howto|tutorial|workshop|guide|레시피|실습|워크숍|가이드)$/, { code: 'recipe', label: '레시피' }],
+    [/^(reference|api|ref|레퍼런스|명세)$/, { code: 'reference', label: '레퍼런스' }],
+    [/^(analysis|architecture|분석|아키텍처|해부)$/, { code: 'analysis', label: '분석' }]
+  ];
+  for (const [re, res] of byExplicit) {
+    if (re.test(norm)) return res;
+  }
+  const rel = String(relKey || '').toLowerCase();
+  const base = path.basename(rel, '.md');
+  if (base === 'index' || base === 'overview') return { code: 'overview', label: '개요' };
+  if (/(?:^|-)reference(?:$|-)|api-ref|cheatsheet/.test(base)) return { code: 'reference', label: '레퍼런스' };
+  if (rel.startsWith('guide/') || /^(?:recipe|workshop)-/.test(base)) return { code: 'recipe', label: '레시피' };
+  if (rel.startsWith('architecture/') || /(?:^|-)analysis(?:$|-)/.test(base)) return { code: 'analysis', label: '분석' };
+  if (rel.startsWith('concepts/')) return { code: 'concept', label: '원리' };
+  return { code: 'concept', label: '원리' };
+}
+
 function parseDocument(entry) {
   const { absPath, htmlPath, relKey, group } = entry;
   const docDir = path.dirname(absPath);
   const rawMdOrig = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
   let rawMd = rawMdOrig;
 
-  // Extract incremental book metadata (parent doc & exploration intent) from fixed top header
+  // Extract incremental book metadata (parent doc, exploration intent & doc kind) from fixed top header
   let parentRelHtml = null;
   let intent = '';
+  let rawKind = '';
 
   const fmMatch = rawMd.match(/^---\n([\s\S]*?)\n---\n?/);
   if (fmMatch) {
@@ -586,8 +627,10 @@ function parseDocument(entry) {
         parentRelHtml = path.relative(rootDir, absP).replace(/\\/g, '/').replace(/\.md$/i, '.html');
       }
     }
-    const im = fm.match(/^(?:intent|question)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    const im = fm.match(/^(?:intent|question|purpose)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
     if (im) intent = im[1].trim();
+    const km = fm.match(/^(?:kind|type)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (km) rawKind = km[1].trim();
     rawMd = rawMd.slice(fmMatch[0].length);
   }
 
@@ -622,6 +665,13 @@ function parseDocument(entry) {
         .trim();
     }
   }
+  if (!rawKind) {
+    const kindBullet = headerSlice.match(/^-\s*\*\*(?:문서\s*성격|문서\s*유형|유형|Kind|Type)\*\*\s*:\s*(.+)$/mi);
+    if (kindBullet) {
+      rawKind = kindBullet[1].replace(/`|\*\*|\*/g, '').trim();
+    }
+  }
+  const docKind = resolveDocKind(rawKind, relKey);
 
   const refs = {};
   const refOrder = [];
@@ -817,7 +867,17 @@ function parseDocument(entry) {
         i++;
         while (i < lines.length && !lines[i].trim().startsWith('```')) { buf.push(lines[i]); i++; }
         i++;
-        out.push(`<pre class="prose-code" data-lang="${escHtml(lang)}"><code>${highlightCode(buf.join('\n'), lang)}</code></pre>`);
+        const rawCode = buf.join('\n');
+        const langLabel = formatLangLabel(lang);
+        out.push(
+          `<div class="code-card" data-lang="${escHtml(lang)}">` +
+            `<div class="code-card-head">` +
+              `<span class="code-lang">${escHtml(langLabel)}</span>` +
+              `<button type="button" class="code-copy-btn" aria-label="코드 복사">복사</button>` +
+            `</div>` +
+            `<pre class="prose-code" data-lang="${escHtml(lang)}"><code>${highlightCode(rawCode, lang)}</code></pre>` +
+          `</div>`
+        );
         continue;
       }
 
@@ -1122,7 +1182,7 @@ function parseDocument(entry) {
       </section>`
     : '';
 
-  return { absPath, htmlPath, relKey, group, title: docTitle, parentRelHtml, intent, toc, mainHtml, appendixHtml, refs, refOrder, terms };
+  return { absPath, htmlPath, relKey, group, title: docTitle, parentRelHtml, intent, kind: docKind, rawMd: rawMdOrig, toc, mainHtml, appendixHtml, refs, refOrder, terms };
 }
 
 const docs = discovered.map(parseDocument).map(d => {
@@ -1156,6 +1216,8 @@ function buildNavManifest() {
       relMd: d.relKey,
       title: d.title,
       group: d.group,
+      kind: d.kind ? d.kind.code : 'concept',
+      kindLabel: d.kind ? d.kind.label : '원리',
       parentId: null,
       intent: d.intent || '',
       children: [],
@@ -1761,6 +1823,47 @@ function renderHtmlPage(doc) {
     background: rgba(148, 163, 184, 0.12);
     font-size: 0.88em;
   }
+  .prose .code-card {
+    margin: 16px 0 20px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    overflow: hidden;
+    background: var(--code-bg);
+  }
+  .prose .code-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 12px;
+    background: var(--bg-soft);
+    border-bottom: 1px solid var(--hair);
+  }
+  .prose .code-lang {
+    font-family: var(--font-mono);
+    font-size: 11.2px;
+    font-weight: 700;
+    color: var(--sub);
+    letter-spacing: 0.02em;
+  }
+  .prose .code-copy-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    color: var(--sub);
+    font: 600 11.2px/1 var(--font-sans);
+    padding: 4px 9px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: border-color 0.14s, color 0.14s, background 0.14s;
+  }
+  .prose .code-copy-btn:hover { border-color: var(--blue); color: var(--blue); }
+  .prose .code-copy-btn.is-copied,
+  .tool-btn.is-copied {
+    border-color: var(--teal);
+    background: var(--teal-fill);
+    color: var(--teal);
+  }
   .prose pre.prose-code {
     background: var(--code-bg);
     border: 1px solid var(--hair);
@@ -1769,6 +1872,12 @@ function renderHtmlPage(doc) {
     overflow-x: auto;
     margin: 14px 0 18px;
     line-height: 1.55;
+  }
+  .prose .code-card pre.prose-code {
+    border: none;
+    border-radius: 0;
+    margin: 0;
+    padding: 13px 16px;
   }
   .prose pre.prose-code code { background: none; border: none; padding: 0; font-size: 13px; }
   .callout {
@@ -2169,7 +2278,7 @@ function renderHtmlPage(doc) {
   @media print {
     body { background: #FFFFFF; color: #0F172A; font-size: 11pt; }
     .shell { display: block; }
-    .sidebar, .float-win, .term-popover, .decl-popover, .stage-tools, .lightbox, .detached-toast, .pa-more-wrap, .pc-copy-pill { display: none !important; }
+    .sidebar, .float-win, .term-popover, .decl-popover, .stage-tools, .lightbox, .detached-toast, .pa-more-wrap, .pc-copy-pill, .code-copy-btn { display: none !important; }
     .prompt-card { break-inside: avoid; box-shadow: none !important; transform: none !important; }
     .pa-arg.is-extra { display: inline !important; }
     .stage-canvas { transform: none !important; }
@@ -2193,6 +2302,7 @@ function renderHtmlPage(doc) {
     ${hasRefs ? `<div class="sidebar-hint">파란 코드 참조 칩을 <strong>클릭</strong>하면 코드 창이 열립니다. 외부를 클릭하거나 바깥에 머무르면 자동으로 닫히며, <strong>고정</strong>·드래그할 수 있습니다. (<code>Esc</code> 닫기)</div>` : ''}
     <div class="sidebar-actions">
       <button type="button" class="tool-btn" id="themeToggle"><span>테마 전환</span><span id="themeBadge">Light</span></button>
+      <button type="button" class="tool-btn" id="copyMdBtn" title="이 문서의 원본 Markdown을 클립보드에 복사"><span>원문 MD 복사</span><span id="copyMdBadge">MD</span></button>
       <button type="button" class="tool-btn" id="printBtn"><span>PDF 저장 / 인쇄</span><span>Ctrl+P</span></button>
       <div class="brand" id="footerBrand" style="display: none; padding: 2px 2px 0; text-align: right;">mousepad</div>
     </div>
@@ -2264,6 +2374,7 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
   const REFS = ${safeJson(doc.refs)};
   const REF_ORDER = ${safeJson(doc.refOrder)};
   const TERMS = ${safeJson(doc.terms)};
+  const RAW_MD = ${safeJson(doc.rawMd)};
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
@@ -2613,6 +2724,26 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
       resolve();
     });
   }
+  document.querySelectorAll('.code-card').forEach(box => {
+    const btn = box.querySelector('.code-copy-btn');
+    const codeEl = box.querySelector('pre.prose-code code');
+    if (!btn || !codeEl) return;
+    let timer = null;
+    btn.addEventListener('click', () => {
+      const text = codeEl.textContent || '';
+      if (!text) return;
+      copyPlainText(text).then(() => {
+        btn.classList.add('is-copied');
+        btn.textContent = '복사됨 ✓';
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          btn.classList.remove('is-copied');
+          btn.textContent = '복사';
+        }, 1600);
+      });
+    });
+  });
+
   document.querySelectorAll('.prompt-card[data-prompt]').forEach(card => {
     const pill = card.querySelector('.pc-copy-pill');
     let timer = null;
@@ -2656,6 +2787,23 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     applyTheme(next);
     try { localStorage.setItem('mousepad-theme', next); } catch (_) {}
   });
+  const copyMdBtn = document.getElementById('copyMdBtn');
+  const copyMdBadge = document.getElementById('copyMdBadge');
+  if (copyMdBtn) {
+    let mdTimer = null;
+    copyMdBtn.addEventListener('click', () => {
+      if (!RAW_MD) return;
+      copyPlainText(RAW_MD).then(() => {
+        copyMdBtn.classList.add('is-copied');
+        if (copyMdBadge) copyMdBadge.textContent = '복사됨 ✓';
+        clearTimeout(mdTimer);
+        mdTimer = setTimeout(() => {
+          copyMdBtn.classList.remove('is-copied');
+          if (copyMdBadge) copyMdBadge.textContent = 'MD';
+        }, 1800);
+      });
+    });
+  }
   document.getElementById('printBtn').addEventListener('click', () => window.print());
 
   // TOC active scroll-spy (tracks both H2 and H3 landmarks)
@@ -2678,11 +2826,46 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
 `;
 }
 
+function buildLlmsTxt(manifest) {
+  const nodeMap = new Map(manifest.nodes.map(n => [n.id, n]));
+  const ordered = (manifest.linearOrder || manifest.nodes.map(n => n.id))
+    .map(id => nodeMap.get(id))
+    .filter(Boolean);
+  const root = ordered[0];
+  const bookTitle = root ? root.title : path.basename(rootDir);
+  const lines = [`# ${bookTitle}`, ''];
+  if (root && root.intent) {
+    lines.push(`> ${root.intent}`, '');
+  }
+  lines.push(
+    `이 색인(\`llms.txt\`)은 \`md-to-html.mjs\`가 폴더 내 증분 서적 계층(${ordered.length}편)을 스캔해 자동 생성했습니다.`,
+    '',
+    '## 서적 목차 (Incremental Book Chain)',
+    ''
+  );
+  for (const n of ordered) {
+    const indent = '  '.repeat(n.depth || 0);
+    const relPath = `./${n.relMd}`;
+    const numPrefix = n.num ? `${n.num}. ` : '';
+    const kindTag = n.kindLabel ? `[${n.kindLabel}] ` : '';
+    const desc = n.intent ? `: ${n.intent}` : '';
+    lines.push(`${indent}- ${numPrefix}${kindTag}[${n.title}](${relPath})${desc}`);
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
 if (multiPage) {
+  const manifest = buildNavManifest();
   const navPath = path.join(rootDir, 'nav.js');
-  const navSource = buildBookNavScript(buildNavManifest());
+  const navSource = buildBookNavScript(manifest);
   fs.writeFileSync(navPath, navSource, 'utf8');
   console.log(`Generated shared navigator ${navPath} (${(navSource.length / 1024).toFixed(2)} KB)`);
+
+  const llmsPath = path.join(rootDir, 'llms.txt');
+  const llmsTxt = buildLlmsTxt(manifest);
+  fs.writeFileSync(llmsPath, llmsTxt, 'utf8');
+  console.log(`Generated agent index ${llmsPath} (${(llmsTxt.length / 1024).toFixed(2)} KB)`);
 }
 
 for (const doc of docs) {

@@ -242,6 +242,16 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
           color: var(--blue); background: var(--blue-fill); padding: 1px 7px; border-radius: 5px;
           flex-shrink: 0;
         }
+        .bn-node-badges { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+        .bn-kind {
+          font-size: 10.6px; font-weight: 700; padding: 1px 6px; border-radius: 5px;
+          border: 1px solid var(--hair); flex-shrink: 0; letter-spacing: 0.01em;
+        }
+        .bn-kind.is-overview { color: var(--blue); background: var(--blue-fill); border-color: rgba(11,110,153,0.22); }
+        .bn-kind.is-concept { color: var(--plum); background: var(--plum-fill); border-color: rgba(91,75,138,0.22); }
+        .bn-kind.is-recipe { color: var(--teal); background: var(--teal-fill); border-color: rgba(15,118,110,0.24); }
+        .bn-kind.is-reference { color: var(--sub); background: var(--bg-soft); border-color: var(--border); }
+        .bn-kind.is-analysis { color: var(--navy); background: var(--bg-soft); border-color: var(--border); }
         .bn-st {
           font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px;
           flex-shrink: 0;
@@ -532,10 +542,14 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         const padLeft = 10 + r.indent * 22;
         const tag = r.isCurrent ? 'div' : 'a';
         const hrefAttr = r.isCurrent ? '' : ' href="' + esc(rootPrefix + r.node.relHtml) + '"';
+        const kindPill = r.node.kindLabel
+          ? '<span class="bn-kind is-' + esc(r.node.kind || 'concept') + '">' + esc(r.node.kindLabel) + '</span>'
+          : '';
         return '<' + tag + ' class="bn-mt-row' + (r.isCurrent ? ' is-current' : '') + '"' + hrefAttr + ' style="padding-left:' + padLeft + 'px;">' +
           '<span class="bn-mt-left">' +
             '<span class="bn-mt-branch" aria-hidden="true">' + esc(r.prefix) + '</span>' +
             '<span class="bn-num">' + esc(r.node.num || '') + '</span>' +
+            kindPill +
             '<span class="bn-mt-title">' + esc(r.node.title) + '</span>' +
           '</span>' +
           '<span class="bn-mt-right">' +
@@ -732,13 +746,19 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
           ? node.descendantCount || node.children.length
           : 0;
 
+        const kindPill = node.kindLabel
+          ? '<span class="bn-kind is-' + esc(node.kind || 'concept') + '">' + esc(node.kindLabel) + '</span>'
+          : '';
         html +=
           '<div class="bn-node' + (isCur ? ' is-current' : (isAnc ? ' is-ancestor' : '')) + '" ' +
             'data-href="' + esc(rootPrefix + node.relHtml) + '" ' +
             'data-node-id="' + esc(node.id) + '" ' +
             'style="left:' + x + 'px;top:' + y + 'px;">' +
             '<div class="bn-node-top">' +
-              '<span class="bn-num">' + esc(node.num || '') + (isCur ? ' · 현재' : '') + '</span>' +
+              '<span class="bn-node-badges">' +
+                '<span class="bn-num">' + esc(node.num || '') + (isCur ? ' · 현재' : '') + '</span>' +
+                kindPill +
+              '</span>' +
               '<span class="bn-st is-' + st + '">' + statusGlyph(st) + ' ' + statusLabel(st) + '</span>' +
             '</div>' +
             '<div class="bn-node-title">' + esc(node.title) + '</div>' +
