@@ -38,6 +38,43 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
 
     const rootPrefix = META.rootPrefix || './';
     const STORAGE_KEY = 'mousepad_book_' + (NAV.bookId || 'default');
+    const U = Object.assign({
+      trailAria: '탐구 경로',
+      readDone: '✓ 읽음',
+      markRead: '○ 읽음 표시',
+      bookNavBtn: '서적 탐색',
+      unitSuffix: '장',
+      purposeLabel: '문서 목적',
+      resumeTag: '이어 읽기',
+      lastVisited: '마지막 열람:',
+      resumeGo: '이어 보기 →',
+      close: '닫기',
+      closeEsc: '닫기 (Esc)',
+      statusRead: '읽음',
+      statusReading: '읽는 중',
+      statusUnread: '미열람',
+      openDocTitle: '작성된 문서 열기: ',
+      openAction: '열기 →',
+      subCountPrefix: ' · 하위 ',
+      exploredMsg1: '탐구 완료된 장입니다 — 클릭하면 "',
+      exploredMsg2: '" 문서로 이동합니다.',
+      localTreeAria: '주변 문서 이동',
+      localTreeTitle: '이 주변 탐구 트리',
+      miniTreeAria: '간이 서적 트리',
+      roleParent: '상위 문서',
+      roleCurrent: '현재 문서',
+      roleSibling: '같은 갈래',
+      roleChild: '하위 문서',
+      roleChildMore: '하위 · +',
+      modalTitle: '서적 탐색 트리',
+      focusCurrent: '현재 위치로',
+      fit: '맞춤',
+      readProgressPrefix: '읽음 ',
+      footerHint: '드래그하여 이동 · 휠 확대/축소 · 카드 클릭 시 문서 이동',
+      upperPrefix: '← 상위 ',
+      currentTag: ' · 현재',
+      expandMoreSuffix: ' 하위 장 펼치기 →'
+    }, NAV.ui || {});
 
     function esc(s) {
       return String(s == null ? '' : s)
@@ -84,9 +121,9 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
     }
 
     function statusLabel(st) {
-      if (st === 'read') return '읽음';
-      if (st === 'reading') return '읽는 중';
-      return '미열람';
+      if (st === 'read') return U.statusRead;
+      if (st === 'reading') return U.statusReading;
+      return U.statusUnread;
     }
 
     function countRead() {
@@ -379,13 +416,13 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
 
       let html =
         '<div class="bn-topbar">' +
-          '<nav class="bn-trail" aria-label="탐구 경로">' + trailHtml + '</nav>' +
+          '<nav class="bn-trail" aria-label="' + esc(U.trailAria) + '">' + trailHtml + '</nav>' +
           '<div class="bn-actions">' +
             '<button type="button" class="bn-btn' + (isRead ? ' is-read' : '') + '" id="bnReadToggle">' +
-              (isRead ? '✓ 읽음' : '○ 읽음 표시') +
+              esc(isRead ? U.readDone : U.markRead) +
             '</button>' +
             '<button type="button" class="bn-btn is-primary" id="bnOpenNav">' +
-              '서적 탐색 <span class="bn-pill">' + readCount + '/' + totalCount + '장</span>' +
+              esc(U.bookNavBtn) + ' <span class="bn-pill">' + readCount + '/' + totalCount + esc(U.unitSuffix) + '</span>' +
             '</button>' +
           '</div>' +
         '</div>';
@@ -393,7 +430,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
       if (current.intent) {
         html +=
           '<div class="bn-intent">' +
-            '<span class="bn-intent-lbl">문서 목적</span>' +
+            '<span class="bn-intent-lbl">' + esc(U.purposeLabel) + '</span>' +
             '<span>' + esc(current.intent) + '</span>' +
           '</div>';
       }
@@ -405,13 +442,13 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
           html +=
             '<div class="bn-resume" id="bnResumeBar">' +
               '<div class="bn-resume-left">' +
-                '<span class="bn-resume-tag">이어 읽기</span>' +
-                '<span>마지막 열람: <strong>' + esc((lastNode.num ? lastNode.num + '. ' : '') + lastNode.title) + '</strong>' +
+                '<span class="bn-resume-tag">' + esc(U.resumeTag) + '</span>' +
+                '<span>' + esc(U.lastVisited) + ' <strong>' + esc((lastNode.num ? lastNode.num + '. ' : '') + lastNode.title) + '</strong>' +
                 (pct > 5 ? ' (' + pct + '%)' : '') + '</span>' +
               '</div>' +
               '<div class="bn-resume-actions">' +
-                '<a class="bn-resume-go" href="' + esc(rootPrefix + lastNode.relHtml) + '#resume">이어 보기 →</a>' +
-                '<button type="button" class="bn-resume-x" id="bnResumeClose" title="닫기">✕</button>' +
+                '<a class="bn-resume-go" href="' + esc(rootPrefix + lastNode.relHtml) + '#resume">' + esc(U.resumeGo) + '</a>' +
+                '<button type="button" class="bn-resume-x" id="bnResumeClose" title="' + esc(U.close) + '">✕</button>' +
               '</div>' +
             '</div>';
         }
@@ -455,15 +492,15 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
 
         const st = getStatus(matchedNode.id);
         card.classList.add('is-explored');
-        card.setAttribute('title', '작성된 문서 열기: ' + matchedNode.title);
+        card.setAttribute('title', U.openDocTitle + matchedNode.title);
         const pill = card.querySelector('.pc-copy-pill');
         if (pill) {
-          const subTxt = matchedNode.descendantCount > 0 ? ' · 하위 ' + matchedNode.descendantCount : '';
-          pill.textContent = statusGlyph(st) + ' ' + (matchedNode.num ? matchedNode.num + ' ' : '') + '열기 →' + subTxt;
+          const subTxt = matchedNode.descendantCount > 0 ? U.subCountPrefix + matchedNode.descendantCount : '';
+          pill.textContent = statusGlyph(st) + ' ' + (matchedNode.num ? matchedNode.num + ' ' : '') + U.openAction + subTxt;
         }
         const promptBox = card.querySelector('.pc-prompt');
         if (promptBox) {
-          promptBox.textContent = '탐구 완료된 장입니다 — 클릭하면 "' + matchedNode.title + '" 문서로 이동합니다.';
+          promptBox.textContent = U.exploredMsg1 + matchedNode.title + U.exploredMsg2;
         }
         const cloned = card.cloneNode(true);
         card.parentNode.replaceChild(cloned, card);
@@ -496,7 +533,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
       let baseIndent = 0;
 
       if (parentNode) {
-        rows.push({ node: parentNode, indent: 0, role: '상위 문서', prefix: '↑' });
+        rows.push({ node: parentNode, indent: 0, role: U.roleParent, prefix: '↑' });
         baseIndent = 1;
       }
 
@@ -506,7 +543,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         rows.push({
           node: sib,
           indent: baseIndent,
-          role: isCur ? '현재 문서' : '같은 갈래',
+          role: isCur ? U.roleCurrent : U.roleSibling,
           prefix: baseIndent === 0 ? '●' : (isLastSib ? '└─' : '├─'),
           isCurrent: isCur
         });
@@ -517,7 +554,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
             rows.push({
               node: ch,
               indent: baseIndent + 1,
-              role: ch.descendantCount > 0 ? '하위 · +' + ch.descendantCount : '하위 문서',
+              role: ch.descendantCount > 0 ? U.roleChildMore + ch.descendantCount : U.roleChild,
               prefix: isLastKid ? '└─' : '├─'
             });
             // Show 1 more depth of grandchildren if concise so reader sees where the branch continues
@@ -560,19 +597,19 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
       }).join('');
 
       footerSlot.innerHTML =
-        '<section class="bn-footer" aria-label="주변 문서 이동">' +
+        '<section class="bn-footer" aria-label="' + esc(U.localTreeAria) + '">' +
           '<div class="bn-foot-head">' +
-            '<div class="bn-foot-title">이 주변 탐구 트리</div>' +
+            '<div class="bn-foot-title">' + esc(U.localTreeTitle) + '</div>' +
             '<div class="bn-actions">' +
               '<button type="button" class="bn-btn' + (isRead ? ' is-read' : '') + '" id="bnFootReadToggle">' +
-                (isRead ? '✓ 읽음' : '○ 읽음 표시') +
+                esc(isRead ? U.readDone : U.markRead) +
               '</button>' +
               '<button type="button" class="bn-btn is-primary" id="bnFootOpenNav">' +
-                '서적 탐색 <span class="bn-pill">' + readCount + '/' + totalCount + '장</span>' +
+                esc(U.bookNavBtn) + ' <span class="bn-pill">' + readCount + '/' + totalCount + esc(U.unitSuffix) + '</span>' +
               '</button>' +
             '</div>' +
           '</div>' +
-          '<nav class="bn-mini-tree" aria-label="간이 서적 트리">' + rowsHtml + '</nav>' +
+          '<nav class="bn-mini-tree" aria-label="' + esc(U.miniTreeAria) + '">' + rowsHtml + '</nav>' +
         '</section>';
 
       const fRead = document.getElementById('bnFootReadToggle');
@@ -586,31 +623,31 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
     overlay.className = 'bn-overlay';
     overlay.id = 'bnTreeOverlay';
     overlay.setAttribute('role', 'dialog');
-    overlay.setAttribute('aria-label', '서적 탐색 트리');
+    overlay.setAttribute('aria-label', U.modalTitle);
     overlay.innerHTML =
       '<div class="bn-modal">' +
         '<div class="bn-modal-head">' +
           '<div class="bn-modal-title-wrap">' +
-            '<span class="bn-modal-title">서적 탐색 트리</span>' +
+            '<span class="bn-modal-title">' + esc(U.modalTitle) + '</span>' +
             '<span class="bn-modal-badge" id="bnProgressBadge"></span>' +
           '</div>' +
           '<div class="bn-modal-tools">' +
-            '<button type="button" class="bn-btn" id="bnFocusCurrent">현재 위치로</button>' +
+            '<button type="button" class="bn-btn" id="bnFocusCurrent">' + esc(U.focusCurrent) + '</button>' +
             '<button type="button" class="bn-btn" id="bnZoomOut">−</button>' +
             '<span class="bn-modal-badge" id="bnZoomLabel">100%</span>' +
             '<button type="button" class="bn-btn" id="bnZoomIn">+</button>' +
-            '<button type="button" class="bn-btn" id="bnZoomFit">맞춤</button>' +
-            '<button type="button" class="bn-btn" id="bnCloseNav" title="닫기 (Esc)">✕</button>' +
+            '<button type="button" class="bn-btn" id="bnZoomFit">' + esc(U.fit) + '</button>' +
+            '<button type="button" class="bn-btn" id="bnCloseNav" title="' + esc(U.closeEsc) + '">✕</button>' +
           '</div>' +
         '</div>' +
         '<div class="bn-vp" id="bnVp"><div class="bn-stage" id="bnStage"></div></div>' +
         '<div class="bn-modal-foot">' +
           '<div class="bn-legend">' +
-            '<span><strong>✓</strong> 읽음</span>' +
-            '<span><strong>◐</strong> 읽는 중</span>' +
-            '<span><strong>○</strong> 미열람</span>' +
+            '<span><strong>✓</strong> ' + esc(U.statusRead) + '</span>' +
+            '<span><strong>◐</strong> ' + esc(U.statusReading) + '</span>' +
+            '<span><strong>○</strong> ' + esc(U.statusUnread) + '</span>' +
           '</div>' +
-          '<span>드래그하여 이동 · 휠 확대/축소 · 카드 클릭 시 문서 이동</span>' +
+          '<span>' + esc(U.footerHint) + '</span>' +
         '</div>' +
       '</div>';
     document.body.appendChild(overlay);
@@ -646,7 +683,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
       const { minD, maxD } = computeWindow(fNode);
       const ancestorSet = new Set(getAncestors(current).map(n => n.id));
 
-      progBadge.textContent = '읽음 ' + countRead() + ' / ' + NAV.nodes.length + '장';
+      progBadge.textContent = U.readProgressPrefix + countRead() + ' / ' + NAV.nodes.length + U.unitSuffix;
 
       // Determine top-level root(s) for this depth window
       let windowRoots = [];
@@ -715,7 +752,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         const firstPlaced = placed.get(windowRoots[0].id);
         const upperParent = windowRoots[0].parentId ? nodeMap.get(windowRoots[0].parentId) : null;
         if (firstPlaced && upperParent) {
-          html += '<button type="button" class="bn-up-pill" data-shift-id="' + esc(upperParent.id) + '" style="left:18px;top:' + (firstPlaced.y + 42) + 'px;">← 상위 ' + esc(upperParent.num || '') + '</button>';
+          html += '<button type="button" class="bn-up-pill" data-shift-id="' + esc(upperParent.id) + '" style="left:18px;top:' + (firstPlaced.y + 42) + 'px;">' + esc(U.upperPrefix) + esc(upperParent.num || '') + '</button>';
         }
       }
 
@@ -756,7 +793,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
             'style="left:' + x + 'px;top:' + y + 'px;">' +
             '<div class="bn-node-top">' +
               '<span class="bn-node-badges">' +
-                '<span class="bn-num">' + esc(node.num || '') + (isCur ? ' · 현재' : '') + '</span>' +
+                '<span class="bn-num">' + esc(node.num || '') + (isCur ? esc(U.currentTag) : '') + '</span>' +
                 kindPill +
               '</span>' +
               '<span class="bn-st is-' + st + '">' + statusGlyph(st) + ' ' + statusLabel(st) + '</span>' +
@@ -764,7 +801,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
             '<div class="bn-node-title">' + esc(node.title) + '</div>' +
             (node.intent ? '<div class="bn-node-purpose">' + esc(node.intent) + '</div>' : '') +
             (hiddenKids > 0
-              ? '<button type="button" class="bn-shift-btn" data-shift-id="' + esc(node.id) + '">+' + hiddenKids + ' 하위 장 펼치기 →</button>'
+              ? '<button type="button" class="bn-shift-btn" data-shift-id="' + esc(node.id) + '">+' + hiddenKids + esc(U.expandMoreSuffix) + '</button>'
               : '') +
           '</div>';
       });

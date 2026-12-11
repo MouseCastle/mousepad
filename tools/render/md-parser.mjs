@@ -8,34 +8,37 @@ import fs from 'fs';
 import path from 'path';
 import { escHtml, formatLangLabel, highlightCode, highlightLine, renderCodeBlock, slugify } from './highlight.mjs';
 import { renderTex } from './tex-math.mjs';
+import { detectDocLang, getUiStrings } from './ui-locale.mjs';
 
-export function resolveDocKind(rawKind, relKey) {
+export function resolveDocKind(rawKind, relKey, ui = getUiStrings('ko')) {
+  const k = ui.kinds;
   const norm = String(rawKind || '').trim().toLowerCase();
   const byExplicit = [
-    [/^(overview|intro|개요|입문)$/, { code: 'overview', label: '개요' }],
-    [/^(concept|explanation|원리|개념|이론)$/, { code: 'concept', label: '원리' }],
-    [/^(recipe|how-to|howto|tutorial|workshop|guide|레시피|실습|워크숍|가이드)$/, { code: 'recipe', label: '레시피' }],
-    [/^(reference|api|ref|레퍼런스|명세)$/, { code: 'reference', label: '레퍼런스' }],
-    [/^(analysis|architecture|분석|아키텍처|해부)$/, { code: 'analysis', label: '분석' }]
+    [/^(overview|intro|개요|입문)$/, { code: 'overview', label: k.overview }],
+    [/^(concept|explanation|원리|개념|이론)$/, { code: 'concept', label: k.concept }],
+    [/^(recipe|how-to|howto|tutorial|workshop|guide|레시피|실습|워크숍|가이드)$/, { code: 'recipe', label: k.recipe }],
+    [/^(reference|api|ref|레퍼런스|명세)$/, { code: 'reference', label: k.reference }],
+    [/^(analysis|architecture|분석|아키텍처|해부)$/, { code: 'analysis', label: k.analysis }]
   ];
   for (const [re, res] of byExplicit) {
     if (re.test(norm)) return res;
   }
   const rel = String(relKey || '').toLowerCase();
   const base = path.basename(rel, '.md');
-  if (base === 'index' || base === 'overview') return { code: 'overview', label: '개요' };
-  if (/(?:^|-)reference(?:$|-)|api-ref|cheatsheet/.test(base)) return { code: 'reference', label: '레퍼런스' };
-  if (rel.startsWith('guide/') || /^(?:recipe|workshop)-/.test(base)) return { code: 'recipe', label: '레시피' };
-  if (rel.startsWith('architecture/') || /(?:^|-)analysis(?:$|-)/.test(base)) return { code: 'analysis', label: '분석' };
-  if (rel.startsWith('concepts/')) return { code: 'concept', label: '원리' };
-  return { code: 'concept', label: '원리' };
+  if (base === 'index' || base === 'overview') return { code: 'overview', label: k.overview };
+  if (/(?:^|-)reference(?:$|-)|api-ref|cheatsheet/.test(base)) return { code: 'reference', label: k.reference };
+  if (rel.startsWith('guide/') || /^(?:recipe|workshop)-/.test(base)) return { code: 'recipe', label: k.recipe };
+  if (rel.startsWith('architecture/') || /(?:^|-)analysis(?:$|-)/.test(base)) return { code: 'analysis', label: k.analysis };
+  if (rel.startsWith('concepts/')) return { code: 'concept', label: k.concept };
+  return { code: 'concept', label: k.concept };
 }
 
-function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey) {
+function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = null) {
   let rawMd = rawMdOrig;
   let parentRelHtml = null;
   let intent = '';
   let rawKind = '';
+  let fmLang = null;
 
   const fmMatch = rawMd.match(/^---\n([\s\S]*?)\n---\n?/);
   if (fmMatch) {
@@ -52,6 +55,8 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey) {
     if (im) intent = im[1].trim();
     const km = fm.match(/^(?:kind|type)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
     if (km) rawKind = km[1].trim();
+    const lm = fm.match(/^lang(?:uage)?\s*:\s*['"]?([a-zA-Z_-]+)['"]?\s*$/mi);
+    if (lm) fmLang = lm[1].trim();
     rawMd = rawMd.slice(fmMatch[0].length);
   }
 
@@ -82,7 +87,9 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey) {
     if (kindBullet) rawKind = kindBullet[1].replace(/`|\*\*|\*/g, '').trim();
   }
 
-  return { rawMd, parentRelHtml, intent, kind: resolveDocKind(rawKind, relKey) };
+  const lang = detectDocLang(rawMd, explicitLang || fmLang);
+  const ui = getUiStrings(lang);
+  return { rawMd, parentRelHtml, intent, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
 }
 
 function parseTableRow(r) {
@@ -163,7 +170,7 @@ function renderOneFnArg(arg) {
   return `<span class="pa-pair${longCls}"><span class="pa-var">${escHtml(lhs)}</span></span>${defHtml}`;
 }
 
-function renderParamStack(parsedParams, renderInline) {
+function renderParamStack(parsedParams, renderInline, ui) {
   const singleCls = parsedParams.length < 3 ? ' is-single' : '';
   const rows = parsedParams.map(m => {
     const rawNames = [...m[1].matchAll(/`([^`]+)`/g)].map(x => x[1]);
@@ -180,7 +187,7 @@ function renderParamStack(parsedParams, renderInline) {
       if (/^(->|→)/.test(plainPart)) {
         cleanRetStr = plainPart.replace(/^(->|→)\s*/, '');
         if (fnMatch) {
-          retPrefixHtml = `<code class="param-ret-prefix" title="반환 타입">${escHtml(cleanRetStr)}</code>`;
+          retPrefixHtml = `<code class="param-ret-prefix" title="${escHtml(ui.retTypeTitle)}">${escHtml(cleanRetStr)}</code>`;
         } else {
           otherBadges.push(`<span class="param-badge is-ret">${renderInline(part.replace(/->/, '→'))}</span>`);
         }
@@ -215,7 +222,7 @@ function renderParamStack(parsedParams, renderInline) {
           chunks.splice(
             visibleCount,
             0,
-            `<span class="pa-more-wrap"><button type="button" class="pa-more" title="클릭하여 전체 인자 펼치기 (호버로 원본 선언부 보기)">+${hidden}개 인자</button><span class="pa-punct">)</span></span>`
+            `<span class="pa-more-wrap"><button type="button" class="pa-more" title="${escHtml(ui.moreArgsTitle)}">+${hidden}${escHtml(ui.moreArgsSuffix)}</button><span class="pa-punct">)</span></span>`
           );
         }
         argsBlock = `<div class="param-args${collapse ? ' is-collapsible' : ''}">${chunks.join(' ')}</div>`;
@@ -235,11 +242,11 @@ function renderParamStack(parsedParams, renderInline) {
   return `<div class="param-list${singleCls}">${rows}</div>`;
 }
 
-export function parseDocument(entry, rootDir) {
+export function parseDocument(entry, rootDir, explicitLang = null) {
   const { absPath, htmlPath, relKey, group } = entry;
   const docDir = path.dirname(absPath);
   const rawMdOrig = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
-  const { rawMd, parentRelHtml, intent, kind: docKind } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey);
+  const { rawMd, parentRelHtml, intent, kind: docKind, lang: docLang, ui } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang);
 
   const refs = {};
   const refOrder = [];
@@ -322,7 +329,7 @@ export function parseDocument(entry, rootDir) {
       if (target.startsWith('#ref-')) {
         const refId = target.slice(1);
         if (refs[refId]) {
-          return `<button type="button" class="ref-chip" data-ref="${escHtml(refId)}" aria-label="코드 참조 ${escHtml(refs[refId].fileLoc)}"><span class="ref-dot" aria-hidden="true"></span>${label}</button>`;
+          return `<button type="button" class="ref-chip" data-ref="${escHtml(refId)}" aria-label="${escHtml(ui.refChipAriaPrefix)}${escHtml(refs[refId].fileLoc)}"><span class="ref-dot" aria-hidden="true"></span>${label}</button>`;
         }
       }
       if (target.startsWith('#term-')) {
@@ -377,7 +384,7 @@ export function parseDocument(entry, rootDir) {
         while (i < lines.length && !/^<\/details>\s*$/i.test(lines[i].trim())) { buf.push(lines[i]); i++; }
         if (i < lines.length) i++;
         const rawInner = buf.join('\n').trim();
-        let summaryText = '심화 보기';
+        let summaryText = ui.deepDiveDefault;
         let bodyText = rawInner;
         const sm = rawInner.match(/^<summary>([\s\S]*?)<\/summary>([\s\S]*)$/i);
         if (sm) {
@@ -425,7 +432,7 @@ export function parseDocument(entry, rootDir) {
           `<div class="code-card" data-lang="${escHtml(lang)}">` +
             `<div class="code-card-head">` +
               `<span class="code-lang">${escHtml(formatLangLabel(lang))}</span>` +
-              `<button type="button" class="code-copy-btn" aria-label="코드 복사">복사</button>` +
+              `<button type="button" class="code-copy-btn" aria-label="${escHtml(ui.codeCopyAria)}">${escHtml(ui.codeCopy)}</button>` +
             `</div>` +
             `<pre class="prose-code" data-lang="${escHtml(lang)}"><code>${highlightCode(rawCode, lang)}</code></pre>` +
           `</div>`
@@ -481,11 +488,11 @@ export function parseDocument(entry, rootDir) {
             `<div class="stage-bar">` +
               `<span class="stage-caption">${escHtml(alt)}</span>` +
               `<div class="stage-tools">` +
-                `<button type="button" class="mini-btn icon-btn" data-zoom="out" title="축소">−</button>` +
+                `<button type="button" class="mini-btn icon-btn" data-zoom="out" title="${escHtml(ui.zoomOutTitle)}">−</button>` +
                 `<span class="zoom-readout" data-zoom-label>100%</span>` +
-                `<button type="button" class="mini-btn icon-btn" data-zoom="in" title="확대">+</button>` +
-                `<button type="button" class="mini-btn" data-zoom="reset" title="원래 크기 (더블클릭)">맞춤</button>` +
-                `<button type="button" class="mini-btn" data-zoom="full" title="전체 화면 확대 보기">전체 화면</button>` +
+                `<button type="button" class="mini-btn icon-btn" data-zoom="in" title="${escHtml(ui.zoomInTitle)}">+</button>` +
+                `<button type="button" class="mini-btn" data-zoom="reset" title="${escHtml(ui.zoomResetTitle)}">${escHtml(ui.zoomReset)}</button>` +
+                `<button type="button" class="mini-btn" data-zoom="full" title="${escHtml(ui.zoomFullTitle)}">${escHtml(ui.zoomFull)}</button>` +
               `</div>` +
             `</div>` +
             `<div class="stage-viewport" data-zoom-vp><div class="stage-canvas" data-zoom-canvas>${mediaHtml}</div></div>` +
@@ -518,8 +525,8 @@ export function parseDocument(entry, rootDir) {
               return `<div class="pc-field"><div class="pc-label">${escHtml(h)}</div><div class="pc-val">${renderInline(val)}</div></div>`;
             }).filter(Boolean).join('');
             return (
-              `<div class="prompt-card" role="button" tabindex="0" data-prompt="${escHtml(cleanPrompt)}" title="클릭하여 요청 프롬프트 복사">` +
-                `<div class="pc-head"><div class="pc-title">${renderInline(rawTitle)}</div><span class="pc-copy-pill">프롬프트 복사</span></div>` +
+              `<div class="prompt-card" role="button" tabindex="0" data-prompt="${escHtml(cleanPrompt)}" title="${escHtml(ui.copyPromptTitle)}">` +
+                `<div class="pc-head"><div class="pc-title">${renderInline(rawTitle)}</div><span class="pc-copy-pill">${escHtml(ui.copyPrompt)}</span></div>` +
                 (fieldsHtml ? `<div class="pc-fields">${fieldsHtml}</div>` : '') +
                 `<div class="pc-prompt"><span class="pc-prompt-mark" aria-hidden="true">›</span><span class="pc-prompt-text">${escHtml(cleanPrompt)}</span></div>` +
               `</div>`
@@ -540,7 +547,7 @@ export function parseDocument(entry, rootDir) {
         const paramRe = /^\*\*(`[^`]+`(?:\s*[·,]\s*`[^`]+`)*)\*\*\s+\*\((.+?)\)\*\s*(?:—|--|–|:)\s+([\s\S]+)$/;
         const parsedParams = items.map(it => it.match(paramRe));
         if (parsedParams.every(Boolean)) {
-          out.push(renderParamStack(parsedParams, renderInline));
+          out.push(renderParamStack(parsedParams, renderInline, ui));
         } else {
           out.push(`<ul>${items.map(it => `<li>${renderInline(it)}</li>`).join('')}</ul>`);
         }
@@ -580,14 +587,14 @@ export function parseDocument(entry, rootDir) {
 
   const appendixHtml = (printRefsHtml || printTermsHtml)
     ? `<section class="print-appendix">
-        ${printRefsHtml ? `<h2>참조 코드 부록</h2>${printRefsHtml}` : ''}
-        ${printTermsHtml ? `<h2>용어 정리</h2><ul>${printTermsHtml}</ul>` : ''}
+        ${printRefsHtml ? `<h2>${escHtml(ui.appendixRefs)}</h2>${printRefsHtml}` : ''}
+        ${printTermsHtml ? `<h2>${escHtml(ui.appendixGlossary)}</h2><ul>${printTermsHtml}</ul>` : ''}
       </section>`
     : '';
 
   return {
     absPath, htmlPath, relKey, group, title: docTitle,
-    parentRelHtml, intent, kind: docKind, rawMd: rawMdOrig,
+    parentRelHtml, intent, kind: docKind, lang: docLang, rawMd: rawMdOrig,
     toc, mainHtml, appendixHtml, refs, refOrder, terms
   };
 }

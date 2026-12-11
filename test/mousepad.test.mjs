@@ -50,6 +50,13 @@ describe('Syntax highlighting & offline TeX math', () => {
 
     assert.equal(formatLangLabel('rs'), 'Rust');
     assert.equal(formatLangLabel('py'), 'Python');
+    assert.equal(formatLangLabel('gdscript'), 'GDScript');
+
+    const gd = highlightLine('@export var speed: float = 240.0 # px/s', 'gdscript');
+    assert.match(gd, /class="tok-dec">@export<\/span>/);
+    assert.match(gd, /class="tok-kw">var<\/span>/);
+    assert.match(gd, /class="tok-ty">float<\/span>/);
+    assert.match(gd, /class="tok-cmt"># px\/s<\/span>/);
   });
 
   it('renders inline and display TeX formulas offline', () => {
@@ -64,47 +71,51 @@ describe('Syntax highlighting & offline TeX math', () => {
 });
 
 describe('Markdown -> Offline HTML single-doc rendering', () => {
-  it('renders code copy headers, Copy MD, typed function cards, math-safe tables, prompt cards, and strips numbered glossary', () => {
-    withTempDir('mousepad-single-', dir => {
+  it('renders Korean docs with Korean UI chrome, code copy headers, Copy MD, typed function cards, math-safe tables, prompt cards, and strips numbered glossary', () => {
+    withTempDir('mousepad-single-ko-', dir => {
       const mdPath = path.join(dir, 'overview.md');
-      fs.writeFileSync(mdPath, `# Sample Engineering Guide
+      fs.writeFileSync(mdPath, `# 실전 엔지니어링 가이드
 
-- **Purpose**: Verify every mousepad HTML feature in one clean test.
+- **문서 목적**: 모든 핵심 HTML 렌더링 기능을 한 번에 검증하는 한국어 문서입니다.
 
-> **관전 포인트**: Math inside tables like $P(C_2 | H_3)$ must not split columns.
+> **관전 포인트**: 표 안의 수식 $P(C_2 | H_3)$ 는 열을 쪼개지 않아야 합니다.
 
-| Condition | Formula |
+| 조건 | 수식 |
 | :--- | :--- |
-| Case A | $P(C_2 | H_3) = 1$ |
+| 사례 A | $P(C_2 | H_3) = 1$ |
 
-See [Ownership](#term-own).
+[소유권](#term-own)을 참고하세요.
 
-- **\`pkg.run(int a, int b, int c = 3)\`** *(\`-> Result\`)* — Multi-arg typed function card.
+- **\`pkg.run(int a, int b, int c = 3)\`** *(\`-> Result\`)* — 다인자 타입 함수 카드입니다.
 
 \`\`\`rust
 fn main() { println!("hi"); }
 \`\`\`
 
-## Next Steps
+## 다음 단계
 
-| Topic | Scope | Prompt |
+| 주제 | 범위 | 프롬프트 |
 | :--- | :--- | :--- |
-| **Deep Dive** | Internals | "Write concepts/deep.md" |
+| **내부 원리** | 심화 분석 | "concepts/deep.md 를 작성해 줘" |
 
 ---
 
 ## 8. 용어 정리
 
-- <a id="term-own"></a>**Ownership**: Single owner per resource.
+- <a id="term-own"></a>**소유권**: 자원당 단일 소유자를 보장하는 규칙입니다.
 `, 'utf8');
 
       const res = renderTarget(mdPath, null, { quiet: true });
       assert.equal(res.multiPage, false);
+      assert.equal(res.docs[0].lang, 'ko');
 
       const html = fs.readFileSync(path.join(dir, 'overview.html'), 'utf8');
       const mainHtml = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
 
       assert.ok(checkInlineScripts(html) >= 2);
+      assert.match(html, /<html lang="ko"/);
+      assert.match(html, /이 문서 목차/);
+      assert.match(html, /원문 MD 복사/);
       assert.equal(html.includes('nav.js"></script>'), false);
       assert.match(mainHtml, /callout is-tip/);
       assert.match(mainHtml, /<td><span class="math-inline">/);
@@ -119,32 +130,88 @@ fn main() { println!("hi"); }
       assert.equal(/8\.\s*용어 정리/.test(mainHtml), false);
     });
   });
+
+  it('auto-detects English docs and renders 100% English UI chrome with zero Korean leakage', () => {
+    withTempDir('mousepad-single-en-', dir => {
+      const mdPath = path.join(dir, 'overview.md');
+      fs.writeFileSync(mdPath, `# Godot Engine Architecture Guide
+
+- **Purpose**: Understand Godot's Scene Tree and Signals for practical game development.
+
+> **Key**: Keep dependencies flowing downward and events flowing upward.
+
+See [Scene Tree](#term-tree).
+
+- **\`move_and_slide(Vector2 vel, Vector2 up, bool stop_on_slope = true)\`** *(\`-> bool\`)* — Slides a kinematic body along collisions.
+
+\`\`\`gdscript
+extends CharacterBody2D
+@export var speed: float = 240.0
+\`\`\`
+
+<details>
+<summary>Internal dispatch details</summary>
+Physics runs on a fixed timestep.
+</details>
+
+## Next Steps
+
+| Topic | Scope | Prompt |
+| :--- | :--- | :--- |
+| **Signals** | Architecture | "Write concepts/signals.md" |
+
+---
+
+## Glossary
+
+- <a id="term-tree"></a>**Scene Tree**: The active hierarchy of nodes running inside the main loop.
+`, 'utf8');
+
+      const res = renderTarget(mdPath, null, { quiet: true });
+      assert.equal(res.docs[0].lang, 'en');
+
+      const html = fs.readFileSync(path.join(dir, 'overview.html'), 'utf8');
+      assert.ok(checkInlineScripts(html) >= 2);
+      assert.match(html, /<html lang="en"/);
+      assert.match(html, /On This Page/);
+      assert.match(html, /Copy Markdown/);
+      assert.match(html, /Print \/ PDF/);
+      assert.match(html, /Copy Prompt/);
+      assert.match(html, /\+1 more/);
+      assert.match(html, /<h2>Glossary<\/h2>/);
+      assert.equal(/[\uAC00-\uD7A3]/.test(html), false, 'English rendered HTML must contain zero Korean UI characters');
+    });
+  });
 });
 
 describe('Incremental book chain (multi-page nav.js + llms.txt + doc kinds)', () => {
-  it('builds a 6-level book tree, assigns chapter numbers & doc kinds, and emits valid nav.js + llms.txt', () => {
-    withTempDir('mousepad-book-', dir => {
+  it('builds a 6-level English book tree with English nav UI and llms.txt kinds', () => {
+    withTempDir('mousepad-book-en-', dir => {
       fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
       fs.mkdirSync(path.join(dir, 'guide'), { recursive: true });
 
-      fs.writeFileSync(path.join(dir, 'overview.md'), '# Root Book\n\n- **Purpose**: Starting root guide.\n\n## Intro\nHello.\n', 'utf8');
-      fs.writeFileSync(path.join(dir, 'guide', 'recipe-app.md'), '# App Recipe\n\n- **Parent**: [Root Book](../overview.md)\n- **Intent**: Build a minimal service.\n', 'utf8');
-      fs.writeFileSync(path.join(dir, 'concepts', 'l2.md'), '# Level 2\n\n- **Parent**: [Root Book](../overview.md)\n- **Intent**: Dive into level 2.\n', 'utf8');
-      fs.writeFileSync(path.join(dir, 'concepts', 'l3.md'), '# Level 3\n\n- **Parent**: [Level 2](./l2.md)\n- **Intent**: Dive into level 3.\n- **Kind**: analysis\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'overview.md'), '# Root Book\n\n- **Purpose**: Starting root guide for systems architecture.\n\n## Intro\nHello world in English.\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'guide', 'recipe-app.md'), '# App Recipe\n\n- **Parent**: [Root Book](../overview.md)\n- **Intent**: Build a minimal service step by step.\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'concepts', 'l2.md'), '# Level 2\n\n- **Parent**: [Root Book](../overview.md)\n- **Intent**: Dive into level 2 internals.\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'concepts', 'l3.md'), '# Level 3\n\n- **Parent**: [Level 2](./l2.md)\n- **Intent**: Analyze level 3 trade-offs.\n- **Kind**: analysis\n', 'utf8');
       fs.writeFileSync(path.join(dir, 'concepts', 'l4.md'), '# Level 4\n\n- **Parent**: [Level 3](./l3.md)\n- **Intent**: Dive into level 4.\n', 'utf8');
       fs.writeFileSync(path.join(dir, 'concepts', 'l5.md'), '# Level 5\n\n- **Parent**: [Level 4](./l4.md)\n- **Intent**: Dive into level 5.\n', 'utf8');
       fs.writeFileSync(path.join(dir, 'concepts', 'l6.md'), '# Level 6\n\n- **Parent**: [Level 5](./l5.md)\n- **Intent**: Dive into level 6.\n', 'utf8');
 
       const res = renderTarget(dir, null, { quiet: true });
       assert.equal(res.multiPage, true);
+      assert.equal(res.manifest.lang, 'en');
       assert.equal(res.manifest.nodes.length, 7);
       assert.equal(res.manifest.maxDepth, 5);
 
       const byId = new Map(res.manifest.nodes.map(n => [n.id, n]));
       assert.equal(byId.get('overview.html').kind, 'overview');
+      assert.equal(byId.get('overview.html').kindLabel, 'Overview');
       assert.equal(byId.get('guide/recipe-app.html').kind, 'recipe');
+      assert.equal(byId.get('guide/recipe-app.html').kindLabel, 'Recipe');
       assert.equal(byId.get('concepts/l2.html').kind, 'concept');
       assert.equal(byId.get('concepts/l3.html').kind, 'analysis');
+      assert.equal(byId.get('concepts/l3.html').kindLabel, 'Analysis');
       assert.equal(byId.get('concepts/l6.html').depth, 5);
 
       const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
@@ -152,11 +219,27 @@ describe('Incremental book chain (multi-page nav.js + llms.txt + doc kinds)', ()
       const navCtx = { window: {}, document: undefined };
       vm.runInNewContext(navJs, navCtx);
       assert.equal(navCtx.window.__MOUSEPAD_NAV__.nodes.length, 7);
+      assert.equal(navCtx.window.__MOUSEPAD_NAV__.ui.bookNavBtn, 'Book Tree');
 
       const llmsTxt = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
       assert.match(llmsTxt, /# Root Book/);
-      assert.match(llmsTxt, /\[레시피\] \[App Recipe\]\(\.\/guide\/recipe-app\.md\)/);
-      assert.match(llmsTxt, /\[분석\] \[Level 3\]\(\.\/concepts\/l3\.md\)/);
+      assert.match(llmsTxt, /\[Recipe\] \[App Recipe\]\(\.\/guide\/recipe-app\.md\)/);
+      assert.match(llmsTxt, /\[Analysis\] \[Level 3\]\(\.\/concepts\/l3\.md\)/);
+    });
+  });
+
+  it('preserves Korean doc kinds and Korean nav UI for Korean multi-page books', () => {
+    withTempDir('mousepad-book-ko-', dir => {
+      fs.mkdirSync(path.join(dir, 'guide'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'overview.md'), '# 루트 서적\n\n- **문서 목적**: 한국어 증분 서적 시작 문서입니다.\n\n## 개요\n본문입니다.\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'guide', 'recipe-app.md'), '# 실전 레시피\n\n- **상위 문서**: [루트 서적](../overview.md)\n- **탐구 의도**: 실전 적용 절차를 정리합니다.\n', 'utf8');
+
+      const res = renderTarget(dir, null, { quiet: true });
+      assert.equal(res.manifest.lang, 'ko');
+      assert.equal(res.manifest.ui.bookNavBtn, '서적 탐색');
+      const llmsTxt = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.match(llmsTxt, /\[개요\] \[루트 서적\]\(\.\/overview\.md\)/);
+      assert.match(llmsTxt, /\[레시피\] \[실전 레시피\]\(\.\/guide\/recipe-app\.md\)/);
     });
   });
 });

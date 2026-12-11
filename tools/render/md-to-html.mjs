@@ -14,6 +14,7 @@ import { pathToFileURL } from 'url';
 import { parseDocument } from './md-parser.mjs';
 import { renderHtmlPage } from './html-template.mjs';
 import { buildBookNavScript } from './book-nav-runtime.mjs';
+import { getUiStrings } from './ui-locale.mjs';
 
 const GROUP_ORDER = ['Overview', 'Architecture', 'Guide', 'Concepts'];
 const GROUP_LABELS = {
@@ -103,7 +104,9 @@ function hashBookId(str) {
   return (h >>> 0).toString(36);
 }
 
-export function buildNavManifest(docs, rootDir, indexDoc = null) {
+export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null) {
+  const lang = bookLang || (docs[0] && docs[0].lang) || 'ko';
+  const ui = getUiStrings(lang);
   const nodeMap = new Map();
   const nodes = docs.map(d => {
     const n = {
@@ -113,7 +116,7 @@ export function buildNavManifest(docs, rootDir, indexDoc = null) {
       title: d.title,
       group: d.group,
       kind: d.kind ? d.kind.code : 'concept',
-      kindLabel: d.kind ? d.kind.label : '원리',
+      kindLabel: d.kind ? d.kind.label : ui.kinds.concept,
       parentId: null,
       intent: d.intent || '',
       children: [],
@@ -191,6 +194,8 @@ export function buildNavManifest(docs, rootDir, indexDoc = null) {
   const rootTitle = roots[0] ? roots[0].title : path.basename(rootDir);
   return {
     bookId: hashBookId(`${path.basename(rootDir)}::${rootTitle}`),
+    lang,
+    ui: ui.nav,
     maxDepth,
     linearOrder,
     nodes
@@ -223,7 +228,7 @@ export function buildLlmsTxt(manifest, rootDir) {
   return lines.join('\n');
 }
 
-export function renderTarget(targetPath, outHtmlPath = null, { quiet = false } = {}) {
+export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, lang = null } = {}) {
   const absTarget = path.resolve(targetPath);
   if (!fs.existsSync(absTarget)) {
     throw new Error(`Input path not found: ${absTarget}`);
@@ -233,7 +238,7 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false } =
     throw new Error(`No .md files found in ${absTarget}`);
   }
 
-  const docs = entries.map(e => parseDocument(e, rootDir)).map(d => {
+  const docs = entries.map(e => parseDocument(e, rootDir, lang)).map(d => {
     const relHtml = d.relKey.replace(/\.md$/i, '.html');
     const depth = relHtml.split('/').length - 1;
     const rootPrefix = depth === 0 ? './' : '../'.repeat(depth);
@@ -242,10 +247,11 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false } =
 
   const multiPage = docs.length > 1;
   const indexDoc = multiPage ? (docs.find(d => d.relKey.toLowerCase() === 'index.md') || null) : null;
+  const bookLang = lang || (docs[0] && docs[0].lang) || 'ko';
   let manifest = null;
 
   if (multiPage) {
-    manifest = buildNavManifest(docs, rootDir, indexDoc);
+    manifest = buildNavManifest(docs, rootDir, indexDoc, bookLang);
     const navPath = path.join(rootDir, 'nav.js');
     const navSource = buildBookNavScript(manifest);
     fs.writeFileSync(navPath, navSource, 'utf8');
@@ -262,7 +268,7 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false } =
     const html = renderHtmlPage(doc, { multiPage, isIndexPage });
     fs.writeFileSync(doc.htmlPath, html, 'utf8');
     if (!quiet) {
-      console.log(`Rendered [${doc.group}] ${doc.htmlPath} (${(html.length / 1024).toFixed(1)} KB, ${doc.refOrder.length} refs, ${Object.keys(doc.terms).length} terms)`);
+      console.log(`Rendered [${doc.group}/${doc.lang}] ${doc.htmlPath} (${(html.length / 1024).toFixed(1)} KB, ${doc.refOrder.length} refs, ${Object.keys(doc.terms).length} terms)`);
     }
   }
 
@@ -270,12 +276,24 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false } =
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  if (!process.argv[2]) {
-    console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html]');
+  const args = process.argv.slice(2);
+  let explicitLang = null;
+  const positional = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--lang' && args[i + 1]) {
+      explicitLang = args[++i];
+    } else if (args[i].startsWith('--lang=')) {
+      explicitLang = args[i].slice('--lang='.length);
+    } else {
+      positional.push(args[i]);
+    }
+  }
+  if (!positional[0]) {
+    console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko]');
     process.exit(1);
   }
   try {
-    renderTarget(process.argv[2], process.argv[3] || null);
+    renderTarget(positional[0], positional[1] || null, { lang: explicitLang });
   } catch (err) {
     console.error(err.message);
     process.exit(1);

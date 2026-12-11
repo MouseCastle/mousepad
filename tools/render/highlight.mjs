@@ -67,7 +67,20 @@ const LANG_KEYWORDS = {
   json: new Set(['true', 'false', 'null']),
   bash: new Set([
     'if', 'then', 'else', 'fi', 'for', 'do', 'done', 'in', 'export', 'set', 'echo', 'cd',
-    'git', 'node', 'pip', 'uv', 'cargo', 'rustc', 'rustup', 'cmake', 'python', 'pytest'
+    'git', 'node', 'pip', 'uv', 'cargo', 'rustc', 'rustup', 'cmake', 'python', 'pytest', 'godot'
+  ]),
+  gdscript: new Set([
+    'extends', 'class_name', 'class', 'func', 'var', 'const', 'signal', 'enum', 'static',
+    'if', 'elif', 'else', 'for', 'in', 'while', 'match', 'when', 'return', 'pass', 'break',
+    'continue', 'await', 'super', 'self', 'is', 'as', 'and', 'or', 'not', 'true', 'false',
+    'null', 'preload', 'load'
+  ]),
+  csharp: new Set([
+    'using', 'namespace', 'public', 'private', 'protected', 'internal', 'partial', 'static',
+    'readonly', 'const', 'class', 'struct', 'record', 'interface', 'enum', 'override', 'virtual',
+    'abstract', 'sealed', 'async', 'await', 'void', 'return', 'if', 'else', 'for', 'foreach',
+    'in', 'while', 'switch', 'case', 'default', 'break', 'continue', 'new', 'this', 'base',
+    'null', 'true', 'false', 'var', 'out', 'ref', 'is', 'as', 'try', 'catch', 'finally', 'throw'
   ])
 };
 
@@ -81,7 +94,9 @@ const LANG_TYPES = {
     'int', 'int8', 'int16', 'int32', 'int64', 'uint', 'uint8', 'uint16', 'uint32', 'uint64',
     'uintptr', 'float32', 'float64', 'bool', 'byte', 'rune', 'string', 'error', 'any'
   ]),
-  java: new Set(['int', 'long', 'short', 'byte', 'float', 'double', 'boolean', 'char'])
+  java: new Set(['int', 'long', 'short', 'byte', 'float', 'double', 'boolean', 'char']),
+  gdscript: new Set(['int', 'float', 'bool', 'void']),
+  csharp: new Set(['int', 'long', 'short', 'byte', 'float', 'double', 'decimal', 'bool', 'char', 'string', 'object'])
 };
 
 const LANG_LABELS = {
@@ -91,6 +106,8 @@ const LANG_LABELS = {
   js: 'JavaScript', mjs: 'JavaScript', jsx: 'JSX', javascript: 'JavaScript',
   ts: 'TypeScript', tsx: 'TSX', typescript: 'TypeScript',
   go: 'Go', golang: 'Go', java: 'Java',
+  gd: 'GDScript', gdscript: 'GDScript',
+  cs: 'C#', csharp: 'C#', 'c#': 'C#',
   sh: 'Bash', bash: 'Bash', zsh: 'Zsh', shell: 'Shell',
   toml: 'TOML', json: 'JSON', jsonc: 'JSON', yaml: 'YAML', yml: 'YAML',
   xml: 'XML', html: 'HTML', css: 'CSS', sql: 'SQL', md: 'Markdown', markdown: 'Markdown',
@@ -110,6 +127,8 @@ export function normLang(lang) {
   if (l === 'rs' || l === 'rust') return 'rust';
   if (l === 'go' || l === 'golang') return 'go';
   if (l === 'java') return 'java';
+  if (l === 'gd' || l === 'gdscript') return 'gdscript';
+  if (l === 'cs' || l === 'csharp' || l === 'c#') return 'csharp';
   if (l === 'sql') return 'sql';
   if (l === 'toml') return 'toml';
   if (l === 'json' || l === 'jsonc') return 'json';
@@ -193,7 +212,7 @@ export function highlightLine(line, lang) {
     });
   }
 
-  const commentPat = nl === 'python' || nl === 'bash' ? '#[^\\n]*' : (nl === 'sql' ? '--[^\\n]*' : '\\/\\/[^\\n]*');
+  const commentPat = nl === 'python' || nl === 'bash' || nl === 'gdscript' ? '#[^\\n]*' : (nl === 'sql' ? '--[^\\n]*' : '\\/\\/[^\\n]*');
   const tokenRe = new RegExp(
     `(${commentPat})|` +
     `("""[\\s\\S]*?"""|'''[\\s\\S]*?'''|"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*')|` +

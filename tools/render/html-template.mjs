@@ -2,9 +2,11 @@
  * mousepad · Offline Interactive HTML Page Template (Light/Dark + Print Appendix)
  */
 import { escHtml } from './highlight.mjs';
+import { getUiStrings } from './ui-locale.mjs';
 
 const safeJson = obj => JSON.stringify(obj).replace(/</g, '\\u003c');
 export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } = {}) {
+  const ui = getUiStrings(doc.lang);
   const tocHtml = doc.toc.length
     ? doc.toc.map(it => `<a class="toc-link${it.level === 3 ? ' is-sub' : ''}" href="#${escHtml(it.id)}">${escHtml(it.text)}</a>`).join('\n')
     : '';
@@ -14,11 +16,30 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     group: doc.group,
     isIndex: isIndexPage,
     rootPrefix: doc.rootPrefix,
-    multiPage
+    multiPage,
+    lang: ui.lang
   };
+  const clientUi = {
+    detachedTitlePrefix: ui.detachedTitlePrefix,
+    detachedTitleSuffix: ui.detachedTitleSuffix,
+    detachedToastPrefix: ui.detachedToastPrefix,
+    detachedToastSuffix: ui.detachedToastSuffix,
+    floatOpen: ui.floatOpen,
+    floatPinned: ui.floatPinned,
+    floatPin: ui.floatPin,
+    floatUnpin: ui.floatUnpin,
+    floatCopyDone: ui.floatCopyDone,
+    floatCopyFail: ui.floatCopyFail,
+    codeCopy: ui.codeCopy,
+    copied: ui.copied,
+    copyPrompt: ui.copyPrompt
+  };
+  const fontSans = ui.lang === 'en'
+    ? "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Pretendard, sans-serif"
+    : "Pretendard, 'Malgun Gothic', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif";
 
   return `<!DOCTYPE html>
-<html lang="ko" data-theme="light">
+<html lang="${ui.lang}" data-theme="light">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
@@ -54,7 +75,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     --tok-cn: #9A3412;
     --tok-cmt: #64748B;
     --shadow: 0 18px 42px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08);
-    --font-sans: Pretendard, 'Malgun Gothic', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: ${fontSans};
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   [data-theme="dark"] {
@@ -845,12 +866,12 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
 <div class="shell">
   <aside class="sidebar">
     <div class="brand">mousepad</div>
-    ${tocHtml ? `<div class="toc-wrap" id="tocWrap"><div class="toc-label">이 문서 목차</div><nav class="toc-nav" aria-label="문서 목차">${tocHtml}</nav></div>` : ''}
-    ${hasRefs ? `<div class="sidebar-hint">파란 코드 참조 칩을 <strong>클릭</strong>하면 코드 창이 열립니다. 외부를 클릭하거나 바깥에 머무르면 자동으로 닫히며, <strong>고정</strong>·드래그할 수 있습니다. (<code>Esc</code> 닫기)</div>` : ''}
+    ${tocHtml ? `<div class="toc-wrap" id="tocWrap"><div class="toc-label">${escHtml(ui.tocLabel)}</div><nav class="toc-nav" aria-label="${escHtml(ui.tocAria)}">${tocHtml}</nav></div>` : ''}
+    ${hasRefs ? `<div class="sidebar-hint">${ui.refHint}</div>` : ''}
     <div class="sidebar-actions">
-      <button type="button" class="tool-btn" id="themeToggle"><span>테마 전환</span><span id="themeBadge">Light</span></button>
-      <button type="button" class="tool-btn" id="copyMdBtn" title="이 문서의 원본 Markdown을 클립보드에 복사"><span>원문 MD 복사</span><span id="copyMdBadge">MD</span></button>
-      <button type="button" class="tool-btn" id="printBtn"><span>PDF 저장 / 인쇄</span><span>Ctrl+P</span></button>
+      <button type="button" class="tool-btn" id="themeToggle"><span>${escHtml(ui.themeToggle)}</span><span id="themeBadge">Light</span></button>
+      <button type="button" class="tool-btn" id="copyMdBtn" title="${escHtml(ui.copyMdTitle)}"><span>${escHtml(ui.copyMd)}</span><span id="copyMdBadge">MD</span></button>
+      <button type="button" class="tool-btn" id="printBtn"><span>${escHtml(ui.printPdf)}</span><span>Ctrl+P</span></button>
     </div>
   </aside>
 
@@ -862,18 +883,18 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   </main>
 </div>
 
-<div class="float-win" id="floatWin" role="dialog" aria-label="코드 참조 창">
-  <div class="float-head" id="floatHead" title="드래그하여 위치 이동">
+<div class="float-win" id="floatWin" role="dialog" aria-label="${escHtml(ui.floatAria)}">
+  <div class="float-head" id="floatHead" title="${escHtml(ui.floatDragTitle)}">
     <div class="float-head-left">
       <span class="float-loc" id="fwLoc"></span>
-      <span class="float-status" id="fwStatus">열림</span>
+      <span class="float-status" id="fwStatus">${escHtml(ui.floatOpen)}</span>
     </div>
     <div class="float-actions">
-      <button type="button" class="mini-btn icon-btn" id="fwPrevBtn" title="이전 참조">◀</button>
-      <button type="button" class="mini-btn icon-btn" id="fwNextBtn" title="다음 참조">▶</button>
-      <button type="button" class="mini-btn" id="fwPinBtn">고정</button>
-      <button type="button" class="mini-btn" id="fwCopyBtn">복사</button>
-      <button type="button" class="mini-btn icon-btn" id="fwCloseBtn" title="닫기 (Esc)">✕</button>
+      <button type="button" class="mini-btn icon-btn" id="fwPrevBtn" title="${escHtml(ui.floatPrev)}">◀</button>
+      <button type="button" class="mini-btn icon-btn" id="fwNextBtn" title="${escHtml(ui.floatNext)}">▶</button>
+      <button type="button" class="mini-btn" id="fwPinBtn">${escHtml(ui.floatPin)}</button>
+      <button type="button" class="mini-btn" id="fwCopyBtn">${escHtml(ui.codeCopy)}</button>
+      <button type="button" class="mini-btn icon-btn" id="fwCloseBtn" title="${escHtml(ui.floatClose)}">✕</button>
     </div>
   </div>
   <div class="float-title" id="fwTitle"></div>
@@ -887,11 +908,11 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
 </div>
 
 <div class="decl-popover" id="declPopover" role="tooltip">
-  <div class="decl-pop-label">원본 선언부</div>
+  <div class="decl-pop-label">${escHtml(ui.declLabel)}</div>
   <div class="decl-pop-code" id="dpCode"></div>
 </div>
 
-<div class="lightbox" id="diagramLightbox" role="dialog" aria-label="도식 전체 화면 보기">
+<div class="lightbox" id="diagramLightbox" role="dialog" aria-label="${escHtml(ui.lightboxAria)}">
   <div class="lightbox-inner">
     <div class="stage-bar">
       <span class="stage-caption" id="lbCaption"></span>
@@ -899,8 +920,8 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
         <button type="button" class="mini-btn icon-btn" id="lbOut">−</button>
         <span class="zoom-readout" id="lbLabel">100%</span>
         <button type="button" class="mini-btn icon-btn" id="lbIn">+</button>
-        <button type="button" class="mini-btn" id="lbReset">맞춤</button>
-        <button type="button" class="mini-btn icon-btn" id="lbClose" title="닫기 (Esc)">✕</button>
+        <button type="button" class="mini-btn" id="lbReset">${escHtml(ui.zoomReset)}</button>
+        <button type="button" class="mini-btn icon-btn" id="lbClose" title="${escHtml(ui.floatClose)}">✕</button>
       </div>
     </div>
     <div class="lightbox-vp" id="lbVp">
@@ -917,6 +938,7 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
 (() => {
   const DOC_META = window.__MOUSEPAD_DOC_META__;
   const NAV = window.__MOUSEPAD_NAV__ || null;
+  const UI = ${safeJson(clientUi)};
   const REFS = ${safeJson(doc.refs)};
   const REF_ORDER = ${safeJson(doc.refOrder)};
   const TERMS = ${safeJson(doc.terms)};
@@ -939,10 +961,10 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     document.querySelectorAll('a.cross-doc-link').forEach(a => {
       const target = a.dataset.docHref || a.getAttribute('href') || '';
       a.classList.add('is-detached');
-      a.setAttribute('title', '연결 문서(' + target + ') — 전체 문서 폴더와 함께 열면 이동할 수 있습니다.');
+      a.setAttribute('title', UI.detachedTitlePrefix + '(' + target + ') ' + UI.detachedTitleSuffix);
       a.addEventListener('click', e => {
         e.preventDefault();
-        showDetachedToast('단독 파일 모드입니다. 연결 문서(' + target + ')는 전체 문서 폴더에서 열면 이동할 수 있습니다.');
+        showDetachedToast(UI.detachedToastPrefix + target + UI.detachedToastSuffix);
       });
     });
   }
@@ -1026,9 +1048,9 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     const isPinned = pinnedRef === refId;
     fw.classList.add('open');
     fw.classList.toggle('is-pinned', isPinned);
-    fwStatus.textContent = isPinned ? '고정됨' : '열림';
+    fwStatus.textContent = isPinned ? UI.floatPinned : UI.floatOpen;
     fwStatus.classList.toggle('pinned', isPinned);
-    fwPinBtn.textContent = isPinned ? '고정 해제' : '고정';
+    fwPinBtn.textContent = isPinned ? UI.floatUnpin : UI.floatPin;
 
     if (anchorEl && (!userDragged || !pinnedRef)) {
       positionNear(anchorEl, idealW);
@@ -1083,9 +1105,9 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     if (pinnedRef === activeRef) {
       pinnedRef = null;
       fw.classList.remove('is-pinned');
-      fwStatus.textContent = '열림';
+      fwStatus.textContent = UI.floatOpen;
       fwStatus.classList.remove('pinned');
-      fwPinBtn.textContent = '고정';
+      fwPinBtn.textContent = UI.floatPin;
       updateChipStates();
       if (!pointerInside) scheduleHide();
     } else {
@@ -1108,11 +1130,11 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     if (!r) return;
     try {
       await navigator.clipboard.writeText(r.code);
-      fwCopyBtn.textContent = '복사됨';
-      setTimeout(() => { fwCopyBtn.textContent = '복사'; }, 1200);
+      fwCopyBtn.textContent = UI.floatCopyDone;
+      setTimeout(() => { fwCopyBtn.textContent = UI.codeCopy; }, 1200);
     } catch (_) {
-      fwCopyBtn.textContent = '실패';
-      setTimeout(() => { fwCopyBtn.textContent = '복사'; }, 1200);
+      fwCopyBtn.textContent = UI.floatCopyFail;
+      setTimeout(() => { fwCopyBtn.textContent = UI.codeCopy; }, 1200);
     }
   });
 
@@ -1280,11 +1302,11 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
       if (!text) return;
       copyPlainText(text).then(() => {
         btn.classList.add('is-copied');
-        btn.textContent = '복사됨 ✓';
+        btn.textContent = UI.copied;
         clearTimeout(timer);
         timer = setTimeout(() => {
           btn.classList.remove('is-copied');
-          btn.textContent = '복사';
+          btn.textContent = UI.codeCopy;
         }, 1600);
       });
     });
@@ -1300,11 +1322,11 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
       if (!text) return;
       copyPlainText(text).then(() => {
         card.classList.add('is-copied');
-        if (pill) pill.textContent = '복사됨 ✓';
+        if (pill) pill.textContent = UI.copied;
         clearTimeout(timer);
         timer = setTimeout(() => {
           card.classList.remove('is-copied');
-          if (pill) pill.textContent = '프롬프트 복사';
+          if (pill) pill.textContent = UI.copyPrompt;
         }, 1800);
       });
     }
@@ -1341,7 +1363,7 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
       if (!RAW_MD) return;
       copyPlainText(RAW_MD).then(() => {
         copyMdBtn.classList.add('is-copied');
-        if (copyMdBadge) copyMdBadge.textContent = '복사됨 ✓';
+        if (copyMdBadge) copyMdBadge.textContent = UI.copied;
         clearTimeout(mdTimer);
         mdTimer = setTimeout(() => {
           copyMdBtn.classList.remove('is-copied');
