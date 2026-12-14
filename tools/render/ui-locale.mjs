@@ -25,6 +25,14 @@ const UI_STRINGS = {
     themeToggle: '테마 전환',
     copyMd: '원문 MD 복사',
     copyMdTitle: '이 문서의 원본 Markdown을 클립보드에 복사',
+    copyReview: '학습 메모 복사',
+    copyReviewTitle: '헷갈림 표시한 항목을 다음 에이전트 세션용 프롬프트로 복사',
+    predictBadge: '예측',
+    predictGotIt: '이해함',
+    predictFuzzy: '헷갈림',
+    reviewPromptHeader: '## 학습 상태 (mousepad)',
+    reviewPromptLinePrefix: '- 헷갈림: ',
+    reviewPromptAsk: '- 요청: 이미 이해한 기본 설명은 생략하고, 위 헷갈린 지점 위주로 반례·대조를 엮어 다음 단계를 설명해줘.',
     printPdf: 'PDF 저장 / 인쇄',
     codeCopy: '복사',
     codeCopyAria: '코드 복사',
@@ -103,7 +111,9 @@ const UI_STRINGS = {
       footerHint: '드래그하여 이동 · 휠 확대/축소 · 카드 클릭 시 문서 이동',
       upperPrefix: '← 상위 ',
       currentTag: ' · 현재',
-      expandMoreSuffix: ' 하위 장 펼치기 →'
+      expandMoreSuffix: ' 하위 장 펼치기 →',
+      fuzzyOnly: '헷갈림만',
+      fuzzyBadgePrefix: '헷갈림 '
     }
   },
   en: {
@@ -114,6 +124,14 @@ const UI_STRINGS = {
     themeToggle: 'Theme',
     copyMd: 'Copy Markdown',
     copyMdTitle: 'Copy raw Markdown source to clipboard',
+    copyReview: 'Copy Review Note',
+    copyReviewTitle: 'Copy items marked Fuzzy as a prompt for your next agent session',
+    predictBadge: 'Predict',
+    predictGotIt: 'Got it',
+    predictFuzzy: 'Fuzzy',
+    reviewPromptHeader: '## Learning State (mousepad)',
+    reviewPromptLinePrefix: '- Fuzzy: ',
+    reviewPromptAsk: '- Request: Skip basics I already understand; focus on the fuzzy points above using counterexamples and contrasts.',
     printPdf: 'Print / PDF',
     codeCopy: 'Copy',
     codeCopyAria: 'Copy code',
@@ -192,7 +210,9 @@ const UI_STRINGS = {
       footerHint: 'Drag to pan · Wheel to zoom · Click any card to navigate',
       upperPrefix: '← Up ',
       currentTag: ' · Current',
-      expandMoreSuffix: ' more chapters →'
+      expandMoreSuffix: ' more chapters →',
+      fuzzyOnly: 'Fuzzy only',
+      fuzzyBadgePrefix: 'Fuzzy '
     }
   }
 };

@@ -32,7 +32,10 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     floatCopyFail: ui.floatCopyFail,
     codeCopy: ui.codeCopy,
     copied: ui.copied,
-    copyPrompt: ui.copyPrompt
+    copyPrompt: ui.copyPrompt,
+    reviewPromptHeader: ui.reviewPromptHeader,
+    reviewPromptLinePrefix: ui.reviewPromptLinePrefix,
+    reviewPromptAsk: ui.reviewPromptAsk
   };
   const fontSans = ui.lang === 'en'
     ? "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Pretendard, sans-serif"
@@ -698,6 +701,60 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--muted);
+  }
+  /* Calm Predict-Before-Reveal Card & Track 3 Verify Prompt Accent */
+  .deep-dive.predict-card {
+    border-left: 3px solid var(--plum);
+  }
+  .deep-dive.predict-card[data-status="gotit"] {
+    border-left-color: var(--teal);
+  }
+  .deep-dive.predict-card[data-status="fuzzy"] {
+    border-left-color: var(--orange);
+  }
+  .predict-pill {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font: 700 10.5px/1.4 var(--font-sans);
+    background: var(--plum-fill);
+    color: var(--plum);
+    flex-shrink: 0;
+  }
+  .predict-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--hair);
+  }
+  .predict-btn {
+    appearance: none;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--sub);
+    font: 600 12px/1.2 var(--font-sans);
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: border-color 0.14s, background 0.14s, color 0.14s;
+  }
+  .predict-btn:hover { border-color: var(--teal); color: var(--teal); }
+  .predict-btn.is-fuzzy:hover { border-color: var(--orange); color: var(--orange); }
+  .predict-btn.is-active { background: var(--teal-fill); border-color: var(--teal); color: var(--teal); }
+  .predict-btn.is-fuzzy.is-active { background: var(--orange-fill); border-color: var(--orange); color: var(--orange); }
+  .prompt-card.is-verify { border-left: 3px solid var(--plum); }
+  .prompt-card.is-verify:hover { border-color: var(--plum); }
+  .tool-btn[hidden] { display: none; }
+  .review-count-badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--orange-fill);
+    color: var(--orange);
+    font-weight: 700;
+    font-size: 11px;
+  }
     margin-bottom: 4px;
   }
   .decl-pop-code {
@@ -881,6 +938,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     <div class="sidebar-actions">
       <button type="button" class="tool-btn" id="themeToggle"><span>${escHtml(ui.themeToggle)}</span><span id="themeBadge">Light</span></button>
       <button type="button" class="tool-btn" id="copyMdBtn" title="${escHtml(ui.copyMdTitle)}"><span>${escHtml(ui.copyMd)}</span><span id="copyMdBadge">MD</span></button>
+      <button type="button" class="tool-btn" id="copyReviewBtn" title="${escHtml(ui.copyReviewTitle)}" hidden><span>${escHtml(ui.copyReview)}</span><span class="review-count-badge" id="copyReviewBadge">0</span></button>
       <button type="button" class="tool-btn" id="printBtn"><span>${escHtml(ui.printPdf)}</span><span>Ctrl+P</span></button>
     </div>
   </aside>
@@ -1382,6 +1440,97 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
       });
     });
   }
+
+  // Predict-Before-Reveal state (shared localStorage per book/doc) + Copy Review Note handoff
+  const REVIEW_KEY = 'mousepad_review_' + ((NAV && NAV.bookId) || DOC_META.relHtml || 'doc');
+  const DOC_KEY = DOC_META.relHtml || 'doc';
+  function loadReview() {
+    try {
+      const raw = localStorage.getItem(REVIEW_KEY);
+      const p = raw ? JSON.parse(raw) : {};
+      return p && typeof p === 'object' ? p : {};
+    } catch (_) { return {}; }
+  }
+  function saveReview(obj) {
+    try { localStorage.setItem(REVIEW_KEY, JSON.stringify(obj)); } catch (_) {}
+    try { window.dispatchEvent(new CustomEvent('mousepad:review-change')); } catch (_) {}
+  }
+  function collectFuzzyItems(store) {
+    const items = [];
+    Object.keys(store).forEach(docId => {
+      const docMap = store[docId];
+      if (!docMap || typeof docMap !== 'object') return;
+      Object.keys(docMap).forEach(pid => {
+        const entry = docMap[pid];
+        if (entry && entry.status === 'fuzzy') {
+          items.push({ docId, pid, q: entry.q || pid });
+        }
+      });
+    });
+    return items;
+  }
+  const copyReviewBtn = document.getElementById('copyReviewBtn');
+  const copyReviewBadge = document.getElementById('copyReviewBadge');
+  function syncReviewUi() {
+    const store = loadReview();
+    const curMap = store[DOC_KEY] || {};
+    document.querySelectorAll('.predict-card[data-predict-id]').forEach(card => {
+      const pid = card.dataset.predictId;
+      const st = curMap[pid] && curMap[pid].status ? curMap[pid].status : '';
+      if (st) card.setAttribute('data-status', st);
+      else card.removeAttribute('data-status');
+      card.querySelectorAll('.predict-btn[data-predict-mark]').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.predictMark === st);
+      });
+    });
+    const fuzzy = collectFuzzyItems(store);
+    if (copyReviewBtn) {
+      copyReviewBtn.hidden = fuzzy.length === 0;
+      if (copyReviewBadge) copyReviewBadge.textContent = String(fuzzy.length);
+    }
+  }
+  document.querySelectorAll('.predict-card[data-predict-id]').forEach(card => {
+    const pid = card.dataset.predictId;
+    const q = card.dataset.predictQ || pid;
+    card.querySelectorAll('.predict-btn[data-predict-mark]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const mark = btn.dataset.predictMark;
+        const store = loadReview();
+        if (!store[DOC_KEY]) store[DOC_KEY] = {};
+        if (store[DOC_KEY][pid] && store[DOC_KEY][pid].status === mark) {
+          delete store[DOC_KEY][pid];
+          if (!Object.keys(store[DOC_KEY]).length) delete store[DOC_KEY];
+        } else {
+          store[DOC_KEY][pid] = { status: mark, q };
+        }
+        saveReview(store);
+        syncReviewUi();
+      });
+    });
+  });
+  if (copyReviewBtn) {
+    let rvTimer = null;
+    copyReviewBtn.addEventListener('click', () => {
+      const fuzzy = collectFuzzyItems(loadReview());
+      if (!fuzzy.length) return;
+      const lines = [
+        UI.reviewPromptHeader,
+        ...fuzzy.map(it => UI.reviewPromptLinePrefix + '\`' + it.docId.replace(/\\.html$/i, '.md') + '\` — "' + it.q + '"'),
+        UI.reviewPromptAsk
+      ];
+      copyPlainText(lines.join('\\n')).then(() => {
+        copyReviewBtn.classList.add('is-copied');
+        if (copyReviewBadge) copyReviewBadge.textContent = UI.copied;
+        clearTimeout(rvTimer);
+        rvTimer = setTimeout(() => {
+          copyReviewBtn.classList.remove('is-copied');
+          syncReviewUi();
+        }, 1800);
+      });
+    });
+  }
+  syncReviewUi();
   document.getElementById('printBtn').addEventListener('click', () => window.print());
 
   // TOC active scroll-spy (tracks both H2 and H3 landmarks)

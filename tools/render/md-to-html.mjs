@@ -121,6 +121,7 @@ export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null
       parentId: null,
       intent: d.intent || '',
       devLoop: d.devLoop || '',
+      contrast: d.contrast || '',
       children: [],
       num: '',
       depth: 0,
@@ -227,6 +228,9 @@ export function buildLlmsTxt(manifest, rootDir) {
     lines.push(`${indent}- ${numPrefix}${kindTag}[${n.title}](./${n.relMd})${desc}`);
     if (n.devLoop) {
       lines.push(`${indent}  - Dev-Loop: ${n.devLoop}`);
+    }
+    if (n.contrast) {
+      lines.push(`${indent}  - Contrast: ${n.contrast}`);
     }
   }
   lines.push('');

@@ -19,7 +19,7 @@ Pick the 1–2 closing/verification blocks that match the topic—do not stamp `
 | ID | Format | Best When |
 | :--- | :--- | :--- |
 | **R1. Situational Selector** | If-Then decision matrix | Choice depends on context/constraints rather than universal right/wrong |
-| **R2. Failure Anatomy** | Plausible broken example → why it breaks → idiomatic fix (+ optional `<details>` predict check) | One concrete counterexample teaches faster than abstract rules |
+| **R2. Failure Anatomy** | Plausible broken example → why it breaks → idiomatic fix (+ optional `<details><summary>예측:/Predict: ...</summary>` reveal) | One concrete counterexample teaches faster than abstract rules |
 | **R3. Self-Review Checklist** | 4–6 actionable review questions | Reader must immediately audit a PR, spec, or draft |
 | **R4. Works When / Breaks When** | Explicit preconditions vs failure symptoms | Assumption-sensitive models, optimizations, or heuristics |
 | **R5. Do vs Don't** | Recommended vs misuse contrast | Clear binary safety/API misuse boundaries |

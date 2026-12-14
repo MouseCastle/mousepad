@@ -533,6 +533,102 @@ export function stop() {
   });
 });
 
+describe('Active retention layer (Predict cards, 3-track prompts, Contrast meta, Review handoff)', () => {
+  it('promotes Predict <details>, distinguishes Track 3 verify cards, indexes Contrast in llms.txt, and stays 100% English on English docs', () => {
+    withTempDir('mousepad-retain-en-', dir => {
+      fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'overview.md'), `# GPU Occupancy Guide
+
+- **Purpose**: Understand warp scheduling and register limits.
+- **Contrast**: GPU SM Register File vs CPU Out-of-Order Rename Pool
+
+## Register Pressure
+
+<details>
+<summary>Predict: Does raising blockDim from 256 to 512 always raise occupancy?</summary>
+
+No. If per-thread register usage exceeds the per-SM budget at 512 threads, active blocks per SM drop from 3 to 1.
+</details>
+
+## Next Steps
+
+| Topic | Track | Prompt |
+| :--- | :--- | :--- |
+| **Shared Bank Conflicts** | Deep Dive | "Write concepts/banks.md" |
+| **3-Line Recall Check** | Retrieval / Break-It | "I will explain occupancy in 3 lines; give me 2 edge counterexamples." |
+`, 'utf8');
+      fs.writeFileSync(path.join(dir, 'concepts', 'banks.md'), `# Shared Bank Conflicts
+
+- **Parent**: [GPU Occupancy Guide](../overview.md)
+- **Intent**: Trace 32-way bank conflicts.
+- **Contrast**: GPU Shared Memory Banks vs CPU Cache Sets
+
+## Mechanics
+Body text.
+`, 'utf8');
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0);
+
+      const html = fs.readFileSync(path.join(dir, 'overview.html'), 'utf8');
+      assert.ok(checkInlineScripts(html) >= 2);
+      assert.match(html, /class="deep-dive predict-card" data-predict-id="p-1"/);
+      assert.match(html, /class="predict-pill">Predict</);
+      assert.match(html, /data-predict-mark="gotit">✓ Got it</);
+      assert.match(html, /data-predict-mark="fuzzy">\? Fuzzy</);
+      assert.match(html, /id="copyReviewBtn"[^>]*hidden/);
+      assert.match(html, /class="prompt-card is-verify"/);
+      assert.equal(/[\uAC00-\uD7A3]/.test(html), false, 'English rendered HTML must have zero Korean characters');
+
+      const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
+      new vm.Script(navJs);
+      assert.match(navJs, /bnFuzzyFilter/);
+      assert.match(navJs, /mousepad_review_/);
+
+      const llmsTxt = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.match(llmsTxt, /Contrast: GPU SM Register File vs CPU Out-of-Order Rename Pool/);
+      assert.match(llmsTxt, /Contrast: GPU Shared Memory Banks vs CPU Cache Sets/);
+    });
+  });
+
+  it('promotes Korean 예측: <details> with Korean UI labels and keeps regular <details> untouched', () => {
+    withTempDir('mousepad-retain-ko-', dir => {
+      const mdPath = path.join(dir, 'overview.md');
+      fs.writeFileSync(mdPath, `# 캐시 일관성 가이드
+
+- **대조 개념**: CPU MESI 캐시 라인 vs 분산 합의 프로토콜
+
+## 예측 체크
+
+<details>
+<summary>예측: 인접한 두 atomic 변수를 alignas(64)로 떼어놓으면 어떤 변화가 생길까?</summary>
+
+서로 다른 64B 캐시 라인에 배치되어 False Sharing에 의한 코어 간 무효화 핑퐁이 사라집니다.
+</details>
+
+<details>
+<summary>심화 유도 과정</summary>
+
+일반 접기 블록은 predict-card로 승격되지 않아야 합니다.
+</details>
+`, 'utf8');
+
+      const res = renderTarget(mdPath, null, { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0);
+      assert.equal(res.docs[0].contrast, 'CPU MESI 캐시 라인 vs 분산 합의 프로토콜');
+
+      const html = fs.readFileSync(path.join(dir, 'overview.html'), 'utf8');
+      assert.ok(checkInlineScripts(html) >= 2);
+      assert.match(html, /class="predict-pill">예측</);
+      assert.match(html, /✓ 이해함/);
+      assert.match(html, /\? 헷갈림/);
+      assert.match(html, /학습 메모 복사/);
+      const predictMatches = html.match(/class="deep-dive predict-card"/g) || [];
+      assert.equal(predictMatches.length, 1, 'Only 예측: details should upgrade to predict-card');
+    });
+  });
+});
+
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
   it('exports all 3 bundles with zero link, SSOT, or syntax errors', () => {
     withTempDir('mousepad-export-', dir => {

@@ -40,6 +40,7 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   let rawKind = '';
   let fmLang = null;
   let devLoop = '';
+  let contrast = '';
 
   const fmMatch = rawMd.match(/^---\n([\s\S]*?)\n---\n?/);
   if (fmMatch) {
@@ -60,6 +61,8 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
     if (lm) fmLang = lm[1].trim();
     const dm = fm.match(/^(?:dev_loop|devLoop|dev-loop)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
     if (dm) devLoop = dm[1].trim();
+    const cm = fm.match(/^contrast\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (cm) contrast = cm[1].trim();
     rawMd = rawMd.slice(fmMatch[0].length);
   }
 
@@ -93,10 +96,14 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
     const devBullet = headerSlice.match(/^[-*]\s*\*\*(?:Dev-Loop|Dev\s*Loop|최소\s*실행|실행·검증|빌드·테스트|Minimal\s*Repro)\*\*\s*:\s*(.+)$/mi);
     if (devBullet) devLoop = devBullet[1].replace(/\*\*|\*/g, '').trim();
   }
+  if (!contrast) {
+    const contrastBullet = headerSlice.match(/^[-*]\s*\*\*(?:대조\s*개념|대조\s*연결|대조|Contrast(?:\s*Link)?)\*\*\s*:\s*(.+)$/mi);
+    if (contrastBullet) contrast = cleanPlain(contrastBullet[1]);
+  }
 
   const lang = detectDocLang(rawMd, explicitLang || fmLang);
   const ui = getUiStrings(lang);
-  return { rawMd, parentRelHtml, intent, devLoop, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
+  return { rawMd, parentRelHtml, intent, devLoop, contrast, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
 }
 
 function parseTableRow(r) {
@@ -253,7 +260,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   const { absPath, htmlPath, relKey, group } = entry;
   const docDir = path.dirname(absPath);
   const rawMdOrig = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
-  const { rawMd, parentRelHtml, intent, devLoop, kind: docKind, lang: docLang, ui } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang);
+  const { rawMd, parentRelHtml, intent, devLoop, contrast, kind: docKind, lang: docLang, ui } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang);
 
   const refs = {};
   const refOrder = [];
@@ -349,6 +356,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   const toc = [];
   let docTitle = path.basename(relKey, '.md');
   let hasDocTitle = false;
+  let predictSeq = 0;
 
   const usedRefs = new Set();
   const usedTerms = new Set();
@@ -444,12 +452,30 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
           summaryText = sm[1].replace(/<\/?strong>/gi, '').trim();
           bodyText = sm[2].trim();
         }
-        out.push(
-          `<details class="deep-dive"${isOpen ? ' open' : ''}>` +
-            `<summary class="deep-dive-sum"><span class="dd-caret" aria-hidden="true"></span><span>${renderInline(summaryText)}</span></summary>` +
-            `<div class="deep-dive-body">${parseBody(bodyText)}</div>` +
-          `</details>`
-        );
+        const predictRe = /^(?:예측(?:\s*해보기)?|먼저\s*생각\s*해보기|Predict(?:\s*First)?|Check)\s*[:：]\s*/i;
+        if (predictRe.test(summaryText)) {
+          const questionText = summaryText.replace(predictRe, '').trim();
+          const plainQ = questionText.replace(/`|\*\*|\*/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
+          const pid = `p-${++predictSeq}`;
+          out.push(
+            `<details class="deep-dive predict-card"${isOpen ? ' open' : ''} data-predict-id="${escHtml(pid)}" data-predict-q="${escHtml(plainQ)}">` +
+              `<summary class="deep-dive-sum"><span class="dd-caret" aria-hidden="true"></span><span class="predict-pill">${escHtml(ui.predictBadge)}</span><span>${renderInline(questionText)}</span></summary>` +
+              `<div class="deep-dive-body">${parseBody(bodyText)}` +
+                `<div class="predict-bar">` +
+                  `<button type="button" class="predict-btn" data-predict-mark="gotit">✓ ${escHtml(ui.predictGotIt)}</button>` +
+                  `<button type="button" class="predict-btn is-fuzzy" data-predict-mark="fuzzy">? ${escHtml(ui.predictFuzzy)}</button>` +
+                `</div>` +
+              `</div>` +
+            `</details>`
+          );
+        } else {
+          out.push(
+            `<details class="deep-dive"${isOpen ? ' open' : ''}>` +
+              `<summary class="deep-dive-sum"><span class="dd-caret" aria-hidden="true"></span><span>${renderInline(summaryText)}</span></summary>` +
+              `<div class="deep-dive-body">${parseBody(bodyText)}</div>` +
+            `</details>`
+          );
+        }
         continue;
       }
 
@@ -577,8 +603,10 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
               if (!val) return '';
               return `<div class="pc-field"><div class="pc-label">${escHtml(h)}</div><div class="pc-val">${renderInline(val)}</div></div>`;
             }).filter(Boolean).join('');
+            const trackMeta = `${rawTitle} ${(r[1] || '')} ${cleanPrompt}`;
+            const isVerifyTrack = /(?:인출|검증|구술|의도적\s*파괴|파괴\s*실습|회상|반례|retrieval|verify|socratic|break-?it|recall|counterexample)/i.test(trackMeta);
             return (
-              `<div class="prompt-card" role="button" tabindex="0" data-prompt="${escHtml(cleanPrompt)}" title="${escHtml(ui.copyPromptTitle)}">` +
+              `<div class="prompt-card${isVerifyTrack ? ' is-verify' : ''}" role="button" tabindex="0" data-prompt="${escHtml(cleanPrompt)}" title="${escHtml(ui.copyPromptTitle)}">` +
                 `<div class="pc-head"><div class="pc-title">${renderInline(rawTitle)}</div><span class="pc-copy-pill">${escHtml(ui.copyPrompt)}</span></div>` +
                 (fieldsHtml ? `<div class="pc-fields">${fieldsHtml}</div>` : '') +
                 `<div class="pc-prompt"><span class="pc-prompt-mark" aria-hidden="true">›</span><span class="pc-prompt-text">${escHtml(cleanPrompt)}</span></div>` +
@@ -713,7 +741,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
 
   return {
     absPath, htmlPath, relKey, group, title: docTitle,
-    parentRelHtml, intent, devLoop, kind: docKind, lang: docLang, rawMd: rawMdOrig,
+    parentRelHtml, intent, devLoop, contrast, kind: docKind, lang: docLang, rawMd: rawMdOrig,
     toc, mainHtml, appendixHtml, refs, refOrder, terms, diagnostics, warnings
   };
 }

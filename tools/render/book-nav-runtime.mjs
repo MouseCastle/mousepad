@@ -38,6 +38,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
 
     const rootPrefix = META.rootPrefix || './';
     const STORAGE_KEY = 'mousepad_book_' + (NAV.bookId || 'default');
+    const REVIEW_KEY = 'mousepad_review_' + (NAV.bookId || 'default');
     const U = Object.assign({
       trailAria: '탐구 경로',
       readDone: '✓ 읽음',
@@ -73,7 +74,9 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
       footerHint: '드래그하여 이동 · 휠 확대/축소 · 카드 클릭 시 문서 이동',
       upperPrefix: '← 상위 ',
       currentTag: ' · 현재',
-      expandMoreSuffix: ' 하위 장 펼치기 →'
+      expandMoreSuffix: ' 하위 장 펼치기 →',
+      fuzzyOnly: '헷갈림만',
+      fuzzyBadgePrefix: '헷갈림 '
     }, NAV.ui || {});
 
     function esc(s) {
@@ -130,6 +133,25 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
       let c = 0;
       NAV.nodes.forEach(n => { if (state.read[n.id]) c++; });
       return c;
+    }
+
+    function loadFuzzyCounts() {
+      const counts = new Map();
+      let total = 0;
+      try {
+        const raw = window.localStorage.getItem(REVIEW_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        if (parsed && typeof parsed === 'object') {
+          Object.keys(parsed).forEach(docId => {
+            const m = parsed[docId];
+            if (!m || typeof m !== 'object') return;
+            let n = 0;
+            Object.keys(m).forEach(pid => { if (m[pid] && m[pid].status === 'fuzzy') n++; });
+            if (n > 0) { counts.set(docId, n); total += n; }
+          });
+        }
+      } catch {}
+      return { counts, total };
     }
 
     function getAncestors(node) {
@@ -346,6 +368,16 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         .bn-edges {
           position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible;
         }
+        .bn-node.is-dimmed { opacity: 0.28; }
+        .bn-fuzzy-dot {
+          display: inline-flex; align-items: center; gap: 3px;
+          padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+          background: var(--orange-fill); color: var(--orange);
+        }
+        .bn-btn.is-fuzzy-active {
+          border-color: var(--orange); background: var(--orange-fill); color: var(--orange);
+        }
+        .bn-btn[hidden] { display: none; }
         .bn-node {
           position: absolute; width: 238px; min-height: 112px; padding: 11px 13px; border-radius: 10px;
           background: var(--bg-panel); border: 1.5px solid var(--border);
@@ -632,6 +664,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
             '<span class="bn-modal-badge" id="bnProgressBadge"></span>' +
           '</div>' +
           '<div class="bn-modal-tools">' +
+            '<button type="button" class="bn-btn" id="bnFuzzyFilter" hidden>' + esc(U.fuzzyOnly) + '</button>' +
             '<button type="button" class="bn-btn" id="bnFocusCurrent">' + esc(U.focusCurrent) + '</button>' +
             '<button type="button" class="bn-btn" id="bnZoomOut">−</button>' +
             '<span class="bn-modal-badge" id="bnZoomLabel">100%</span>' +
@@ -656,6 +689,18 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
     const stage = document.getElementById('bnStage');
     const progBadge = document.getElementById('bnProgressBadge');
     const zoomLbl = document.getElementById('bnZoomLabel');
+    const fuzzyFilterBtn = document.getElementById('bnFuzzyFilter');
+    let fuzzyOnly = false;
+    if (fuzzyFilterBtn) {
+      fuzzyFilterBtn.addEventListener('click', () => {
+        fuzzyOnly = !fuzzyOnly;
+        fuzzyFilterBtn.classList.toggle('is-fuzzy-active', fuzzyOnly);
+        renderTree(null);
+      });
+    }
+    window.addEventListener('mousepad:review-change', () => {
+      if (overlay.classList.contains('open')) renderTree(null);
+    });
 
     let focusId = current.id;
     let tx = 32, ty = 32, scale = 1;
@@ -683,6 +728,13 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
       const { minD, maxD } = computeWindow(fNode);
       const ancestorSet = new Set(getAncestors(current).map(n => n.id));
 
+      const { counts: fuzzyCounts, total: totalFuzzy } = loadFuzzyCounts();
+      if (fuzzyFilterBtn) {
+        fuzzyFilterBtn.hidden = totalFuzzy === 0;
+        if (totalFuzzy === 0) fuzzyOnly = false;
+        fuzzyFilterBtn.classList.toggle('is-fuzzy-active', fuzzyOnly);
+        fuzzyFilterBtn.textContent = U.fuzzyOnly + (totalFuzzy > 0 ? ' (' + totalFuzzy + ')' : '');
+      }
       progBadge.textContent = U.readProgressPrefix + countRead() + ' / ' + NAV.nodes.length + U.unitSuffix;
 
       // Determine top-level root(s) for this depth window
@@ -786,8 +838,13 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         const kindPill = node.kindLabel
           ? '<span class="bn-kind is-' + esc(node.kind || 'concept') + '">' + esc(node.kindLabel) + '</span>'
           : '';
+        const fCount = fuzzyCounts.get(node.id) || 0;
+        const fuzzyPill = fCount > 0
+          ? '<span class="bn-fuzzy-dot" title="' + esc(U.fuzzyBadgePrefix + fCount) + '">● ' + fCount + '</span>'
+          : '';
+        const dimCls = (fuzzyOnly && fCount === 0) ? ' is-dimmed' : '';
         html +=
-          '<div class="bn-node' + (isCur ? ' is-current' : (isAnc ? ' is-ancestor' : '')) + '" ' +
+          '<div class="bn-node' + (isCur ? ' is-current' : (isAnc ? ' is-ancestor' : '')) + dimCls + '" ' +
             'data-href="' + esc(rootPrefix + node.relHtml) + '" ' +
             'data-node-id="' + esc(node.id) + '" ' +
             'style="left:' + x + 'px;top:' + y + 'px;">' +
@@ -795,6 +852,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
               '<span class="bn-node-badges">' +
                 '<span class="bn-num">' + esc(node.num || '') + (isCur ? esc(U.currentTag) : '') + '</span>' +
                 kindPill +
+                fuzzyPill +
               '</span>' +
               '<span class="bn-st is-' + st + '">' + statusGlyph(st) + ' ' + statusLabel(st) + '</span>' +
             '</div>' +

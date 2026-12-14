@@ -16,7 +16,7 @@ Invariant qualitative standards across all categories. Adapt section count and s
 - **3-Layer Progressive Depth**:
   1. Surface intuition in plain language.
   2. Inline `#term-*` tooltips (defined under `## 용어 정리` / `## Glossary` as `- <a id="term-id"></a>**Term**: definition`).
-  3. Collapsible `<details>` blocks for derivations, worst-case edge cases, and advanced options.
+  3. Collapsible `<details>` blocks for derivations, worst-case edge cases, and advanced options. At **1–2 decisive counter-intuitive points** per doc, you may optionally use `<details><summary>예측: ...</summary>` *(or `Predict: ...`)* so the renderer upgrades it into a calm predict-before-reveal check (`Got it` / `Fuzzy` with `Copy Review Note` handoff). Do not overuse or gamify.
 - **Infer reader level without asking** from workspace context and prompt granularity:
 
 | Tier | Prompt Signals | Depth & Jargon Control |
@@ -51,5 +51,7 @@ Invariant qualitative standards across all categories. Adapt section count and s
     - `- **상위 문서**:` *(or `**Parent**:`)* relative Markdown link to the parent `.md` (e.g., `` `../overview.md` ``)
     - `- **탐구 의도**:` *(or `**Intent**:`)* one sentence stating the triggering question/goal
     - *(Optional)* `- **문서 성격**:` (`개요`/`원리`/`레시피`/`레퍼런스`/`분석` — auto-inferred from path/filename when omitted)
+    - *(Optional)* `- **대조 개념**:` *(or `**Contrast**:`)* anchor to a familiar prior concept (e.g., `PagedAttention vs CUDA Ring Buffer`; opens with a 3-row contrast table and is indexed into `llms.txt`)
+    - *(Optional)* **3rd follow-up prompt track**: alongside Track 1 (deep dive) & Track 2 (extension), add 1 **Retrieval / Break-It** prompt row (e.g., 3-line Socratic self-explanation or 5-minute invariant break-it repro) to close reading with active recall.
   - **Inherit parent context**: Do not re-explain basics already covered in the parent doc; start from the new question.
   - **Zero parent edits**: Re-run `node tools/render/md-to-html.mjs <book-dir>` once. It auto-generates shared root `nav.js` (5-level draggable book tree, reading progress, auto-upgraded prompt cards, bottom compact local tree) and `llms.txt` (hierarchical agent index) across all pages while keeping standalone single docs clutter-free.
