@@ -17,5 +17,5 @@ Run this concise check before delivering any document.
 
 ## 3. Visuals & Technical Integrity
 - [ ] **Earn Your Visual**: Non-box geometric encoding (≥2 visual channels, 1 core point per figure); watch-point callout placed *above* the visual; red-green colorblind-safe palette (Blue/Teal/Plum vs Orange + shape/text cues).
-- [ ] **Layout & Offline HTML**: `svg-primitives.mjs` warnings = 0 (no text overlap, out-of-bounds, or ellipse/border crossing); zero external CDNs; Light default + Dark toggle synced; no script syntax errors or broken `#term-*` / `#ref-*` / relative links.
+- [ ] **Layout & Offline HTML**: `svg-primitives.mjs` warnings = 0 (no text overlap, out-of-bounds, ellipse/border, or arrow/leader-vs-text crossing); `md-to-html.mjs --strict` passes with 0 warnings (no broken `#term-*` / `#ref-*` / relative `.md` links or `[TBD]`/meta-labels); zero external CDNs; Light default + Dark toggle synced.
 - [ ] **Repo cleanliness**: Zero test files, temp scripts, or personal paths left inside `mousepad`.

@@ -119,6 +119,7 @@ export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null
       kindLabel: d.kind ? d.kind.label : ui.kinds.concept,
       parentId: null,
       intent: d.intent || '',
+      devLoop: d.devLoop || '',
       children: [],
       num: '',
       depth: 0,
@@ -223,12 +224,15 @@ export function buildLlmsTxt(manifest, rootDir) {
     const kindTag = n.kindLabel ? `[${n.kindLabel}] ` : '';
     const desc = n.intent ? `: ${n.intent}` : '';
     lines.push(`${indent}- ${numPrefix}${kindTag}[${n.title}](./${n.relMd})${desc}`);
+    if (n.devLoop) {
+      lines.push(`${indent}  - Dev-Loop: ${n.devLoop}`);
+    }
   }
   lines.push('');
   return lines.join('\n');
 }
 
-export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, lang = null } = {}) {
+export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, lang = null, strict = false } = {}) {
   const absTarget = path.resolve(targetPath);
   if (!fs.existsSync(absTarget)) {
     throw new Error(`Input path not found: ${absTarget}`);
@@ -263,37 +267,49 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, la
     if (!quiet) console.log(`Generated agent index ${llmsPath} (${(llmsTxt.length / 1024).toFixed(2)} KB)`);
   }
 
+  const allWarnings = [];
   for (const doc of docs) {
     const isIndexPage = Boolean(indexDoc && doc.relKey === indexDoc.relKey);
     const html = renderHtmlPage(doc, { multiPage, isIndexPage });
     fs.writeFileSync(doc.htmlPath, html, 'utf8');
+    const warnList = doc.warnings || [];
+    for (const w of warnList) allWarnings.push(`[${doc.relKey}] ${w}`);
     if (!quiet) {
-      console.log(`Rendered [${doc.group}/${doc.lang}] ${doc.htmlPath} (${(html.length / 1024).toFixed(1)} KB, ${doc.refOrder.length} refs, ${Object.keys(doc.terms).length} terms)`);
+      const warnSuffix = warnList.length ? `, ${warnList.length} warning(s)` : '';
+      console.log(`Rendered [${doc.group}/${doc.lang}] ${doc.htmlPath} (${(html.length / 1024).toFixed(1)} KB, ${doc.refOrder.length} refs, ${Object.keys(doc.terms).length} terms${warnSuffix})`);
+      for (const w of warnList) console.warn(`  [WARN] ${doc.relKey}: ${w}`);
     }
   }
 
-  return { rootDir, docs, multiPage, manifest };
+  if (strict && allWarnings.length > 0) {
+    throw new Error(`Strict quality gate failed with ${allWarnings.length} warning(s):\n${allWarnings.map(w => `  - ${w}`).join('\n')}`);
+  }
+
+  return { rootDir, docs, multiPage, manifest, warnings: allWarnings };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   let explicitLang = null;
+  let strict = false;
   const positional = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--lang' && args[i + 1]) {
       explicitLang = args[++i];
     } else if (args[i].startsWith('--lang=')) {
       explicitLang = args[i].slice('--lang='.length);
+    } else if (args[i] === '--strict') {
+      strict = true;
     } else {
       positional.push(args[i]);
     }
   }
   if (!positional[0]) {
-    console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko]');
+    console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict]');
     process.exit(1);
   }
   try {
-    renderTarget(positional[0], positional[1] || null, { lang: explicitLang });
+    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict });
   } catch (err) {
     console.error(err.message);
     process.exit(1);

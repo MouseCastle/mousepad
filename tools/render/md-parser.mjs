@@ -39,6 +39,7 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   let intent = '';
   let rawKind = '';
   let fmLang = null;
+  let devLoop = '';
 
   const fmMatch = rawMd.match(/^---\n([\s\S]*?)\n---\n?/);
   if (fmMatch) {
@@ -57,6 +58,8 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
     if (km) rawKind = km[1].trim();
     const lm = fm.match(/^lang(?:uage)?\s*:\s*['"]?([a-zA-Z_-]+)['"]?\s*$/mi);
     if (lm) fmLang = lm[1].trim();
+    const dm = fm.match(/^(?:dev_loop|devLoop|dev-loop)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (dm) devLoop = dm[1].trim();
     rawMd = rawMd.slice(fmMatch[0].length);
   }
 
@@ -65,7 +68,7 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   const cleanPlain = s => s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/`|\*\*|\*/g, '').trim();
 
   if (!parentRelHtml) {
-    const parentBullet = headerSlice.match(/^-\s*\*\*(?:상위\s*문서|상위\s*장|부모\s*문서|Parent)\*\*\s*:\s*\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)/mi);
+    const parentBullet = headerSlice.match(/^[-*]\s*\*\*(?:상위\s*문서|상위\s*장|부모\s*문서|Parent)\*\*\s*:\s*\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)/mi);
     if (parentBullet) {
       const target = parentBullet[1].trim();
       if (target && !/^https?:/i.test(target)) {
@@ -75,7 +78,7 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
     }
   }
   if (!intent) {
-    const intentBullet = headerSlice.match(/^-\s*\*\*(?:탐구\s*의도|탐구\s*질문|탐구\s*분기|목적|문서\s*목적|대상\s*독자|Intent|Purpose|Question)\*\*\s*:\s*(.+)$/mi);
+    const intentBullet = headerSlice.match(/^[-*]\s*\*\*(?:탐구\s*의도|탐구\s*질문|탐구\s*분기|목적|문서\s*목적|대상\s*독자|Intent|Purpose|Question)\*\*\s*:\s*(.+)$/mi);
     if (intentBullet) intent = cleanPlain(intentBullet[1]);
   }
   if (!intent) {
@@ -83,13 +86,17 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
     if (keyQuestion) intent = cleanPlain(keyQuestion[1]);
   }
   if (!rawKind) {
-    const kindBullet = headerSlice.match(/^-\s*\*\*(?:문서\s*성격|문서\s*유형|유형|Kind|Type)\*\*\s*:\s*(.+)$/mi);
+    const kindBullet = headerSlice.match(/^[-*]\s*\*\*(?:문서\s*성격|문서\s*유형|유형|Kind|Type)\*\*\s*:\s*(.+)$/mi);
     if (kindBullet) rawKind = kindBullet[1].replace(/`|\*\*|\*/g, '').trim();
+  }
+  if (!devLoop) {
+    const devBullet = headerSlice.match(/^[-*]\s*\*\*(?:Dev-Loop|Dev\s*Loop|최소\s*실행|실행·검증|빌드·테스트|Minimal\s*Repro)\*\*\s*:\s*(.+)$/mi);
+    if (devBullet) devLoop = devBullet[1].replace(/\*\*|\*/g, '').trim();
   }
 
   const lang = detectDocLang(rawMd, explicitLang || fmLang);
   const ui = getUiStrings(lang);
-  return { rawMd, parentRelHtml, intent, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
+  return { rawMd, parentRelHtml, intent, devLoop, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
 }
 
 function parseTableRow(r) {
@@ -246,7 +253,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   const { absPath, htmlPath, relKey, group } = entry;
   const docDir = path.dirname(absPath);
   const rawMdOrig = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
-  const { rawMd, parentRelHtml, intent, kind: docKind, lang: docLang, ui } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang);
+  const { rawMd, parentRelHtml, intent, devLoop, kind: docKind, lang: docLang, ui } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang);
 
   const refs = {};
   const refOrder = [];
@@ -295,22 +302,60 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
     refOrder.push(id);
   }
 
-  const termRegex = /-\s*<a\s+id="(term-[a-zA-Z0-9_-]+)"><\/a>\s*\*\*([^*]+)\*\*\s*:\s*(.+)/g;
+  const termRegex = /^[-*]\s*<a\s+id="(term-[a-zA-Z0-9_-]+)"><\/a>\s*\*\*([^*]+)\*\*\s*:\s*(.+)/gm;
   let tm;
   while ((tm = termRegex.exec(rawMd)) !== null) {
     const [, id, term, def] = tm;
     terms[id] = { id, term: term.trim(), def: def.trim() };
   }
 
-  let mainMd = rawMd;
-  const refHeadingIdx = rawMd.search(/\n(?:---\s*\n+)?##\s+(?:\d+\.\s*)?(?:참조 코드|용어 정리|Glossary|Reference Code)/i);
-  if (refHeadingIdx !== -1 && (refOrder.length > 0 || Object.keys(terms).length > 0)) {
-    mainMd = rawMd.slice(0, refHeadingIdx).trim();
+  function stripAppendixSections(md) {
+    const lines = md.split('\n');
+    const kept = [];
+    let inFence = false;
+    let skipping = false;
+    const appendixRe = /^##\s+(?:\d+\.\s*)?(?:참조 코드|용어 정리|Glossary|Reference Code)(?:\s|$|[(:—–-])/i;
+
+    for (let idx = 0; idx < lines.length; idx++) {
+      const ln = lines[idx];
+      const tr = ln.trim();
+      if (tr.startsWith('```')) {
+        inFence = !inFence;
+        if (!skipping) kept.push(ln);
+        continue;
+      }
+      if (!inFence && /^##\s+/.test(ln)) {
+        if (appendixRe.test(ln)) {
+          // Drop an immediately preceding standalone divider `---` so no orphan rule remains
+          let k = kept.length - 1;
+          while (k >= 0 && kept[k].trim() === '') k--;
+          if (k >= 0 && kept[k].trim() === '---') {
+            kept.splice(k);
+          }
+          skipping = true;
+          continue;
+        }
+        skipping = false;
+      }
+      if (!skipping) kept.push(ln);
+    }
+    return kept.join('\n').trim();
   }
+
+  const mainMd = (refOrder.length > 0 || Object.keys(terms).length > 0)
+    ? stripAppendixSections(rawMd)
+    : rawMd;
 
   const toc = [];
   let docTitle = path.basename(relKey, '.md');
   let hasDocTitle = false;
+
+  const usedRefs = new Set();
+  const usedTerms = new Set();
+  const unresolvedRefs = [];
+  const unresolvedTerms = [];
+  const brokenDocLinks = [];
+  const forbiddenMarkers = [];
 
   function renderInline(str) {
     const codeSpans = [];
@@ -329,14 +374,18 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
       if (target.startsWith('#ref-')) {
         const refId = target.slice(1);
         if (refs[refId]) {
+          usedRefs.add(refId);
           return `<button type="button" class="ref-chip" data-ref="${escHtml(refId)}" aria-label="${escHtml(ui.refChipAriaPrefix)}${escHtml(refs[refId].fileLoc)}"><span class="ref-dot" aria-hidden="true"></span>${label}</button>`;
         }
+        unresolvedRefs.push(refId);
       }
       if (target.startsWith('#term-')) {
         const termId = target.slice(1);
         if (terms[termId]) {
+          usedTerms.add(termId);
           return `<button type="button" class="term-btn" data-term="${escHtml(termId)}">${label}</button>`;
         }
+        unresolvedTerms.push(termId);
       }
       const isExternal = /^https?:\/\//.test(target);
       let href = target;
@@ -344,9 +393,13 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
       if (!isExternal && !target.startsWith('#')) {
         const [tPath, tHash = ''] = target.split('#');
         const absTarget = path.resolve(docDir, tPath);
-        if (/\.md$/i.test(tPath) && fs.existsSync(absTarget)) {
-          href = tPath.replace(/\.md$/i, '.html') + (tHash ? `#${tHash}` : '');
-          isCrossDoc = true;
+        if (/\.md$/i.test(tPath)) {
+          if (fs.existsSync(absTarget)) {
+            href = tPath.replace(/\.md$/i, '.html') + (tHash ? `#${tHash}` : '');
+            isCrossDoc = true;
+          } else {
+            brokenDocLinks.push(tPath);
+          }
         }
       }
       const ext = isExternal ? ' target="_blank" rel="noopener"' : '';
@@ -541,28 +594,55 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
         continue;
       }
 
-      if (/^-\s+/.test(line.trim())) {
-        const items = [];
-        while (i < lines.length && /^-\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^-\s+/, '')); i++; }
+      const listLineRe = /^([ \t]*)([-*]|\d+\.)\s+(.*)$/;
+      if (listLineRe.test(line)) {
+        const rawItems = [];
+        while (i < lines.length && listLineRe.test(lines[i])) {
+          const lm = lines[i].match(listLineRe);
+          const indent = lm[1].replace(/\t/g, '  ').length;
+          const ordered = /^\d+\.$/.test(lm[2]);
+          rawItems.push({ indent, ordered, text: lm[3] });
+          i++;
+        }
+        const baseIndent = rawItems[0].indent;
+        const hasNesting = rawItems.some(it => it.indent > baseIndent);
         const paramRe = /^\*\*(`[^`]+`(?:\s*[·,]\s*`[^`]+`)*)\*\*\s+\*\((.+?)\)\*\s*(?:—|--|–|:)\s+([\s\S]+)$/;
-        const parsedParams = items.map(it => it.match(paramRe));
-        if (parsedParams.every(Boolean)) {
+        const parsedParams = !rawItems[0].ordered && !hasNesting
+          ? rawItems.map(it => it.text.match(paramRe))
+          : null;
+        if (parsedParams && parsedParams.every(Boolean)) {
           out.push(renderParamStack(parsedParams, renderInline, ui));
         } else {
-          out.push(`<ul>${items.map(it => `<li>${renderInline(it)}</li>`).join('')}</ul>`);
+          const renderListSlice = (items, startIdx, minIndent) => {
+            const tag = items[startIdx].ordered ? 'ol' : 'ul';
+            let html = `<${tag}>`;
+            let k = startIdx;
+            while (k < items.length) {
+              const cur = items[k];
+              if (cur.indent < minIndent) break;
+              if (cur.indent > minIndent) {
+                k++;
+                continue;
+              }
+              html += `<li>${renderInline(cur.text)}`;
+              k++;
+              if (k < items.length && items[k].indent > minIndent) {
+                const sub = renderListSlice(items, k, items[k].indent);
+                html += sub.html;
+                k = sub.nextIdx;
+              }
+              html += '</li>';
+            }
+            html += `</${tag}>`;
+            return { html, nextIdx: k };
+          };
+          out.push(renderListSlice(rawItems, 0, baseIndent).html);
         }
         continue;
       }
 
-      if (/^\d+\.\s+/.test(line.trim())) {
-        const items = [];
-        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^\d+\.\s+/, '')); i++; }
-        out.push(`<ol>${items.map(it => `<li>${renderInline(it)}</li>`).join('')}</ol>`);
-        continue;
-      }
-
       const p = [];
-      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|>|---|```|\$\$|\||-\s|\d+\.\s|!\[|<a\s|<details\b|<\/details>)/i.test(lines[i].trim())) {
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|>|---|```|\$\$|\||[-*]\s|\d+\.\s|!\[|<a\s|<details\b|<\/details>)/i.test(lines[i].trim())) {
         p.push(lines[i].trim());
         i++;
       }
@@ -572,6 +652,45 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   }
 
   const mainHtml = parseBody(mainMd);
+
+  // Scan mainMd (outside code fences and inline code spans) for forbidden placeholders & meta-labels
+  {
+    let inFence = false;
+    const mdLines = mainMd.split('\n');
+    for (let li = 0; li < mdLines.length; li++) {
+      const ln = mdLines[li];
+      if (ln.trim().startsWith('```')) { inFence = !inFence; continue; }
+      if (inFence) continue;
+      const scrubbed = ln.replace(/`[^`]*`/g, '');
+      if (/\[\s*TBD\s*\]|\bTODO\s*:/i.test(scrubbed)) {
+        forbiddenMarkers.push(`L${li + 1}: placeholder "${scrubbed.match(/\[\s*TBD\s*\]|\bTODO\s*:/i)[0]}"`);
+      }
+      if (/(?:확인\s*필요|추후\s*작성|작성\s*예정)/.test(scrubbed)) {
+        forbiddenMarkers.push(`L${li + 1}: unfinished note "${scrubbed.match(/(?:확인\s*필요|추후\s*작성|작성\s*예정)/)[0]}"`);
+      }
+      if (/^#{1,6}\s+/.test(ln) && /(?:SVG\s*도식|1단계\s*문서|2단계\s*문서|top-down\s*analysis|Step\s*1\s*doc)/i.test(scrubbed)) {
+        forbiddenMarkers.push(`L${li + 1}: forbidden meta-label in heading "${ln.trim()}"`);
+      }
+    }
+  }
+
+  const unusedRefs = refOrder.filter(id => !usedRefs.has(id));
+  const unusedTerms = Object.keys(terms).filter(id => !usedTerms.has(id));
+  const diagnostics = {
+    unresolvedRefs: [...new Set(unresolvedRefs)],
+    unresolvedTerms: [...new Set(unresolvedTerms)],
+    unusedRefs,
+    unusedTerms,
+    brokenDocLinks: [...new Set(brokenDocLinks)],
+    forbiddenMarkers
+  };
+  const warnings = [];
+  for (const id of diagnostics.unresolvedRefs) warnings.push(`unresolved #${id} (missing definition under Reference Code)`);
+  for (const id of diagnostics.unresolvedTerms) warnings.push(`unresolved #${id} (missing definition under Glossary)`);
+  for (const id of diagnostics.unusedRefs) warnings.push(`unused #${id} (defined but never cited in body)`);
+  for (const id of diagnostics.unusedTerms) warnings.push(`unused #${id} (defined but never cited in body)`);
+  for (const p of diagnostics.brokenDocLinks) warnings.push(`broken relative .md link: ${p}`);
+  for (const m of diagnostics.forbiddenMarkers) warnings.push(`quality gate marker: ${m}`);
 
   const printRefsHtml = Object.values(refs).map(r =>
     `<section class="print-ref-item">
@@ -594,7 +713,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
 
   return {
     absPath, htmlPath, relKey, group, title: docTitle,
-    parentRelHtml, intent, kind: docKind, lang: docLang, rawMd: rawMdOrig,
-    toc, mainHtml, appendixHtml, refs, refOrder, terms
+    parentRelHtml, intent, devLoop, kind: docKind, lang: docLang, rawMd: rawMdOrig,
+    toc, mainHtml, appendixHtml, refs, refOrder, terms, diagnostics, warnings
   };
 }

@@ -19,31 +19,34 @@ export const FONT_SANS = "Pretendard, 'Malgun Gothic', 'Noto Sans KR', -apple-sy
 export const FONT_MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 export const MIN_FONT_PX = 11;
 
-// Tone-mapped 4-role mineral palette (synchronized with md-to-html.mjs, red-green safe)
+// Tone-mapped 4-role mineral palette (CSS variables with light-mode Hex fallbacks so
+// inline SVGs sync with HTML dark mode while standalone .svg files render identically in light mode)
 export const PALETTE = {
-  ink: '#0F172A',
-  sub: '#475569',
-  muted: '#64748B',
-  slate: '#334155',
-  hair: '#E2E8F0',
-  border: '#CBD5E1',
-  navy: '#13294B',       // Primary structural anchor
-  blue: '#0B6E99',       // Primary accent / link / normal
-  blueFill: '#EDF6FB',
-  blueEdge: '#0B6E99',
-  teal: '#0F766E',       // Structural sub-accent / insight
-  tealFill: '#ECF7F5',
-  tealEdge: '#0F766E',
-  plum: '#5B4B8A',       // Deep-dive / editorial note / secondary category
-  plumFill: '#F3F1FA',
-  plumEdge: '#5B4B8A',
-  sky: '#56B4E9',        // Soft secondary highlight
-  orange: '#C2590A',     // Caution / bottleneck / constraint
-  amber: '#D97706',
-  orangeFill: '#FDF3EA',
-  orangeEdge: '#C2590A',
-  grayFill: '#F4F6F9',
-  grayEdge: '#94A3B8'
+  bg: 'var(--bg, #FFFFFF)',
+  ink: 'var(--ink, #0F172A)',
+  sub: 'var(--sub, #475569)',
+  muted: 'var(--muted, #64748B)',
+  slate: 'var(--slate, #334155)',
+  hair: 'var(--hair, #E2E8F0)',
+  border: 'var(--border, #CBD5E1)',
+  navy: 'var(--navy, #13294B)',       // Primary structural anchor
+  blue: 'var(--blue, #0B6E99)',       // Primary accent / link / normal
+  blueFill: 'var(--blue-fill, #EDF6FB)',
+  blueEdge: 'var(--blue, #0B6E99)',
+  teal: 'var(--teal, #0F766E)',       // Structural sub-accent / insight
+  tealFill: 'var(--teal-fill, #ECF7F5)',
+  tealEdge: 'var(--teal, #0F766E)',
+  plum: 'var(--plum, #5B4B8A)',       // Deep-dive / editorial note / secondary category
+  plumFill: 'var(--plum-fill, #F3F1FA)',
+  plumEdge: 'var(--plum, #5B4B8A)',
+  sky: 'var(--sky, #56B4E9)',         // Soft secondary highlight
+  orange: 'var(--orange, #C2590A)',   // Caution / bottleneck / constraint
+  amber: 'var(--amber, #D97706)',
+  orangeFill: 'var(--orange-fill, #FDF3EA)',
+  orangeEdge: 'var(--orange, #C2590A)',
+  grayFill: 'var(--bg-soft, #F4F6F9)',
+  grayEdge: 'var(--gray-edge, #94A3B8)',
+  isoSide: 'var(--iso-side, #CBE4F2)'
 };
 
 const INLINE_TOKEN_RE = /\*\*(.+?)\*\*|\{\{(.+?)\}\}|`(.+?)`/g;
@@ -105,6 +108,7 @@ export class SvgCanvas {
     this._texts = [];
     this._strokedEllipses = [];
     this._ribbons = [];
+    this._segments = [];
   }
 
   _checkBounds(b, what) {
@@ -127,12 +131,17 @@ export class SvgCanvas {
   group(dx, dy, fn) {
     const startEl = this.els.length;
     const startTxt = this._texts.length;
+    const startSeg = this._segments.length;
     fn(this);
     const body = this.els.splice(startEl).join('');
     this.els.push(`<g transform="translate(${dx.toFixed(1)},${dy.toFixed(1)})">${body}</g>`);
     for (let k = startTxt; k < this._texts.length; k++) {
       const tb = this._texts[k].b;
       this._texts[k].b = new Box(tb.x + dx, tb.y + dy, tb.w, tb.h);
+    }
+    for (let k = startSeg; k < this._segments.length; k++) {
+      const sg = this._segments[k];
+      sg.x1 += dx; sg.y1 += dy; sg.x2 += dx; sg.y2 += dy;
     }
   }
 
@@ -203,7 +212,7 @@ export class SvgCanvas {
     this.els.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="${w}"${da}${op}/>`);
   }
 
-  circle(cx, cy, r, { fill = '#FFFFFF', edge = PALETTE.blueEdge, lw = 1.5, dash = false, opacity = 1, label = '', labelColor = '#FFFFFF', size = 11.5, bold = true } = {}) {
+  circle(cx, cy, r, { fill = PALETTE.bg, edge = PALETTE.blueEdge, lw = 1.5, dash = false, opacity = 1, label = '', labelColor = PALETTE.bg, size = 11.5, bold = true } = {}) {
     const da = dash ? ' stroke-dasharray="4,3"' : '';
     const op = opacity < 1 ? ` opacity="${opacity}"` : '';
     const st = edge === 'none' ? 'none' : edge;
@@ -292,7 +301,7 @@ export class SvgCanvas {
   }
 
   /** 2.5D isometric 3-face block (front + top + right side). */
-  isoBlock(x, y, w, h, { dx = 14, dy = 9, front = PALETTE.blueFill, top = '#FFFFFF', side = '#CBE4F2', edge = PALETTE.blueEdge, lw = 1.0, label = '', labelColor = PALETTE.navy, size = 11.5 } = {}) {
+  isoBlock(x, y, w, h, { dx = 14, dy = 9, front = PALETTE.blueFill, top = PALETTE.bg, side = PALETTE.isoSide, edge = PALETTE.blueEdge, lw = 1.0, label = '', labelColor = PALETTE.navy, size = 11.5 } = {}) {
     this.polygon([[x, y], [x + w, y], [x + w + dx, y - dy], [x + dx, y - dy]], { fill: top, edge, lw });
     this.polygon([[x + w, y], [x + w + dx, y - dy], [x + w + dx, y + h - dy], [x + w, y + h]], { fill: side, edge, lw });
     this.polygon([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], { fill: front, edge, lw });
@@ -334,7 +343,7 @@ export class SvgCanvas {
     if (ring) {
       this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r + 5).toFixed(1)}" fill="${fill}" opacity="${ringOpacity}"/>`);
     }
-    this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" stroke="#FFFFFF" stroke-width="1.8"/>`);
+    this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" stroke="${PALETTE.bg}" stroke-width="1.8"/>`);
 
     const fullText = sublabel ? `${label}\n${sublabel}` : label;
     const tw1 = estimateTextWidth(label, size);
@@ -379,6 +388,7 @@ export class SvgCanvas {
 
   /** Clean unboxed annotation connected to a target coordinate via a thin leader line & dot. */
   calloutNote(x, y, targetX, targetY, str, { color = PALETTE.sub, dotColor = PALETTE.blue, size = 11.2, bold = false, align = 'l', w = null } = {}) {
+    const ownTextIdx = this._texts.length;
     const tb = this.text(x, y, str, { size, color, bold, align, w });
     let anchorX = tb.cx, anchorY = tb.cy;
     if (targetY < tb.t - 6 && targetX >= tb.l - 12 && targetX <= tb.r + 12) {
@@ -392,6 +402,7 @@ export class SvgCanvas {
       anchorY = tb.cy;
     }
     this.polyline([[anchorX, anchorY], [targetX, targetY]], { color: PALETTE.grayEdge, w: 1.0 });
+    this._segments.push({ x1: anchorX, y1: anchorY, x2: targetX, y2: targetY, ownTextIdx, kind: 'leader' });
     this.els.push(`<circle cx="${targetX.toFixed(1)}" cy="${targetY.toFixed(1)}" r="3.2" fill="${dotColor}"/>`);
     return tb;
   }
@@ -427,7 +438,7 @@ export class SvgCanvas {
         const ex = cx + Math.cos((a * Math.PI) / 180) * s;
         const ey = cy + Math.sin((a * Math.PI) / 180) * s * 0.85;
         this.line(cx, cy, ex, ey, { color, w: 1.4 });
-        this.els.push(`<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="2.6" fill="#FFFFFF" stroke="${color}" stroke-width="1.4"/>`);
+        this.els.push(`<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="2.6" fill="${PALETTE.bg}" stroke="${color}" stroke-width="1.4"/>`);
       });
       this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="${color}"/>`);
     } else if (kind === 'loop') {
@@ -437,7 +448,7 @@ export class SvgCanvas {
       pts.forEach(([fx, fy], idx) => {
         const px = cx + fx * s, py = cy + fy * s;
         const r = idx === 4 ? 3.5 : 2.6;
-        this.els.push(`<rect x="${(px - r).toFixed(1)}" y="${(py - r).toFixed(1)}" width="${(r * 2).toFixed(1)}" height="${(r * 2).toFixed(1)}" rx="1" transform="rotate(45 ${px.toFixed(1)} ${py.toFixed(1)})" fill="${idx % 2 ? color : '#FFFFFF'}" stroke="${color}" stroke-width="1.3"/>`);
+        this.els.push(`<rect x="${(px - r).toFixed(1)}" y="${(py - r).toFixed(1)}" width="${(r * 2).toFixed(1)}" height="${(r * 2).toFixed(1)}" rx="1" transform="rotate(45 ${px.toFixed(1)} ${py.toFixed(1)})" fill="${idx % 2 ? color : PALETTE.bg}" stroke="${color}" stroke-width="1.3"/>`);
       });
     } else if (kind === 'network') {
       const pts = [[cx - s * 0.75, cy - s * 0.45], [cx + s * 0.7, cy - s * 0.55], [cx + s * 0.8, cy + s * 0.5], [cx - s * 0.65, cy + s * 0.55], [cx, cy]];
@@ -447,7 +458,7 @@ export class SvgCanvas {
     } else if (kind === 'layers') {
       [-0.55, 0, 0.55].forEach(fy => {
         const y = cy + fy * s;
-        this.polygon([[cx - s * 0.85, y], [cx, y - s * 0.3], [cx + s * 0.85, y], [cx, y + s * 0.3]], { fill: '#FFFFFF', edge: color, lw: 1.3 });
+        this.polygon([[cx - s * 0.85, y], [cx, y - s * 0.3], [cx + s * 0.85, y], [cx, y + s * 0.3]], { fill: PALETTE.bg, edge: color, lw: 1.3 });
       });
     }
     this.els.push('</g>');
@@ -517,7 +528,7 @@ export class SvgCanvas {
   // -------------------------------------------------------------------------
 
   /** Document / file icon with folded corner and interior text lines. */
-  docIcon(x, y, w, h, label = '', { fill = '#FFFFFF', edge = PALETTE.slate, fold = 12, size = 11, color = PALETTE.ink } = {}) {
+  docIcon(x, y, w, h, label = '', { fill = PALETTE.bg, edge = PALETTE.slate, fold = 12, size = 11, color = PALETTE.ink } = {}) {
     this.polygon([[x, y], [x + w - fold, y], [x + w, y + fold], [x + w, y + h], [x, y + h]], { fill, edge, lw: 1.2 });
     this.polyline([[x + w - fold, y], [x + w - fold, y + fold], [x + w, y + fold]], { color: edge, w: 1.0 });
     for (let k = 0; k < 3; k++) {
@@ -532,7 +543,7 @@ export class SvgCanvas {
   cylinder(x, y, w, h, label = '', { fill = PALETTE.blueFill, edge = PALETTE.blueEdge, ry = 8, size = 11.5, color = PALETTE.navy } = {}) {
     const bodyD = `M ${x},${y + ry} L ${x},${y + h - ry} A ${w / 2},${ry} 0 0 0 ${x + w},${y + h - ry} L ${x + w},${y + ry} Z`;
     this.path(bodyD, { fill, color: edge, w: 1.2 });
-    this.ellipse(x + w / 2, y + ry, w / 2, ry, { fill: '#FFFFFF', edge, lw: 1.2 });
+    this.ellipse(x + w / 2, y + ry, w / 2, ry, { fill: PALETTE.bg, edge, lw: 1.2 });
     if (label) {
       const lines = String(label).split('\n');
       const th = lines.length * size * 1.35;
@@ -543,8 +554,8 @@ export class SvgCanvas {
 
   /** Structured inspector/window panel with title bar and optional highlighted row. */
   panelWindow(x, y, w, h, title, rows = [], { headFill = PALETTE.navy, hi = null, size = 11 } = {}) {
-    this.box(x, y, w, h, '', { fill: '#FFFFFF', edge: PALETTE.border, rx: 7, lw: 1.2 });
-    this.box(x, y, w, 24, title, { fill: headFill, edge: headFill, color: '#FFFFFF', size: 11, bold: true, rx: 6 });
+    this.box(x, y, w, h, '', { fill: PALETTE.bg, edge: PALETTE.border, rx: 7, lw: 1.2 });
+    this.box(x, y, w, 24, title, { fill: headFill, edge: headFill, color: PALETTE.bg, size: 11, bold: true, rx: 6 });
     let ry = y + 32;
     const hiSet = new Set(Array.isArray(hi) ? hi : (hi !== null ? [hi] : []));
     rows.forEach((row, idx) => {
@@ -561,7 +572,7 @@ export class SvgCanvas {
   // Boxes, Ribbons, Badges, Arrows (Backward-Compatible Core)
   // -------------------------------------------------------------------------
   box(x, y, w, h, str = '', {
-    fill = '#FFFFFF', edge = PALETTE.grayEdge, color = PALETTE.ink,
+    fill = PALETTE.bg, edge = PALETTE.grayEdge, color = PALETTE.ink,
     size = 12, bold = false, align = 'c', rx = 7, lw = 1.2, dash = false, mono = false, padX = 10
   } = {}) {
     const da = dash ? ' stroke-dasharray="5,4"' : '';
@@ -593,7 +604,7 @@ export class SvgCanvas {
     this._ribbons.push(new Box(Math.min(x1, x2), Math.min(y1Top, y2Top), Math.abs(x2 - x1), Math.max(y1Bot, y2Bot) - Math.min(y1Top, y2Top)));
   }
 
-  badge(cx, cy, label, { r = 11, fill = PALETTE.navy, color = '#FFFFFF' } = {}) {
+  badge(cx, cy, label, { r = 11, fill = PALETTE.navy, color = PALETTE.bg } = {}) {
     this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${fill}"/>`);
     this.els.push(`<text x="${cx.toFixed(1)}" y="${(cy + 4.2).toFixed(1)}" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="${color}" text-anchor="middle">${escXml(label)}</text>`);
   }
@@ -624,7 +635,9 @@ export class SvgCanvas {
       const px = -uy, py = ux;
       this.els.push(`<polygon points="${xb.toFixed(1)},${yb.toFixed(1)} ${(xb - ux * hl + px * hw).toFixed(1)},${(yb - uy * hl + py * hw).toFixed(1)} ${(xb - ux * hl - px * hw).toFixed(1)},${(yb - uy * hl - py * hw).toFixed(1)}" fill="${color}"/>`);
     }
+    let ownTextIdx = -1;
     if (label) {
+      ownTextIdx = this._texts.length;
       let bestIdx = 0, bestLen = -1;
       for (let i = 0; i < pts.length - 1; i++) {
         const segLen = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
@@ -643,6 +656,10 @@ export class SvgCanvas {
         const lx = lside === 'left' ? mx - tw - 6 : mx + 6;
         this.text(lx, my - th / 2, label, { size: lsize, color, bold: true, align: lside === 'left' ? 'r' : 'l', w: tw });
       }
+    }
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [sx1, sy1] = pts[i], [sx2, sy2] = pts[i + 1];
+      this._segments.push({ x1: sx1, y1: sy1, x2: sx2, y2: sy2, ownTextIdx, kind: 'arrow' });
     }
   }
 
@@ -684,11 +701,49 @@ export class SvgCanvas {
         }
       }
     }
+    // Check arrow/leader line segments intersecting unrelated tracked text boxes (Liang-Barsky)
+    const segHitsBox = (seg, b) => {
+      const dx = seg.x2 - seg.x1;
+      const dy = seg.y2 - seg.y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 6) return false;
+      // Trim 4px at both endpoints so intentional anchor proximity does not false-positive
+      const padT = Math.min(0.25, 4 / len);
+      let t0 = padT;
+      let t1 = 1 - padT;
+      const xmin = b.l + 1.5, xmax = b.r - 1.5, ymin = b.t + 1.5, ymax = b.b - 1.5;
+      if (xmax <= xmin || ymax <= ymin) return false;
+      const clip = (p, q) => {
+        if (Math.abs(p) < 1e-9) return q >= 0;
+        const r = q / p;
+        if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+        else { if (r < t0) return false; if (r < t1) t1 = r; }
+        return true;
+      };
+      return clip(-dx, seg.x1 - xmin)
+        && clip(dx, xmax - seg.x1)
+        && clip(-dy, seg.y1 - ymin)
+        && clip(dy, ymax - seg.y1)
+        && t0 <= t1;
+    };
+    const reportedSegHits = new Set();
+    for (const seg of this._segments) {
+      for (let ti = 0; ti < this._texts.length; ti++) {
+        if (ti === seg.ownTextIdx) continue;
+        if (segHitsBox(seg, this._texts[ti].b)) {
+          const key = `${seg.kind}:${ti}`;
+          if (!reportedSegHits.has(key)) {
+            reportedSegHits.add(key);
+            this.warnings.push(`${seg.kind} line crosses text: "${this._texts[ti].s}"`);
+          }
+        }
+      }
+    }
     const defsBlock = this.defs.length ? `<defs>${this.defs.join('')}</defs>` : '';
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${this.W}" height="${this.H}" viewBox="0 0 ${this.W} ${this.H}">` +
       defsBlock +
-      `<rect width="${this.W}" height="${this.H}" fill="#FFFFFF" rx="10"/>` +
+      `<rect width="${this.W}" height="${this.H}" fill="${PALETTE.bg}" rx="10"/>` +
       `<rect x="0.5" y="0.5" width="${this.W - 1}" height="${this.H - 1}" fill="none" stroke="${PALETTE.hair}" rx="10"/>` +
       this.els.join('') +
       `</svg>\n`;

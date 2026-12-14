@@ -12,7 +12,7 @@
 
 ## 2. Required Elements
 
-- **Root overview (`overview.md`)**: (1) Purpose & top-level boundaries, (2) Entry points & minimal trigger, (3) Main execution spine with `#ref-*` citations, (4) Design conventions & implicit invariants, (5) Module responsibility boundaries & edit risks, (6) 2-track follow-up prompt table (`architecture/<subsystem>.md` & `architecture/extend-<feature>.md`).
+- **Root overview (`overview.md`)**: (1) Purpose & top-level boundaries, (2) Entry points & minimal **Dev-Loop** (`C6`: build, single-test, debug/trace entry — optionally mirrored in header `- **Dev-Loop**: ...` so `llms.txt` indexes it automatically), (3) Main execution spine with `#ref-*` citations, (4) Design conventions & implicit invariants, (5) Module responsibility boundaries & edit risks, (6) 2-track follow-up prompt table (`architecture/<subsystem>.md` & `architecture/extend-<feature>.md`).
 - **Child deep dive (`architecture/<topic>.md`)**: Link to parent (`상위 문서` / `탐구 의도`), internal state/data transitions with `file:line`, and implicit contracts / breakage risks.
 
 ## 3. Citation & Diagram Conventions
@@ -20,5 +20,5 @@
 - Pin code references as `` [`path/file.ext:line`](#ref-id) `` and link terms via `[Term](#term-id)`.
 - Define reference snippets at the bottom under `## 참조 코드` / `## Reference Code`:
   - `<a id="ref-id"></a>` followed by `<details><summary><code>path:line</code> — Title</summary>` + fenced block (` ```lang start=N highlight=a,b `) + `[↑ Back](#top)`.
-- Render paired offline HTML via `node tools/render/md-to-html.mjs <input.md|dir>` (auto-builds floating code popups, popovers, and print appendix).
+- Render paired offline HTML via `node tools/render/md-to-html.mjs <input.md|dir> --strict` (auto-builds floating code popups, popovers, print appendix, and fails on broken `#ref-*`/`#term-*`/`.md` links or unfinished markers).
 - Use Markdown tables for directory/module listings; reserve SVGs ([`visualization.md`](./visualization.md)) for one decisive visual insight (data shape transforms, state ownership split, fast-path vs fallback).

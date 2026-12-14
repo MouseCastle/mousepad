@@ -52,16 +52,21 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     --ink: #0F172A;
     --sub: #475569;
     --muted: #64748B;
+    --slate: #334155;
     --hair: #E2E8F0;
     --border: #CBD5E1;
+    --gray-edge: #94A3B8;
     --navy: #13294B;
     --blue: #0B6E99;
     --blue-fill: #EDF6FB;
+    --sky: #56B4E9;
+    --iso-side: #CBE4F2;
     --teal: #0F766E;
     --teal-fill: #ECF7F5;
     --plum: #5B4B8A;
     --plum-fill: #F3F1FA;
     --orange: #C2590A;
+    --amber: #D97706;
     --orange-fill: #FDF3EA;
     --code-bg: #F8FAFC;
     --code-hi: rgba(0, 114, 178, 0.13);
@@ -85,16 +90,21 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     --ink: #F1F5F9;
     --sub: #CBD5E1;
     --muted: #94A3B8;
+    --slate: #CBD5E1;
     --hair: #1E293B;
     --border: #334155;
+    --gray-edge: #64748B;
     --navy: #BFDBFE;
     --blue: #60B7E5;
     --blue-fill: rgba(96, 183, 229, 0.14);
+    --sky: #38BDF8;
+    --iso-side: rgba(96, 183, 229, 0.24);
     --teal: #5EEAD4;
     --teal-fill: rgba(94, 234, 212, 0.11);
     --plum: #C4B5FD;
     --plum-fill: rgba(196, 181, 253, 0.12);
     --orange: #F5A623;
+    --amber: #FBBF24;
     --orange-fill: rgba(245, 166, 35, 0.14);
     --code-bg: #0D1526;
     --code-hi: rgba(86, 180, 233, 0.18);
@@ -755,7 +765,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   .stage-caption { font-size: 12.5px; font-weight: 600; color: var(--sub); }
   .stage-tools { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
   .zoom-readout { min-width: 42px; text-align: center; font: 600 11.5px/1 var(--font-mono); color: var(--navy); }
-  .stage-viewport { position: relative; overflow: hidden; background: #FFFFFF; padding: 12px; user-select: none; touch-action: none; }
+  .stage-viewport { position: relative; overflow: hidden; background: var(--bg); padding: 12px; user-select: none; touch-action: none; }
   .stage-viewport.is-zoomed { cursor: grab; }
   .stage-viewport.is-panning { cursor: grabbing; }
   .stage-canvas { transform-origin: center center; transition: transform 0.12s ease-out; will-change: transform; }
@@ -765,7 +775,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   .lightbox { position: fixed; inset: 0; z-index: 120; background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(4px); display: none; flex-direction: column; padding: 20px; }
   .lightbox.open { display: flex; }
   .lightbox-inner { flex: 1 1 auto; display: flex; flex-direction: column; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
-  .lightbox-vp { flex: 1 1 auto; overflow: hidden; background: #FFFFFF; display: flex; align-items: center; justify-content: center; padding: 20px; user-select: none; }
+  .lightbox-vp { flex: 1 1 auto; overflow: hidden; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 20px; user-select: none; }
   .lightbox-vp.is-zoomed { cursor: grab; }
   .lightbox-vp.is-panning { cursor: grabbing; }
   .lightbox-canvas { width: min(94vw, 1400px); transform-origin: center center; transition: transform 0.12s ease-out; }

@@ -261,6 +261,109 @@ describe('SVG primitives & layout linter', () => {
     const flagged = bad.render();
     assert.ok(flagged.warnings.some(w => /overlap/i.test(w)), 'Should detect text overlap');
     assert.ok(flagged.warnings.some(w => /ellipse/i.test(w)), 'Should detect stroked ellipse border crossing');
+    assert.match(ok.svg, /fill="var\(--bg, #FFFFFF\)"/, 'SVG background should use CSS var with light fallback');
+    assert.match(ok.svg, /var\(--blue, #0B6E99\)/, 'SVG palette colors should emit CSS vars with light fallback');
+  });
+
+  it('detects arrow and callout leader segments crossing unrelated text without false-positiving own labels', () => {
+    const clean = new SvgCanvas(600, 240, 'seg_clean');
+    clean.arrow([[40, 120], [260, 120]], { label: 'Flow label', lside: 'above' });
+    clean.calloutNote(340, 40, 300, 120, 'Clean note');
+    const cRes = clean.render();
+    assert.equal(cRes.warnings.length, 0, `Own arrow/callout labels must not trigger warnings: ${cRes.warnings.join('; ')}`);
+
+    const bad = new SvgCanvas(600, 240, 'seg_bad');
+    bad.text(120, 112, 'Innocent bystander', { size: 12 });
+    bad.arrow([[40, 120], [320, 120]]);
+    bad.text(420, 92, 'Blocked note target', { size: 12 });
+    bad.calloutNote(520, 30, 380, 140, 'Far callout');
+    const bRes = bad.render();
+    assert.ok(bRes.warnings.some(w => /arrow line crosses text: "Innocent bystander"/.test(w)), `Expected arrow-text warning, got: ${bRes.warnings.join('; ')}`);
+    assert.ok(bRes.warnings.some(w => /leader line crosses text: "Blocked note target"/.test(w)), `Expected leader-text warning, got: ${bRes.warnings.join('; ')}`);
+  });
+});
+
+describe('Tier 1 & 2 renderer hardening (safe appendix strip, nested lists, quality gate, Dev-Loop)', () => {
+  it('preserves sections after mid-document Glossary/Reference Code and renders nested lists with * bullets', () => {
+    withTempDir('mousepad-tier1-', dir => {
+      const mdPath = path.join(dir, 'mid.md');
+      fs.writeFileSync(mdPath, `# Mid Appendix Test
+
+## Overview
+
+See [Term A](#term-a) and nested items:
+
+* Top item one
+  - Child bullet A
+  * Child bullet B
+* Top item two
+
+---
+
+## Glossary
+
+- <a id="term-a"></a>**Term A**: Definition A.
+
+## Follow-Up Section
+
+This section after Glossary must NOT be truncated!
+`, 'utf8');
+      const res = renderTarget(mdPath, null, { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0);
+      const html = fs.readFileSync(path.join(dir, 'mid.html'), 'utf8');
+      assert.match(html, /Follow-Up Section/, 'Section after mid-document Glossary must be preserved');
+      assert.match(html, /must NOT be truncated/);
+      assert.match(html, /<ul><li>Top item one<ul><li>Child bullet A<\/li><li>Child bullet B<\/li><\/ul><\/li><li>Top item two<\/li><\/ul>/);
+      assert.match(html, /\.stage-viewport\s*\{[^}]*background:\s*var\(--bg\)/, 'Stage viewport should use var(--bg) for dark mode');
+    });
+  });
+
+  it('reports broken #ref/#term/.md links, unused definitions, forbidden markers, and fails under --strict', () => {
+    withTempDir('mousepad-gate-', dir => {
+      const mdPath = path.join(dir, 'broken.md');
+      fs.writeFileSync(mdPath, `# Broken Doc
+
+## 1단계 문서 개요
+
+See [Missing Ref](#ref-missing), [Missing Term](#term-missing), and [Ghost](./does-not-exist.md).
+Also leave a [TBD] placeholder and 확인 필요 note.
+
+## Reference Code
+
+<a id="ref-unused"></a>
+<details><summary><code>src/a.mjs:1-2</code> — Unused</summary>
+
+\`\`\`js start=1
+const x = 1;
+\`\`\`
+</details>
+
+## Glossary
+
+- <a id="term-unused"></a>**Unused**: Never cited.
+`, 'utf8');
+      const res = renderTarget(mdPath, null, { quiet: true });
+      const d = res.docs[0].diagnostics;
+      assert.deepEqual(d.unresolvedRefs, ['ref-missing']);
+      assert.deepEqual(d.unresolvedTerms, ['term-missing']);
+      assert.deepEqual(d.unusedRefs, ['ref-unused']);
+      assert.deepEqual(d.unusedTerms, ['term-unused']);
+      assert.deepEqual(d.brokenDocLinks, ['./does-not-exist.md']);
+      assert.ok(d.forbiddenMarkers.length >= 3, `Expected >=3 forbidden markers, got ${d.forbiddenMarkers.length}`);
+      assert.throws(() => renderTarget(mdPath, null, { quiet: true, strict: true }), /Strict quality gate failed/);
+    });
+  });
+
+  it('indexes C6 Dev-Loop header metadata into llms.txt for multi-page books', () => {
+    withTempDir('mousepad-devloop-', dir => {
+      fs.mkdirSync(path.join(dir, 'architecture'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'overview.md'), '# Engine Overview\n\n- **Purpose**: Core engine spine.\n- **Dev-Loop**: `npm test` · single case: `node --test test/core.test.mjs`\n\n## Spine\nBody.\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'architecture', 'parser.md'), '# Parser Deep Dive\n\n- **Parent**: [Engine Overview](../overview.md)\n- **Intent**: Trace parser edge cases.\n\n## Flow\nBody.\n', 'utf8');
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0);
+      const llmsTxt = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.match(llmsTxt, /Dev-Loop: `npm test`/);
+    });
   });
 });
 
