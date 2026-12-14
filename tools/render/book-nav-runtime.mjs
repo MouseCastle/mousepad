@@ -369,6 +369,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
           position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible;
         }
         .bn-node.is-dimmed { opacity: 0.28; }
+        .bn-kind.is-interactive { background: var(--teal-fill); color: var(--teal); border-color: var(--teal); }
         .bn-fuzzy-dot {
           display: inline-flex; align-items: center; gap: 3px;
           padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 700;

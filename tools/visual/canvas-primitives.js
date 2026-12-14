@@ -223,6 +223,133 @@ export function bindThemeToggle(buttonEl, onRedraw) {
 }
 
 /**
+ * Sync standalone demo Light/Dark theme with mousepad's shared localStorage('mousepad-theme').
+ */
+export function bindMousepadTheme(buttonEl, onRedraw, storageKey = 'mousepad-theme') {
+  const apply = theme => {
+    const t = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', t);
+    if (buttonEl) buttonEl.textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
+    if (typeof onRedraw === 'function') onRedraw();
+  };
+  try {
+    const saved = window.localStorage.getItem(storageKey);
+    if (saved === 'dark' || saved === 'light') apply(saved);
+    else if (buttonEl) buttonEl.textContent = isDarkTheme() ? '☀ Light' : '☾ Dark';
+  } catch (_) {}
+  if (buttonEl) {
+    buttonEl.addEventListener('click', () => {
+      const next = isDarkTheme() ? 'light' : 'dark';
+      try { window.localStorage.setItem(storageKey, next); } catch (_) {}
+      apply(next);
+    });
+  }
+  window.addEventListener('storage', e => {
+    if (e.key === storageKey && (e.newValue === 'dark' || e.newValue === 'light')) {
+      apply(e.newValue);
+    }
+  });
+}
+
+/**
+ * Draw horizontal probability / distribution bars (label + clipped rounded track + value bar + numeric readout).
+ * items: [{ label, value, color?, highlight? }]
+ */
+export function drawProbabilityBars(ctx, x, y, w, items, {
+  rowH = 24, gap = 8, labelW = 92, valueW = 54, maxVal = 1, palette,
+  formatValue = v => `${(v * 100).toFixed(1)}%`
+} = {}) {
+  const p = palette || readPalette();
+  const trackW = Math.max(40, w - labelW - valueW - 14);
+  const trackX = x + labelW + 8;
+  const denom = maxVal > 0 ? maxVal : 1;
+  ctx.save();
+  items.forEach((it, idx) => {
+    const ry = y + idx * (rowH + gap);
+    const val = Math.max(0, Number(it.value || 0));
+    const frac = Math.min(1, val / denom);
+    const barCol = it.color || (it.highlight ? p.warn : p.primary);
+
+    // Label
+    ctx.fillStyle = it.highlight ? p.fg : p.soft;
+    ctx.font = `${it.highlight ? '700' : '500'} 12px -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.fillText(String(it.label ?? ''), x + labelW, ry + rowH * 0.66);
+
+    // Clipped track + value fill
+    const trackH = Math.max(10, rowH - 8);
+    const trackY = ry + (rowH - trackH) / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(trackX, trackY, trackW, trackH, 5);
+    ctx.fillStyle = p.surface;
+    ctx.fill();
+    ctx.clip();
+    if (frac > 0) {
+      ctx.fillStyle = barCol;
+      ctx.fillRect(trackX, trackY, trackW * frac, trackH);
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = p.hair;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(trackX, trackY, trackW, trackH, 5);
+    ctx.stroke();
+
+    // Numeric readout
+    ctx.fillStyle = it.highlight ? barCol : p.muted;
+    ctx.font = '600 11.5px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(formatValue(val, it), x + w, ry + rowH * 0.66);
+  });
+  ctx.restore();
+  return new Box(x, y, w, Math.max(0, items.length * (rowH + gap) - gap));
+}
+
+/**
+ * Draw a 1D embedding / feature vector color strip (Blue positive / Orange negative, colorblind-safe).
+ */
+export function drawVectorStrip(ctx, x, y, w, h, values, {
+  min = -1, max = 1, palette, label = '', rx = 4
+} = {}) {
+  const p = palette || readPalette();
+  const n = Math.max(1, (values || []).length);
+  const cw = w / n;
+  const maxAbs = Math.max(Math.abs(min), Math.abs(max), 1e-6);
+
+  ctx.save();
+  if (label) {
+    ctx.fillStyle = p.muted;
+    ctx.font = '600 11px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(String(label), x, y - 6);
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, rx);
+  ctx.fillStyle = p.surface;
+  ctx.fill();
+  ctx.clip();
+  for (let i = 0; i < n; i++) {
+    const v = Number((values || [])[i] || 0);
+    const mag = Math.min(1, Math.abs(v) / maxAbs);
+    ctx.fillStyle = v >= 0 ? p.primary : p.err;
+    ctx.globalAlpha = 0.12 + mag * 0.82;
+    ctx.fillRect(x + i * cw, y, Math.ceil(cw), h);
+  }
+  ctx.restore();
+
+  ctx.strokeStyle = p.border;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, rx);
+  ctx.stroke();
+  ctx.restore();
+  return new Box(x, y, w, h);
+}
+
+/**
  * Bind viewport-safe hover/click/focus accessible inline term tooltips.
  */
 export function bindTermPopover(popoverEl, termsMap, selector = '.term') {

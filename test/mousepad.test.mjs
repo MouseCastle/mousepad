@@ -668,6 +668,84 @@ Body text.
   });
 });
 
+describe('Canvas primitives & demos/*.html book-tree auto-indexing', () => {
+  it('exports bindMousepadTheme, drawProbabilityBars, and drawVectorStrip and renders cleanly on mock 2D context', async () => {
+    const cp = await import('../tools/visual/canvas-primitives.js');
+    assert.equal(typeof cp.bindMousepadTheme, 'function');
+    assert.equal(typeof cp.drawProbabilityBars, 'function');
+    assert.equal(typeof cp.drawVectorStrip, 'function');
+
+    const calls = [];
+    const mockCtx = {
+      save() {}, restore() {}, beginPath() {}, clip() {}, stroke() {}, fill() {},
+      roundRect(...a) { calls.push(['roundRect', ...a]); },
+      fillRect(...a) { calls.push(['fillRect', ...a]); },
+      fillText(...a) { calls.push(['fillText', ...a]); },
+      fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left', globalAlpha: 1
+    };
+    const mockPal = {
+      surface: '#F1F5F9', hair: '#E2E8F0', border: '#CBD5E1',
+      fg: '#0F172A', soft: '#334155', muted: '#64748B',
+      primary: '#0B6E99', warn: '#C2590A', err: '#C2590A'
+    };
+    const pb = cp.drawProbabilityBars(mockCtx, 10, 20, 300, [
+      { label: 'Stay', value: 0.333 },
+      { label: 'Switch', value: 0.667, highlight: true }
+    ], { palette: mockPal });
+    assert.equal(pb.w, 300);
+    assert.ok(calls.some(c => c[0] === 'fillText' && c[1] === '66.7%'));
+
+    const vs = cp.drawVectorStrip(mockCtx, 10, 120, 240, 22, [-0.8, 0.2, 0.9, -0.4], { palette: mockPal, label: 'q_0' });
+    assert.equal(vs.w, 240);
+    assert.ok(calls.some(c => c[0] === 'fillText' && c[1] === 'q_0'));
+  });
+
+  it('auto-indexes standalone demos/*.html into nav.js and llms.txt with [Interactive] badge without overwriting demo files', () => {
+    withTempDir('mousepad-demos-', dir => {
+      fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'demos'), { recursive: true });
+
+      fs.writeFileSync(path.join(dir, 'overview.md'), '# Transformer Guide\n\n- **Purpose**: Core Transformer mechanics.\n\n## Intro\nOverview.\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'concepts', 'attention.md'), '# Attention\n\n- **Parent**: [Transformer Guide](../overview.md)\n- **Intent**: Scaled dot-product attention.\n', 'utf8');
+
+      const demo1Path = path.join(dir, 'demos', 'attention-sim.html');
+      const demo1Orig = `<!DOCTYPE html><html><head>
+<title>Attention Live Simulator — mousepad</title>
+<meta name="mousepad-parent" content="../concepts/attention.md"/>
+<meta name="mousepad-intent" content="Interactive QKV softmax matrix playground"/>
+</head><body><canvas id="c"></canvas></body></html>`;
+      fs.writeFileSync(demo1Path, demo1Orig, 'utf8');
+
+      const demo2Path = path.join(dir, 'demos', 'overview-sim.html');
+      const demo2Orig = `<!DOCTYPE html><html><head><title>Token Flow Demo</title></head><body></body></html>`;
+      fs.writeFileSync(demo2Path, demo2Orig, 'utf8');
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(res.multiPage, true);
+      assert.equal(res.manifest.nodes.length, 4);
+
+      const byId = new Map(res.manifest.nodes.map(n => [n.id, n]));
+      assert.equal(byId.get('demos/attention-sim.html').kind, 'interactive');
+      assert.equal(byId.get('demos/attention-sim.html').kindLabel, 'Interactive');
+      assert.equal(byId.get('demos/attention-sim.html').parentId, 'concepts/attention.html');
+      assert.equal(byId.get('demos/attention-sim.html').title, 'Attention Live Simulator');
+      assert.equal(byId.get('demos/overview-sim.html').parentId, 'overview.html');
+
+      // Never overwrite standalone demos/*.html
+      assert.equal(fs.readFileSync(demo1Path, 'utf8'), demo1Orig);
+      assert.equal(fs.readFileSync(demo2Path, 'utf8'), demo2Orig);
+
+      const llmsTxt = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.match(llmsTxt, /\[Interactive\] \[Attention Live Simulator\]\(\.\/demos\/attention-sim\.html\): Interactive QKV softmax matrix playground/);
+      assert.match(llmsTxt, /\[Interactive\] \[Token Flow Demo\]\(\.\/demos\/overview-sim\.html\)/);
+
+      const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
+      new vm.Script(navJs);
+      assert.match(navJs, /is-interactive/);
+    });
+  });
+});
+
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
   it('exports all 3 bundles with zero link, SSOT, or syntax errors', () => {
     withTempDir('mousepad-export-', dir => {

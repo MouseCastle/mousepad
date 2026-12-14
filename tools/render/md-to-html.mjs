@@ -17,12 +17,66 @@ import { buildBookNavScript } from './book-nav-runtime.mjs';
 import { getUiStrings } from './ui-locale.mjs';
 import { verifyRefsAgainstRepo, syncRefsInFile } from './ref-sync.mjs';
 
-const GROUP_ORDER = ['Overview', 'Architecture', 'Guide', 'Concepts'];
+const GROUP_ORDER = ['Overview', 'Architecture', 'Guide', 'Concepts', 'Demos'];
 const GROUP_LABELS = {
   architecture: 'Architecture',
   guide: 'Guide',
-  concepts: 'Concepts'
+  concepts: 'Concepts',
+  demos: 'Demos'
 };
+
+function discoverInteractiveDemos(rootDir, existingMdKeys) {
+  const demosDir = path.join(rootDir, 'demos');
+  if (!fs.existsSync(demosDir) || !fs.statSync(demosDir).isDirectory()) return [];
+  const mdStems = new Set(
+    existingMdKeys.map(k => k.replace(/\.md$/i, '').toLowerCase())
+  );
+  const demos = [];
+  for (const entry of fs.readdirSync(demosDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !/\.html$/i.test(entry.name)) continue;
+    const absPath = path.join(demosDir, entry.name);
+    const relHtml = `demos/${entry.name}`;
+    if (mdStems.has(relHtml.replace(/\.html$/i, '').toLowerCase())) continue;
+    demos.push({ absPath, relHtml, relKey: relHtml, group: 'Demos' });
+  }
+  demos.sort((a, b) => a.relHtml.localeCompare(b.relHtml));
+  return demos;
+}
+
+function parseInteractiveDemo(entry, rootDir, ui) {
+  const raw = fs.readFileSync(entry.absPath, 'utf8');
+  const titleM = raw.match(/<title>([\s\S]*?)<\/title>/i);
+  const title = titleM
+    ? titleM[1].replace(/\s*[—–-]\s*mousepad\s*$/i, '').replace(/\s+/g, ' ').trim()
+    : path.basename(entry.relHtml, '.html');
+  const metaVal = name => {
+    const re1 = new RegExp(`<meta\\s+[^>]*name=["']${name}["'][^>]*content=["']([^"']+)["']`, 'i');
+    const re2 = new RegExp(`<meta\\s+[^>]*content=["']([^"']+)["'][^>]*name=["']${name}["']`, 'i');
+    const m = raw.match(re1) || raw.match(re2);
+    return m ? m[1].trim() : '';
+  };
+  const intent = metaVal('mousepad-intent') || metaVal('description') || '';
+  const parentAttr = metaVal('mousepad-parent');
+  let parentRelHtml = null;
+  if (parentAttr && !/^https?:/i.test(parentAttr)) {
+    const absP = path.resolve(path.dirname(entry.absPath), parentAttr.split('#')[0]);
+    parentRelHtml = path.relative(rootDir, absP).replace(/\\/g, '/').replace(/\.md$/i, '.html');
+  }
+  return {
+    absPath: entry.absPath,
+    htmlPath: entry.absPath,
+    relKey: entry.relHtml,
+    relHtml: entry.relHtml,
+    group: 'Demos',
+    title,
+    parentRelHtml,
+    intent,
+    devLoop: '',
+    contrast: '',
+    kind: { code: 'interactive', label: ui.kinds.interactive },
+    isStaticDemo: true
+  };
+}
 
 function discoverDocs(inputTarget, outHtmlArg) {
   const isDirMode = fs.statSync(inputTarget).isDirectory();
@@ -149,13 +203,23 @@ export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null
     }
   }
 
-  if (explicitLinks === 0 && nodes.length > 1) {
-    const autoRoot =
-      (indexDoc && nodeMap.get(indexDoc.relHtml)) ||
-      nodes.find(n => n.relMd.toLowerCase() === 'overview.md') ||
-      nodes[0];
+  const autoRoot =
+    (indexDoc && nodeMap.get(indexDoc.relHtml)) ||
+    nodes.find(n => n.relMd.toLowerCase() === 'overview.md') ||
+    nodes[0];
+
+  if (explicitLinks === 0 && nodes.length > 1 && autoRoot) {
     for (const n of nodes) {
       if (n.id !== autoRoot.id) n.parentId = autoRoot.id;
+    }
+  } else if (autoRoot) {
+    // Attach standalone demos/*.html without explicit mousepad-parent under root
+    for (const d of docs) {
+      if (!d.isStaticDemo) continue;
+      const child = nodeMap.get(d.relHtml);
+      if (child && !child.parentId && child.id !== autoRoot.id) {
+        child.parentId = autoRoot.id;
+      }
     }
   }
 
@@ -282,13 +346,20 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, la
     return { ...d, relHtml, rootPrefix, warnings, refDrift };
   });
 
-  const multiPage = docs.length > 1;
-  const indexDoc = multiPage ? (docs.find(d => d.relKey.toLowerCase() === 'index.md') || null) : null;
+  const isDirMode = fs.statSync(absTarget).isDirectory();
   const bookLang = lang || (docs[0] && docs[0].lang) || 'ko';
+  const bookUi = getUiStrings(bookLang);
+  const demoNodes = isDirMode
+    ? discoverInteractiveDemos(rootDir, docs.map(d => d.relKey)).map(de => parseInteractiveDemo(de, rootDir, bookUi))
+    : [];
+  const allBookNodes = [...docs, ...demoNodes];
+
+  const multiPage = allBookNodes.length > 1;
+  const indexDoc = multiPage ? (docs.find(d => d.relKey.toLowerCase() === 'index.md') || null) : null;
   let manifest = null;
 
   if (multiPage) {
-    manifest = buildNavManifest(docs, rootDir, indexDoc, bookLang);
+    manifest = buildNavManifest(allBookNodes, rootDir, indexDoc, bookLang);
     const navPath = path.join(rootDir, 'nav.js');
     const navSource = buildBookNavScript(manifest);
     fs.writeFileSync(navPath, navSource, 'utf8');

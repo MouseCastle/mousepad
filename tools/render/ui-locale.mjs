@@ -74,7 +74,8 @@ const UI_STRINGS = {
       concept: '원리',
       recipe: '레시피',
       reference: '레퍼런스',
-      analysis: '분석'
+      analysis: '분석',
+      interactive: '인터랙티브'
     },
     nav: {
       trailAria: '탐구 경로',
@@ -173,7 +174,8 @@ const UI_STRINGS = {
       concept: 'Concept',
       recipe: 'Recipe',
       reference: 'Reference',
-      analysis: 'Analysis'
+      analysis: 'Analysis',
+      interactive: 'Interactive'
     },
     nav: {
       trailAria: 'Reading trail',
