@@ -206,10 +206,13 @@ export class SvgCanvas {
   // -------------------------------------------------------------------------
   // Basic Vector Geometry
   // -------------------------------------------------------------------------
-  line(x1, y1, x2, y2, { color = PALETTE.border, w = 1.2, dash = false, opacity = 1 } = {}) {
+  line(x1, y1, x2, y2, { color = PALETTE.border, w = 1.2, dash = false, opacity = 1, track = true, ownTextIdx = -1 } = {}) {
     const da = dash ? (typeof dash === 'string' ? ` stroke-dasharray="${dash}"` : ' stroke-dasharray="5,4"') : '';
     const op = opacity < 1 ? ` opacity="${opacity}"` : '';
     this.els.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="${w}"${da}${op}/>`);
+    if (track) {
+      this._segments.push({ x1, y1, x2, y2, ownTextIdx, kind: 'line' });
+    }
   }
 
   circle(cx, cy, r, { fill = PALETTE.bg, edge = PALETTE.blueEdge, lw = 1.5, dash = false, opacity = 1, label = '', labelColor = PALETTE.bg, size = 11.5, bold = true } = {}) {
@@ -242,11 +245,17 @@ export class SvgCanvas {
     this.els.push(`<polygon points="${pStr}" fill="${fill}" stroke="${st}" stroke-width="${lw}" stroke-linejoin="round"${da}${op}/>`);
   }
 
-  polyline(pts, { color = PALETTE.slate, w = 1.5, dash = false, opacity = 1 } = {}) {
+  polyline(pts, { color = PALETTE.slate, w = 1.5, dash = false, opacity = 1, track = true, ownTextIdx = -1 } = {}) {
     const pStr = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
     const da = dash ? ' stroke-dasharray="5,4"' : '';
     const op = opacity < 1 ? ` opacity="${opacity}"` : '';
     this.els.push(`<polyline points="${pStr}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"${da}${op}/>`);
+    if (track) {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+        this._segments.push({ x1, y1, x2, y2, ownTextIdx, kind: 'polyline' });
+      }
+    }
   }
 
   path(d, { fill = 'none', color = PALETTE.slate, w = 1.6, dash = false, opacity = 1 } = {}) {
@@ -377,7 +386,7 @@ export class SvgCanvas {
     }
 
     if (leader) {
-      this.line(lStart[0], lStart[1], lEnd[0], lEnd[1], { color: PALETTE.grayEdge, w: 1.0 });
+      this.line(lStart[0], lStart[1], lEnd[0], lEnd[1], { color: PALETTE.grayEdge, w: 1.0, track: false });
     }
     this.text(lx, ly, label, { size, color, bold: true, align, w: tw });
     if (sublabel) {
@@ -401,7 +410,7 @@ export class SvgCanvas {
       anchorX = targetX < tb.l ? tb.l - 5 : (targetX > tb.r ? tb.r + 5 : tb.cx);
       anchorY = tb.cy;
     }
-    this.polyline([[anchorX, anchorY], [targetX, targetY]], { color: PALETTE.grayEdge, w: 1.0 });
+    this.polyline([[anchorX, anchorY], [targetX, targetY]], { color: PALETTE.grayEdge, w: 1.0, track: false });
     this._segments.push({ x1: anchorX, y1: anchorY, x2: targetX, y2: targetY, ownTextIdx, kind: 'leader' });
     this.els.push(`<circle cx="${targetX.toFixed(1)}" cy="${targetY.toFixed(1)}" r="3.2" fill="${dotColor}"/>`);
     return tb;
@@ -415,20 +424,20 @@ export class SvgCanvas {
     const s = size / 2;
     this.els.push(`<g opacity="${opacity}">`);
     if (kind === 'linear') {
-      this.line(cx - s, cy, cx + s, cy, { color, w: 1.8 });
+      this.line(cx - s, cy, cx + s, cy, { color, w: 1.8, track: false });
       [-s, 0, s].forEach(dx => this.els.push(`<circle cx="${(cx + dx).toFixed(1)}" cy="${cy.toFixed(1)}" r="3.2" fill="${color}"/>`));
     } else if (kind === 'tree') {
       const lx = cx - s, mx = cx, rx = cx + s;
-      this.polyline([[lx, cy], [mx, cy - s * 0.55], [rx, cy - s * 0.85]], { color, w: 1.5 });
-      this.polyline([[mx, cy - s * 0.55], [rx, cy - s * 0.25]], { color, w: 1.5 });
-      this.polyline([[lx, cy], [mx, cy + s * 0.55], [rx, cy + s * 0.25]], { color, w: 1.5 });
-      this.polyline([[mx, cy + s * 0.55], [rx, cy + s * 0.85]], { color, w: 1.5 });
+      this.polyline([[lx, cy], [mx, cy - s * 0.55], [rx, cy - s * 0.85]], { color, w: 1.5, track: false });
+      this.polyline([[mx, cy - s * 0.55], [rx, cy - s * 0.25]], { color, w: 1.5, track: false });
+      this.polyline([[lx, cy], [mx, cy + s * 0.55], [rx, cy + s * 0.25]], { color, w: 1.5, track: false });
+      this.polyline([[mx, cy + s * 0.55], [rx, cy + s * 0.85]], { color, w: 1.5, track: false });
       [[lx, cy], [mx, cy - s * 0.55], [mx, cy + s * 0.55]].forEach(([px, py]) =>
         this.els.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.8" fill="${color}"/>`));
     } else if (kind === 'foldback') {
       const lx = cx - s, rx = cx + s;
       this.path(`M ${lx},${cy} Q ${cx},${cy - s * 0.85} ${rx},${cy}`, { color, w: 1.5 });
-      this.line(lx, cy, rx, cy, { color, w: 1.5 });
+      this.line(lx, cy, rx, cy, { color, w: 1.5, track: false });
       this.path(`M ${lx},${cy} Q ${cx},${cy + s * 0.85} ${rx},${cy}`, { color, w: 1.5 });
       this.els.push(`<circle cx="${lx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.4" fill="${color}"/>`);
       this.els.push(`<circle cx="${rx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.4" fill="${color}"/>`);
@@ -437,7 +446,7 @@ export class SvgCanvas {
       angles.forEach(a => {
         const ex = cx + Math.cos((a * Math.PI) / 180) * s;
         const ey = cy + Math.sin((a * Math.PI) / 180) * s * 0.85;
-        this.line(cx, cy, ex, ey, { color, w: 1.4 });
+        this.line(cx, cy, ex, ey, { color, w: 1.4, track: false });
         this.els.push(`<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="2.6" fill="${PALETTE.bg}" stroke="${color}" stroke-width="1.4"/>`);
       });
       this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="${color}"/>`);
@@ -453,7 +462,7 @@ export class SvgCanvas {
     } else if (kind === 'network') {
       const pts = [[cx - s * 0.75, cy - s * 0.45], [cx + s * 0.7, cy - s * 0.55], [cx + s * 0.8, cy + s * 0.5], [cx - s * 0.65, cy + s * 0.55], [cx, cy]];
       [[0, 1], [1, 2], [2, 3], [3, 0], [0, 4], [1, 4], [2, 4], [3, 4]].forEach(([a, b]) =>
-        this.line(pts[a][0], pts[a][1], pts[b][0], pts[b][1], { color, w: 1.2, opacity: 0.75 }));
+        this.line(pts[a][0], pts[a][1], pts[b][0], pts[b][1], { color, w: 1.2, opacity: 0.75, track: false }));
       pts.forEach(([px, py]) => this.els.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.8" fill="${color}"/>`));
     } else if (kind === 'layers') {
       [-0.55, 0, 0.55].forEach(fy => {
@@ -491,7 +500,7 @@ export class SvgCanvas {
     return names.map((nm, i) => {
       const lx = x + i * (lw + gap);
       this.box(lx, y, lw, headH, nm, { fill: PALETTE.grayFill, edge: PALETTE.border, color: PALETTE.navy, size, bold: true, rx: 6 });
-      this.line(lx + lw / 2, y + headH, lx + lw / 2, y + h, { color: PALETTE.border, w: 1.2, dash: true });
+      this.line(lx + lw / 2, y + headH, lx + lw / 2, y + h, { color: PALETTE.border, w: 1.2, dash: true, track: false });
       return new Box(lx, y + headH, lw, h - headH);
     });
   }
@@ -508,7 +517,7 @@ export class SvgCanvas {
         this.els.push(`<circle cx="${(cx + r).toFixed(1)}" cy="${midY.toFixed(1)}" r="${r}" fill="${col}"/>`);
         cx += r * 2 + 7;
       } else if (kind === 'line' || kind === 'dash') {
-        this.line(cx, midY, cx + 22, midY, { color: col, w: it.w ?? 2.2, dash: kind === 'dash' });
+        this.line(cx, midY, cx + 22, midY, { color: col, w: it.w ?? 2.2, dash: kind === 'dash', track: false });
         cx += 28;
       } else if (kind === 'arrow') {
         this.arrow([[cx, midY], [cx + 24, midY]], { color: col, w: 1.8, dash: Boolean(it.dash) });
@@ -530,10 +539,10 @@ export class SvgCanvas {
   /** Document / file icon with folded corner and interior text lines. */
   docIcon(x, y, w, h, label = '', { fill = PALETTE.bg, edge = PALETTE.slate, fold = 12, size = 11, color = PALETTE.ink } = {}) {
     this.polygon([[x, y], [x + w - fold, y], [x + w, y + fold], [x + w, y + h], [x, y + h]], { fill, edge, lw: 1.2 });
-    this.polyline([[x + w - fold, y], [x + w - fold, y + fold], [x + w, y + fold]], { color: edge, w: 1.0 });
+    this.polyline([[x + w - fold, y], [x + w - fold, y + fold], [x + w, y + fold]], { color: edge, w: 1.0, track: false });
     for (let k = 0; k < 3; k++) {
       const ly = y + fold + 9 + k * 9;
-      if (ly < y + h - 22) this.line(x + 10, ly, x + w - (k === 2 ? 22 : 10), ly, { color: PALETTE.border, w: 1.4 });
+      if (ly < y + h - 22) this.line(x + 10, ly, x + w - (k === 2 ? 22 : 10), ly, { color: PALETTE.border, w: 1.4, track: false });
     }
     if (label) this.ctext(x + w / 2, y + h - 18, label, { size, color, bold: true, track: false });
     return new Box(x, y, w, h);
@@ -566,6 +575,277 @@ export class SvgCanvas {
       ry += 24;
     });
     return new Box(x, y, w, h);
+  }
+
+  // -------------------------------------------------------------------------
+  // Architecture, Compute-Graph & Tensor Primitives (Shape-Carries-Meaning)
+  // -------------------------------------------------------------------------
+
+  /** Circular operator badge (+, ×, ⊙, σ, N, ⊤) distinct from generic data points. */
+  opNode(cx, cy, op, {
+    r = 13, fill = PALETTE.bg, edge = PALETTE.navy, color = PALETTE.navy,
+    size = 14, lw = 1.6, label = '', labelPos = 'below', labelSize = 11, labelColor = PALETTE.sub
+  } = {}) {
+    this.els.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" stroke="${edge}" stroke-width="${lw}"/>`);
+    this.els.push(`<text x="${cx.toFixed(1)}" y="${(cy + size * 0.35).toFixed(1)}" font-family="${FONT_SANS}" font-size="${size}" font-weight="700" fill="${color}" text-anchor="middle">${escXml(op)}</text>`);
+    const b = new Box(cx - r, cy - r, r * 2, r * 2);
+    this._checkBounds(b, `opNode "${op}"`);
+    if (label) {
+      const tw = estimateTextWidth(label, labelSize);
+      const ly = labelPos === 'above' ? cy - r - labelSize * 1.45 : cy + r + 5;
+      this.text(cx - tw / 2, ly, label, { size: labelSize, color: labelColor, bold: true, align: 'c', w: tw });
+    }
+    return b;
+  }
+
+  /**
+   * 2D Matrix / Tile Grid (Attention scores, Causal -∞ mask, GPU shared-memory banks, KV cache blocks).
+   */
+  tensorGrid(x, y, rows, cols, {
+    cell = 24, gap = 2, fill = PALETTE.bg,
+    activeFill = PALETTE.blueFill, activeEdge = PALETTE.blueEdge,
+    maskFill = PALETTE.grayFill, maskChar = '-∞', causalMask = false,
+    intensities = null, hlRow = -1, hlCol = -1, hlCells = null,
+    labels = null, title = '', rowLabels = null, colLabels = null,
+    size = 10.5, rx = 3
+  } = {}) {
+    const hlSet = new Set((hlCells || []).map(([r, c]) => `${r},${c}`));
+    const totalW = cols * cell;
+    const totalH = rows * cell;
+    const b = new Box(x, y, totalW, totalH);
+    this._checkBounds(b, `tensorGrid "${title || `${rows}x${cols}`}"`);
+
+    if (title) {
+      this.ctext(x + totalW / 2, y - Math.max(MIN_FONT_PX, size) * 1.55, title, { size: Math.max(MIN_FONT_PX, size), color: PALETTE.navy, bold: true });
+    }
+    if (colLabels) {
+      for (let c = 0; c < Math.min(cols, colLabels.length); c++) {
+        this.ctext(x + c * cell + cell / 2, y - 14, String(colLabels[c]), { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, track: false });
+      }
+    }
+    if (rowLabels) {
+      for (let r = 0; r < Math.min(rows, rowLabels.length); r++) {
+        this.text(x - 36, y + r * cell + (cell - MIN_FONT_PX) / 2 - 1, String(rowLabels[r]), { size: MIN_FONT_PX, color: PALETTE.muted, align: 'r', w: 30, mono: true, track: false });
+      }
+    }
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cx = x + c * cell + gap / 2;
+        const cy = y + r * cell + gap / 2;
+        const cw = Math.max(4, cell - gap);
+        const isMasked = causalMask && c > r;
+        const isHl = !isMasked && (
+          hlSet.has(`${r},${c}`) ||
+          (hlRow === r && hlCol === -1) ||
+          (hlCol === c && hlRow === -1) ||
+          (hlRow === r && hlCol === c)
+        );
+        const intensity = !isMasked && intensities && intensities[r] && typeof intensities[r][c] === 'number'
+          ? Math.max(0, Math.min(1, intensities[r][c]))
+          : null;
+
+        let cellFill = isMasked ? maskFill : (isHl ? activeFill : fill);
+        let cellStroke = isHl ? activeEdge : PALETTE.border;
+        let cellLw = isHl ? 1.5 : 0.9;
+        let fillOp = '';
+        if (intensity !== null) {
+          cellFill = activeEdge;
+          fillOp = ` fill-opacity="${(0.10 + intensity * 0.72).toFixed(2)}"`;
+        }
+        this.els.push(
+          `<rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${cw.toFixed(1)}" height="${cw.toFixed(1)}" rx="${rx}" fill="${cellFill}"${fillOp} stroke="${cellStroke}" stroke-width="${cellLw}"/>`
+        );
+        const cellText = isMasked ? maskChar : (labels && labels[r] && labels[r][c] !== undefined ? String(labels[r][c]) : '');
+        if (cellText) {
+          const tc = isMasked ? PALETTE.muted : (intensity !== null && intensity > 0.62 ? PALETTE.bg : (isHl ? PALETTE.navy : PALETTE.ink));
+          this.els.push(
+            `<text x="${(cx + cw / 2).toFixed(1)}" y="${(cy + cw / 2 + size * 0.34).toFixed(1)}" font-family="${FONT_MONO}" font-size="${size}" font-weight="${isHl ? 700 : 500}" fill="${tc}" text-anchor="middle">${escXml(cellText)}</text>`
+          );
+        }
+      }
+    }
+    return b;
+  }
+
+  /**
+   * Dimension-encoding 1D/2D tensor slab (pairs cleanly with projectionRibbon & curvedFlow).
+   * Supports optional `segments` (e.g. `['Q', 'K', 'V']` or `[{ label, ratio, fill, edge }]`).
+   */
+  tensorSlab(x, y, w, h, {
+    fill = PALETTE.blueFill, edge = PALETTE.blueEdge, color = PALETTE.navy,
+    label = '', sublabel = '', segments = null, orientation = 'v',
+    rx = 5, lw = 1.3, size = 11.5, subSize = 11
+  } = {}) {
+    const b = new Box(x, y, w, h);
+    this._checkBounds(b, `tensorSlab "${stripInlineMarks(label).slice(0, 16)}"`);
+
+    if (Array.isArray(segments) && segments.length > 0) {
+      const normSegs = segments.map(s => (typeof s === 'string' ? { label: s, ratio: 1 } : { ratio: 1, ...s }));
+      const total = normSegs.reduce((acc, s) => acc + (s.ratio || 1), 0) || 1;
+      let cursor = orientation === 'h' ? x : y;
+      normSegs.forEach((seg, idx) => {
+        const frac = (seg.ratio || 1) / total;
+        const sw = orientation === 'h' ? w * frac : w;
+        const sh = orientation === 'h' ? h : h * frac;
+        const sx = orientation === 'h' ? cursor : x;
+        const sy = orientation === 'h' ? y : cursor;
+        const sr = (idx === 0 || idx === normSegs.length - 1) ? rx : 0;
+        this.els.push(
+          `<rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${sw.toFixed(1)}" height="${sh.toFixed(1)}" rx="${sr}" fill="${seg.fill || fill}" stroke="${seg.edge || edge}" stroke-width="${lw}"/>`
+        );
+        if (seg.label) {
+          const th = size * 0.92;
+          this.text(sx + 3, sy + (sh - th) / 2, seg.label, { size, color: seg.color || color, bold: true, align: 'c', w: Math.max(8, sw - 6), track: false });
+        }
+        cursor += orientation === 'h' ? sw : sh;
+      });
+    } else {
+      this.els.push(
+        `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${rx}" fill="${fill}" stroke="${edge}" stroke-width="${lw}"/>`
+      );
+      if (label) {
+        const lines = String(label).split('\n');
+        const th = (lines.length - 1) * size * 1.35 + size * 0.9;
+        this.text(x + 4, y + (h - th) / 2, label, { size, color, bold: true, align: 'c', w: Math.max(8, w - 8), track: false });
+      }
+    }
+    if (sublabel) {
+      this.ctext(x + w / 2, y + h + 5, sublabel, { size: Math.max(MIN_FONT_PX, subSize), color: PALETTE.muted, mono: true });
+    }
+    return b;
+  }
+
+  /**
+   * Light architectural stage container with compact top-left tag header.
+   * Use for ML/system pipeline stages instead of misusing scatterZone ovals.
+   */
+  stageFrame(x, y, w, h, title = '', {
+    fill = PALETTE.grayFill, fillOpacity = 0.45, edge = PALETTE.border,
+    tagFill = PALETTE.bg, tagColor = PALETTE.navy, rx = 10, lw = 1.2, dash = false, size = 11
+  } = {}) {
+    const da = dash ? ' stroke-dasharray="5,4"' : '';
+    this.els.push(
+      `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${rx}" fill="${fill}" fill-opacity="${fillOpacity}" stroke="${edge}" stroke-width="${lw}"${da}/>`
+    );
+    const b = new Box(x, y, w, h);
+    this._checkBounds(b, `stageFrame "${title.slice(0, 18)}"`);
+    if (title) {
+      const sz = Math.max(MIN_FONT_PX, size);
+      const tw = estimateTextWidth(title, sz) + 16;
+      const th = sz + 9;
+      this.els.push(
+        `<rect x="${(x + 10).toFixed(1)}" y="${(y - th / 2).toFixed(1)}" width="${tw.toFixed(1)}" height="${th.toFixed(1)}" rx="5" fill="${tagFill}" stroke="${edge}" stroke-width="1"/>`
+      );
+      this.text(x + 18, y - th / 2 + 4, title, { size: sz, color: tagColor, bold: true, track: true });
+    }
+    return b;
+  }
+
+  /**
+   * Smooth cubic or rounded-orthogonal flow path with arrowhead (residual skips, fan-out/merge, pipelines).
+   * Returns `{ d, pts }` so `flowPulse(flow.d)` can animate directly along the exact path.
+   */
+  curvedFlow(pts, {
+    color = PALETTE.slate, w = 1.8, dash = false, head = true,
+    radius = 12, mode = 'smooth', label = '', lsize = 11, lpos = 0.5, lside = 'above', track = true
+  } = {}) {
+    if (!pts || pts.length < 2) return { d: '', pts: [] };
+    const hl = 8, hw = 4.2;
+    const drawPts = pts.map(p => [p[0], p[1]]);
+    let ux = 0, uy = 0;
+    const [xb, yb] = drawPts[drawPts.length - 1];
+    const [xa, ya] = drawPts[drawPts.length - 2];
+    const endLen = Math.hypot(xb - xa, yb - ya) || 1;
+    ux = (xb - xa) / endLen;
+    uy = (yb - ya) / endLen;
+    if (head) {
+      drawPts[drawPts.length - 1] = [xb - ux * hl, yb - uy * hl];
+    }
+
+    let d = `M ${drawPts[0][0].toFixed(1)},${drawPts[0][1].toFixed(1)}`;
+    if (mode === 'ortho' && drawPts.length >= 3) {
+      for (let i = 1; i < drawPts.length - 1; i++) {
+        const [px, py] = drawPts[i - 1];
+        const [cx, cy] = drawPts[i];
+        const [nx, ny] = drawPts[i + 1];
+        const d1 = Math.hypot(cx - px, cy - py) || 1;
+        const d2 = Math.hypot(nx - cx, ny - cy) || 1;
+        const r = Math.min(radius, d1 / 2, d2 / 2);
+        const ax = cx - ((cx - px) / d1) * r;
+        const ay = cy - ((cy - py) / d1) * r;
+        const bx = cx + ((nx - cx) / d2) * r;
+        const by = cy + ((ny - cy) / d2) * r;
+        d += ` L ${ax.toFixed(1)},${ay.toFixed(1)} Q ${cx.toFixed(1)},${cy.toFixed(1)} ${bx.toFixed(1)},${by.toFixed(1)}`;
+      }
+      const last = drawPts[drawPts.length - 1];
+      d += ` L ${last[0].toFixed(1)},${last[1].toFixed(1)}`;
+    } else {
+      for (let i = 0; i < drawPts.length - 1; i++) {
+        const [x0, y0] = drawPts[i];
+        const [x1, y1] = drawPts[i + 1];
+        const mx = ((x0 + x1) / 2).toFixed(1);
+        d += ` C ${mx},${y0.toFixed(1)} ${mx},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+      }
+    }
+
+    const da = dash ? ' stroke-dasharray="5,4"' : '';
+    this.els.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${da}/>`);
+    if (head) {
+      const px = -uy, py = ux;
+      this.els.push(
+        `<polygon points="${xb.toFixed(1)},${yb.toFixed(1)} ${(xb - ux * hl + px * hw).toFixed(1)},${(yb - uy * hl + py * hw).toFixed(1)} ${(xb - ux * hl - px * hw).toFixed(1)},${(yb - uy * hl - py * hw).toFixed(1)}" fill="${color}"/>`
+      );
+    }
+
+    let ownTextIdx = -1;
+    if (label) {
+      ownTextIdx = this._texts.length;
+      let bestIdx = 0, bestLen = -1;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const segLen = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+        if (segLen > bestLen) { bestLen = segLen; bestIdx = i; }
+      }
+      const [x1, y1] = pts[bestIdx], [x2, y2] = pts[bestIdx + 1];
+      const mx = x1 + (x2 - x1) * lpos;
+      const my = y1 + (y2 - y1) * lpos;
+      const lines = String(label).split('\n');
+      const tw = Math.max(...lines.map(l => estimateTextWidth(l, lsize)));
+      const th = lines.length * lsize * 1.35;
+      if (Math.abs(y1 - y2) <= Math.abs(x1 - x2)) {
+        const ly = lside === 'below' ? my + 5 : my - th - 5;
+        this.text(mx - tw / 2, ly, label, { size: lsize, color, bold: true, align: 'c', w: tw });
+      } else {
+        const lx = lside === 'left' ? mx - tw - 6 : mx + 6;
+        this.text(lx, my - th / 2, label, { size: lsize, color, bold: true, align: lside === 'left' ? 'r' : 'l', w: tw });
+      }
+    }
+    if (track) {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [sx1, sy1] = pts[i], [sx2, sy2] = pts[i + 1];
+        this._segments.push({ x1: sx1, y1: sy1, x2: sx2, y2: sy2, ownTextIdx, kind: 'flow' });
+      }
+    }
+    return { d, pts };
+  }
+
+  /**
+   * SMIL <animateMotion> pulse dot along `pathD`.
+   * Automatically initializes `visibility="hidden"` + `<set>` when begin > 0 to eliminate
+   * the classic SMIL (0,0) origin ghost-dot bug, and stays theme-synced via CSS var colors.
+   */
+  flowPulse(pathD, { color = PALETTE.blue, r = 4, dur = 2.4, begin = 0, repeatCount = 'indefinite', opacity = 0.92 } = {}) {
+    if (!pathD) return;
+    const bAttr = typeof begin === 'number' ? `${begin}s` : String(begin);
+    const dAttr = typeof dur === 'number' ? `${dur}s` : String(dur);
+    const hideInit = begin && begin !== 0 && begin !== '0s' ? ' visibility="hidden"' : '';
+    const revealSet = hideInit ? `<set attributeName="visibility" to="visible" begin="${escXml(bAttr)}"/>` : '';
+    this.els.push(
+      `<circle r="${r}" fill="${color}" stroke="${PALETTE.bg}" stroke-width="1.2" opacity="${opacity}"${hideInit}>` +
+        revealSet +
+        `<animateMotion dur="${escXml(dAttr)}" begin="${escXml(bAttr)}" repeatCount="${escXml(repeatCount)}" path="${escXml(pathD)}"/>` +
+      `</circle>`
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -734,7 +1014,8 @@ export class SvgCanvas {
           const key = `${seg.kind}:${ti}`;
           if (!reportedSegHits.has(key)) {
             reportedSegHits.add(key);
-            this.warnings.push(`${seg.kind} line crosses text: "${this._texts[ti].s}"`);
+            const kindLabel = seg.kind === 'line' ? 'line' : `${seg.kind} line`;
+            this.warnings.push(`${kindLabel} crosses text: "${this._texts[ti].s}"`);
           }
         }
       }

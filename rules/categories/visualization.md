@@ -6,8 +6,12 @@
 
 ## 1. Explanatory Appeal First (Earn Your Visual)
 
-- **Ban text-in-boxes**: If removing borders leaves a plain table or bullet list with equal clarity, do not draw the diagram. Use rectangles only for literal physical boundaries (memory blocks, layers, frames).
-- **Encode with ≥2 visual channels**: Convey meaning via position, bubble radius, curve slope, translucent territories (`scatterZone`), structural mini-glyphs (`glyph`), proportional bars (`propBar`), 2.5D blocks (`isoBlock`), and clean unboxed callouts (`calloutNote` / `dataPoint`).
+- **Shape-Carries-Meaning (no empty text-in-boxes)**: Never draw identical empty boxes holding only a word—if removing borders leaves a plain table or bullet list with equal clarity, do not draw the diagram. Use rectangles **when their geometry encodes information** (tensor dimensions, matrix cells, proportional cost bars, or architectural stage boundaries) instead of forcing every diagram into ovals.
+- **Match primitives to diagram archetype** (prevent oval/box misuse):
+  - **2D Coordinates / Roofline / Trade-off / Distribution**: `scatterZone` + `dataPoint` + `smoothCurve`
+  - **Compute Graphs / ML & System Pipelines** (Transformer, compiler, thread pipelines): `stageFrame` + `tensorSlab` + `tensorGrid` + `projectionRibbon` + `opNode` + `curvedFlow` *(do **not** wrap architecture layers in `scatterZone` ovals)*
+  - **Hardware / Memory Layouts** (caches, registers, bank conflicts, KV blocks): `isoBlock` + `propBar` + `tensorGrid`
+- **Encode with ≥2 visual channels**: Convey meaning via position, dimension/thickness, matrix intensity/masking, bubble radius, curve slope, structural mini-glyphs (`glyph`), and unboxed callouts (`calloutNote`).
 - **1 figure = 1 decisive point**: Keep elements and text lines restrained with generous whitespace; never cram an entire repo directory list into one diagram.
 - **Watch point above**: Place a 1–2 sentence `> **관전 포인트**: ...` *(or `> **Watch Point**: ...`)* callout directly *above* every diagram or interactive stage.
 - **Match archetype to insight**: Pick from `V1–V6` in [`rules/patterns/core.md`](../patterns/core.md) instead of repeating Before/After boxes. Write self-contained labels without cryptic abbreviations.
@@ -30,7 +34,8 @@
 - **Standalone HTML UX** (for custom `<canvas>` sims):
   - Default **Light mode (`data-theme="light"`) + Dark mode toggle** syncing Canvas colors via `readPalette()`.
   - Avoid Box-in-Box nesting; place controls cleanly inside the primary stage anchor.
-  - Provide reader-driven motion controls: `◀ Prev` / `Next ▶`, step slider/selector, and `Play / Pause` via `prepHiDPI()` and `createActiveLoop()`.
+  - Provide reader-driven motion controls: `◀ Prev` / `Next ▶`, step slider/selector, and `Play / Pause` via `prepHiDPI()` and `createActiveLoop()`, and sync Light/Dark persistence via `bindMousepadTheme()`.
+  - **Ban decorative fake animations**: Never sweep translucent scan rectangles across text or pulse elements without data meaning. Every animation must bind directly to a real state or value change (matrix cell weight interpolation, probability bar convergence, token packet travel along `curvedFlow` via `flowPulse()`, or clipped progress tracks).
 - **SVG Geometry & Mandatory Lint (`warnings === 0`)**:
-  - Use dense proportional `viewBox` (`760–960px` wide) and orthogonal routing anchored to `Box.pt()` unless curves/arcs express the concept.
-  - Always inspect `c.render().warnings` and fix every warning before delivery: minimum readable font (`>= 11px`), exact centered text inside shapes, zero box/ellipse border crossing, zero arrow/leader-vs-text intersection, `>= 12px` clearance between shapes/ribbons/arrows, and zero out-of-bounds or overlapping text.
+  - Use dense proportional `viewBox` (`760–960px` wide) and orthogonal or `curvedFlow` routing anchored to `Box.pt()`.
+  - Always inspect `c.render().warnings` and fix every warning before delivery: minimum readable font (`>= 11px`), exact centered text inside shapes, zero box/ellipse border crossing, zero `arrow`/`line`/`polyline`/`curvedFlow`/`leader`-vs-text intersection, `>= 12px` clearance between shapes/ribbons/arrows, and zero out-of-bounds or overlapping text.

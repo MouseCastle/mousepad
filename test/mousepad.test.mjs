@@ -280,6 +280,45 @@ describe('SVG primitives & layout linter', () => {
     const bRes = bad.render();
     assert.ok(bRes.warnings.some(w => /arrow line crosses text: "Innocent bystander"/.test(w)), `Expected arrow-text warning, got: ${bRes.warnings.join('; ')}`);
     assert.ok(bRes.warnings.some(w => /leader line crosses text: "Blocked note target"/.test(w)), `Expected leader-text warning, got: ${bRes.warnings.join('; ')}`);
+
+    // Also catches line() and diagonal polyline() (e.g. Roofline slope) crossing text
+    const roofBad = new SvgCanvas(500, 220, 'roof_bad');
+    roofBad.text(180, 96, 'Roofline label', { size: 12 });
+    roofBad.polyline([[40, 180], [220, 90], [440, 90]]);
+    roofBad.text(320, 142, 'Axis note', { size: 12 });
+    roofBad.line(260, 150, 420, 150);
+    const rRes = roofBad.render();
+    assert.ok(rRes.warnings.some(w => /polyline line crosses text: "Roofline label"/.test(w)), `Expected polyline-text warning, got: ${rRes.warnings.join('; ')}`);
+    assert.ok(rRes.warnings.some(w => /line crosses text: "Axis note"/.test(w)), `Expected line-text warning, got: ${rRes.warnings.join('; ')}`);
+  });
+
+  it('renders architecture primitives (stageFrame, tensorSlab, tensorGrid, opNode, curvedFlow, flowPulse) with 0 warnings', () => {
+    const c = new SvgCanvas(860, 320, 'arch_primitives');
+    c.stageFrame(24, 34, 812, 252, 'Attention Block');
+    const emb = c.tensorSlab(56, 86, 54, 150, { label: 'X', sublabel: '[T, d]' });
+    const qkv = c.tensorSlab(168, 66, 62, 190, { segments: ['Q', 'K', 'V'], sublabel: '[T, 3d_k]' });
+    c.projectionRibbon(emb.r, emb.t, emb.b, qkv.l, qkv.t, qkv.b);
+    const mat = c.tensorGrid(310, 88, 4, 4, {
+      cell: 28,
+      causalMask: true,
+      intensities: [[0.9, 0, 0, 0], [0.4, 0.8, 0, 0], [0.2, 0.3, 0.7, 0], [0.1, 0.2, 0.4, 0.9]],
+      title: 'QK^T / sqrt(d)'
+    });
+    const soft = c.opNode(486, 144, 'σ', { label: 'Softmax' });
+    const add = c.opNode(640, 144, '+', { label: 'Residual' });
+    const f1 = c.curvedFlow([qkv.pt('r', 0.5), mat.pt('l', 0.5)], { mode: 'smooth', color: PALETTE.blue });
+    c.curvedFlow([mat.pt('r', 0.5), soft.pt('l', 0.5)], { mode: 'smooth' });
+    c.curvedFlow([soft.pt('r', 0.5), add.pt('l', 0.5)], { mode: 'smooth' });
+    c.curvedFlow([emb.pt('t', 0.5), [emb.cx, 54], [add.cx, 54], add.pt('t', 0.5)], { mode: 'ortho', dash: true, label: 'skip', lside: 'above' });
+    c.flowPulse(f1.d, { dur: 2.0, begin: 0.6, color: PALETTE.orange });
+
+    const { svg, warnings } = c.render();
+    assert.equal(warnings.length, 0, `Expected 0 warnings on architecture diagram, got: ${warnings.join('; ')}`);
+    assert.match(svg, /Attention Block/);
+    assert.match(svg, /-∞/);
+    assert.match(svg, /visibility="hidden"/, 'flowPulse with begin > 0 must start hidden to avoid (0,0) ghost dot');
+    assert.match(svg, /<set attributeName="visibility" to="visible" begin="0\.6s"\/>/);
+    assert.match(svg, /<animateMotion /);
   });
 });
 
