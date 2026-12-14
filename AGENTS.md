@@ -13,7 +13,7 @@ Before authoring a document, follow this order:
 2. **Load core & language rules**: Read [`rules/00-core.md`](./rules/00-core.md) and the matching copy-editing rule ([`rules/language/ko.md`](./rules/language/ko.md) or [`rules/language/en.md`](./rules/language/en.md)).
 3. **Load matching category & pattern rules**: Load only the needed category rules (`rules/categories/`) and composable patterns ([`rules/patterns/core.md`](./rules/patterns/core.md) + category pattern). Vary patterns across chapters so documents never feel templated. (`templates/` are optional skeletons.)
 4. **Use built-in visual & render tools**: When adding diagrams, interactive sims, or responsive HTML, read [`rules/categories/visualization.md`](./rules/categories/visualization.md) and use `tools/visual/svg-primitives.mjs`, `tools/visual/canvas-primitives.js`, and `tools/render/md-to-html.mjs`.
-5. **Self-verify**: Audit the finished output against [`checklists/quality-gate.md`](./checklists/quality-gate.md) and the language copy-editing rule before delivery.
+5. **Self-verify**: Audit the finished output against [`checklists/quality-gate.md`](./checklists/quality-gate.md) and the language copy-editing rule before delivery (run `md-to-html.mjs --strict`, plus `--repo <path>` when citing source code).
 
 ### First-Run Smoke Check
 - If `mousepad` was auto-loaded without a concrete topic yet (or the user asked to verify installation), briefly offer a 1-shot Monty Hall Hello World guide + convergence simulator and run it only after confirmation.

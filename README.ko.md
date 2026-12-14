@@ -33,23 +33,37 @@ npm test
 ### Markdown → 오프라인 HTML / 증분 서적 변환
 
 ```bash
-# 단일 문서 -> 독립 오프라인 HTML (다언어 구문 강조 · 코드 복사 · 오프라인 수식 · 확대 SVG · 원문 MD 복사)
-node tools/render/md-to-html.mjs path/to/overview.md
+# 단일 문서 -> 독립 오프라인 HTML (한/영 UI 자동 감지 · 다언어 구문 강조 · 오프라인 수식 · 다크 동기화 SVG · 원문 MD 복사)
+node tools/render/md-to-html.mjs path/to/overview.md --strict
 
-# 증분 서적 폴더 -> 독립 HTML + 공유 nav.js (최대 5계층 드래그 트리 · 읽음 추적 · 문서 성격 배지) + llms.txt
-node tools/render/md-to-html.mjs path/to/handbook-dir
+# 증분 서적 폴더 -> 독립 HTML + 공유 nav.js (5계층 드래그 트리 · 읽음/헷갈림 필터) + llms.txt
+node tools/render/md-to-html.mjs path/to/handbook-dir --strict
+
+# UI 로케일 수동 지정 (기본값은 문서 언어 자동 감지)
+node tools/render/md-to-html.mjs path/to/overview.md --lang en
+
+# 코드 분석 문서: 원본 레포 대조 드리프트 검증(읽기 전용) 또는 빈 #ref-* 자동 발췌·줄번호 시프트 동기화
+node tools/render/md-to-html.mjs path/to/handbook-dir --repo path/to/target-repo --strict
+node tools/render/md-to-html.mjs path/to/handbook-dir --repo path/to/target-repo --sync-refs --strict
 ```
+
+## 주요 기능
+
+- **무의존성 오프라인 HTML & 증분 서적**: `ko`/`en` UI 자동 전환, 다언어 구문 강조(Python, JS/TS, C/C++, CUDA, Rust, Go, C#, GDScript, Bash, SQL), 오프라인 TeX 수식, 2단계 중첩 리스트, 원문 MD 복사, 공유 5계층 `nav.js` 및 `llms.txt`(`Dev-Loop`·`Contrast` 메타 색인 포함).
+- **기계적 품질 게이트 & `#ref-*` 자동 동기화**: `--strict`로 깨진 `#ref-*`/`#term-*`/상대 `.md` 링크, 미참조 정의, `[TBD]`·메타 라벨 잔존을 자동 검출하고, `--repo` + `--sync-refs`로 원본 대비 드리프트(`LINE_DRIFT`, `CONTENT_DRIFT`, `MISSING_FILE`) 검증·빈 코드 펜스 자동 발췌·본문/팝업 줄번호 동시 시프트를 수행합니다.
+- **능동 각인 레이어 (차분한 교과서 UX 유지)**: 순수 마크다운 `<details><summary>예측: ...</summary>` 블록을 예측 카드로 승격(`이해함`/`헷갈림` `localStorage` 저장), 하단 3트랙 프롬프트 카드(심화·확장·인출/파괴 검증), 다음 에이전트 세션용 `학습 메모 복사` 버튼, `nav.js`의 `헷갈림만` 필터를 제공합니다.
+- **다크 모드 동기화 SVG & 레이아웃 린터**: `svg-primitives.mjs`가 CSS 변수 + 라이트 Hex 폴백을 출력해 인라인 SVG는 다크 모드와 자동 동기화되고 독립 `.svg` 파일은 라이트 톤을 유지하며, 텍스트 겹침·타원 경계 침범·화살표/지시선-텍스트 교차를 자동 검출합니다.
 
 ## 구성 요소
 
 | 영역 | 경로 | 역할 |
 | :--- | :--- | :--- |
-| **핵심 프로토콜** | [`AGENTS.md`](./AGENTS.md), [`rules/00-core.md`](./rules/00-core.md) | 독자 수준 3층계 자동 추정, 논리적 빌드업, 정보 밀도 하한선, 증분형 서적 구성 규약 |
+| **핵심 프로토콜** | [`AGENTS.md`](./AGENTS.md), [`rules/00-core.md`](./rules/00-core.md) | 독자 수준 3층계 자동 추정, 논리적 빌드업, 정보 밀도 하한선, 예측/대조 각인, 증분형 서적 규약 |
 | **분류별 규칙** | [`rules/categories/`](./rules/categories/) | 3대 축(SW: 코드 분석·라이브러리/언어 / 공학 / 일반 개념·창작) + 횡단 시각화 규칙 |
-| **조합형 구성 패턴** | [`rules/patterns/`](./rules/patterns/) | 전개 아크(`A1–A5`), 강화 블록(`R1–R5`), 시각 아키타입(`V1–V6`) 및 분류별 패턴(`C1–C5`, `L1–L6`, `E1–E5`, `G1–G5`) |
+| **조합형 구성 패턴** | [`rules/patterns/`](./rules/patterns/) | 전개 아크(`A1–A5`), 강화 블록(`R1–R5`), 시각 아키타입(`V1–V6`) 및 분류별 패턴(`C1–C6`, `L1–L6`, `E1–E5`, `G1–G5`) |
 | **언어별 윤문** | [`rules/language/`](./rules/language/) | 한국어([`ko.md`](./rules/language/ko.md)) · 영문([`en.md`](./rules/language/en.md)) 기술 문서 윤문 기준 |
-| **시각화 · 렌더링 도구** | [`tools/`](./tools/) | 비-박스 SVG + 자동 린터(`tools/visual/svg-primitives.mjs`), HiDPI Canvas(`tools/visual/canvas-primitives.js`), 모듈형 오프라인 HTML·서적 트리 렌더러(`tools/render/`) |
-| **품질 게이트 · 회귀 테스트** | [`checklists/quality-gate.md`](./checklists/quality-gate.md), [`test/`](./test/) | 제출 전 자가 검증 체크리스트 및 무의존성 `npm test` 회귀 테스트 |
+| **시각화 · 렌더링 도구** | [`tools/`](./tools/) | 다크 동기화 비-박스 SVG + 린터(`tools/visual/svg-primitives.mjs`), HiDPI Canvas(`tools/visual/canvas-primitives.js`), 오프라인 HTML·서적 트리·`#ref-*` 동기화(`tools/render/`) |
+| **품질 게이트 · 회귀 테스트** | [`checklists/quality-gate.md`](./checklists/quality-gate.md), [`test/`](./test/) | 제출 전 자가 검증 체크리스트, `--strict` 자동 검증 및 무의존성 `npm test` 회귀 테스트 |
 | **패키징 · 배포** | [`export/`](./export/README.md) | Skill(`SKILL.md`) · Plugin(`plugin.json`) 변환 및 링크·SSOT·구문 자동 검증 |
 
 ## 지원 에이전트 플랫폼

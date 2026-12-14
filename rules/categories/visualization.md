@@ -14,7 +14,7 @@
 
 ## 2. Color & Accessibility
 
-- **White-base + tone-mapped 4-role palette**: Match perceptual luminance across roles—Primary Blue (`#0B6E99`), Structural Teal (`#0F766E`), Deep-Dive Plum (`#5B4B8A`), Caution/Constraint Amber-Orange (`#C2590A`), Navy anchor (`#13294B`). No garish primaries.
+- **Theme-synced 4-role mineral palette**: Match perceptual luminance across roles—Primary Blue (`#0B6E99`), Structural Teal (`#0F766E`), Deep-Dive Plum (`#5B4B8A`), Caution/Constraint Amber-Orange (`#C2590A`), Navy anchor (`#13294B`). `svg-primitives.mjs` emits CSS variables with light-mode Hex fallbacks (`var(--bg, #FFFFFF)`, etc.) so inline SVGs sync with HTML Dark mode while standalone `.svg` files stay white-base.
 - **Red-green colorblind safe**: Never separate meaning by green vs red alone. Contrast Blue/Teal vs Orange/Amber + luminance difference, and always pair color with text labels, numbers, or solid/dashed patterns.
 
 ## 3. Static SVG vs Dynamic `<canvas>` Selection
@@ -33,4 +33,4 @@
   - Provide reader-driven motion controls: `◀ Prev` / `Next ▶`, step slider/selector, and `Play / Pause` via `prepHiDPI()` and `createActiveLoop()`.
 - **SVG Geometry & Mandatory Lint (`warnings === 0`)**:
   - Use dense proportional `viewBox` (`760–960px` wide) and orthogonal routing anchored to `Box.pt()` unless curves/arcs express the concept.
-  - Always inspect `c.render().warnings` and fix every warning before delivery: minimum readable font (`>= 11px`), exact centered text inside shapes, zero box/ellipse border crossing, `>= 12px` clearance between shapes/ribbons/arrows, zero out-of-bounds or overlapping text.
+  - Always inspect `c.render().warnings` and fix every warning before delivery: minimum readable font (`>= 11px`), exact centered text inside shapes, zero box/ellipse border crossing, zero arrow/leader-vs-text intersection, `>= 12px` clearance between shapes/ribbons/arrows, and zero out-of-bounds or overlapping text.

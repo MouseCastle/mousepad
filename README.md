@@ -31,23 +31,37 @@ npm test
 ### Render Markdown to Offline HTML / Incremental Book
 
 ```bash
-# Single document -> standalone offline HTML (syntax highlighting, TeX math, SVG zoom, Copy MD)
-node tools/render/md-to-html.mjs path/to/overview.md
+# Single document -> standalone offline HTML (auto ko/en UI, syntax highlighting, TeX math, dark-synced SVG zoom, Copy MD)
+node tools/render/md-to-html.mjs path/to/overview.md --strict
 
-# Folder of linked docs -> independent HTML pages + shared nav.js (5-level draggable tree) + llms.txt
-node tools/render/md-to-html.mjs path/to/handbook-dir
+# Folder of linked docs -> independent HTML pages + shared nav.js (5-level draggable tree + Fuzzy filter) + llms.txt
+node tools/render/md-to-html.mjs path/to/handbook-dir --strict
+
+# Force UI locale when needed (auto-detected by default)
+node tools/render/md-to-html.mjs path/to/overview.md --lang en
+
+# Code analysis docs: verify #ref-* citations against source repo (read-only) or hydrate/shift them automatically
+node tools/render/md-to-html.mjs path/to/handbook-dir --repo path/to/target-repo --strict
+node tools/render/md-to-html.mjs path/to/handbook-dir --repo path/to/target-repo --sync-refs --strict
 ```
+
+## Key Capabilities
+
+- **Zero-dependency Offline HTML & Incremental Book**: Auto-detected `ko`/`en` UI chrome, multi-language syntax highlighting (Python, JS/TS, C/C++, CUDA, Rust, Go, C#, GDScript, Bash, SQL), offline TeX math, 2-level nested lists, Copy Markdown, shared 5-level `nav.js`, and `llms.txt` agent index (with `Dev-Loop` & `Contrast` metadata).
+- **Mechanical Quality Gate & Live `#ref-*` Sync**: `--strict` catches broken `#ref-*`/`#term-*`/relative `.md` links, unused definitions, and leftover `[TBD]`/meta-labels; `--repo` + `--sync-refs` detects bit-rot (`LINE_DRIFT`, `CONTENT_DRIFT`, `MISSING_FILE`), hydrates empty code fences directly from source, and shifts both `<summary>` and inline body line numbers automatically.
+- **Active Retention Layer (Zero LMS Bloat)**: Pure-Markdown `<details><summary>Predict: ...</summary>` blocks upgrade into calm predict-before-reveal cards (`Got it` / `Fuzzy` in `localStorage`), paired with 3-track follow-up prompt cards (Deep Dive, Extension, Retrieval / Break-It), a `Copy Review Note` agent handoff button, and a `Fuzzy only` book-tree filter.
+- **Dark-Synced Non-Box SVGs & Layout Linter**: `svg-primitives.mjs` emits CSS variables with light-mode Hex fallbacks (syncing inline SVGs with Dark mode while keeping standalone `.svg` files crisp) and flags text overlaps, out-of-bounds, ellipse crossings, and arrow/leader-vs-text intersections.
 
 ## Components
 
 | Area | Path | Role |
 | :--- | :--- | :--- |
-| **Core Protocol** | [`AGENTS.md`](./AGENTS.md), [`rules/00-core.md`](./rules/00-core.md) | 3-tier implicit reader inference, logical build-up, Depth Floor, incremental book chain protocol |
+| **Core Protocol** | [`AGENTS.md`](./AGENTS.md), [`rules/00-core.md`](./rules/00-core.md) | 3-tier implicit reader inference, logical build-up, Depth Floor, predict/contrast retention, incremental book chain |
 | **Category Rules** | [`rules/categories/`](./rules/categories/) | 3 pillars (`code-analysis`, `library-study`, `engineering`, `general-study`) + cross-cutting `visualization` |
-| **Composable Patterns** | [`rules/patterns/`](./rules/patterns/) | Narrative arcs (`A1–A5`), reinforcement blocks (`R1–R5`), visual archetypes (`V1–V6`), and category patterns (`C1–C5`, `L1–L6`, `E1–E5`, `G1–G5`) |
+| **Composable Patterns** | [`rules/patterns/`](./rules/patterns/) | Narrative arcs (`A1–A5`), reinforcement blocks (`R1–R5`), visual archetypes (`V1–V6`), and category patterns (`C1–C6`, `L1–L6`, `E1–E5`, `G1–G5`) |
 | **Copy-Editing** | [`rules/language/`](./rules/language/) | Korean ([`ko.md`](./rules/language/ko.md)) and English ([`en.md`](./rules/language/en.md)) technical prose discipline |
-| **Visual & Render Tools** | [`tools/`](./tools/) | Non-box SVG primitives + layout linter (`tools/visual/svg-primitives.mjs`), HiDPI Canvas helpers (`tools/visual/canvas-primitives.js`), modular offline HTML & book-tree renderer (`tools/render/`) |
-| **Quality Gate & Tests** | [`checklists/quality-gate.md`](./checklists/quality-gate.md), [`test/`](./test/) | Pre-delivery self-audit checklist and zero-dependency `npm test` regression suite |
+| **Visual & Render Tools** | [`tools/`](./tools/) | Dark-synced non-box SVG primitives + layout linter (`tools/visual/svg-primitives.mjs`), HiDPI Canvas (`tools/visual/canvas-primitives.js`), offline HTML/book renderer & `#ref-*` sync (`tools/render/`) |
+| **Quality Gate & Tests** | [`checklists/quality-gate.md`](./checklists/quality-gate.md), [`test/`](./test/) | Pre-delivery self-audit checklist, `--strict` mechanical checks, and zero-dependency `npm test` regression suite |
 | **Packaging** | [`export/`](./export/README.md) | Automated Skill & Plugin exporters with link, SSOT, and JS syntax integrity checks |
 
 ## Supported Agent Platforms
