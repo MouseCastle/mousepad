@@ -19,6 +19,6 @@
 
 - Pin code references as `` [`path/file.ext:line`](#ref-id) `` and link terms via `[Term](#term-id)`.
 - Define reference snippets at the bottom under `## 참조 코드` / `## Reference Code`:
-  - `<a id="ref-id"></a>` followed by `<details><summary><code>path:line</code> — Title</summary>` + fenced block (` ```lang start=N highlight=a,b `) + `[↑ Back](#top)`.
-- Render paired offline HTML via `node tools/render/md-to-html.mjs <input.md|dir> --strict` (auto-builds floating code popups, popovers, print appendix, and fails on broken `#ref-*`/`#term-*`/`.md` links or unfinished markers).
+  - `<a id="ref-id"></a>` followed by `<details><summary><code>path:start-end</code> — Title</summary>` + fenced block (` ```lang start=N highlight=a,b `) + `[↑ Back](#top)`.
+  - **Zero-copy hydration & drift prevention**: You may leave the fenced block empty (or verify existing snippets) and run `node tools/render/md-to-html.mjs <input.md|dir> --repo <repo-path> --sync-refs --strict` to populate snippets from source, track shifted line ranges, and fail on missing/drifted citations.
 - Use Markdown tables for directory/module listings; reserve SVGs ([`visualization.md`](./visualization.md)) for one decisive visual insight (data shape transforms, state ownership split, fast-path vs fallback).

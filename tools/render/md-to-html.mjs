@@ -15,6 +15,7 @@ import { parseDocument } from './md-parser.mjs';
 import { renderHtmlPage } from './html-template.mjs';
 import { buildBookNavScript } from './book-nav-runtime.mjs';
 import { getUiStrings } from './ui-locale.mjs';
+import { verifyRefsAgainstRepo, syncRefsInFile } from './ref-sync.mjs';
 
 const GROUP_ORDER = ['Overview', 'Architecture', 'Guide', 'Concepts'];
 const GROUP_LABELS = {
@@ -232,21 +233,49 @@ export function buildLlmsTxt(manifest, rootDir) {
   return lines.join('\n');
 }
 
-export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, lang = null, strict = false } = {}) {
+export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, lang = null, strict = false, repo = null, syncRefs = false } = {}) {
   const absTarget = path.resolve(targetPath);
   if (!fs.existsSync(absTarget)) {
     throw new Error(`Input path not found: ${absTarget}`);
+  }
+  if (syncRefs && !repo) {
+    throw new Error('--sync-refs requires --repo <path>');
+  }
+  const absRepo = repo ? path.resolve(repo) : null;
+  if (absRepo && !fs.existsSync(absRepo)) {
+    throw new Error(`Repository path not found: ${absRepo}`);
   }
   const { rootDir, entries } = discoverDocs(absTarget, outHtmlPath);
   if (!entries.length) {
     throw new Error(`No .md files found in ${absTarget}`);
   }
 
+  const syncSummary = [];
+  if (syncRefs && absRepo) {
+    for (const e of entries) {
+      const sr = syncRefsInFile(e.absPath, absRepo);
+      syncSummary.push({ relKey: e.relKey, ...sr });
+      if (!quiet && sr.changed) {
+        console.log(`Synced refs in ${e.relKey} (hydrated: ${sr.hydrated}, shifted: ${sr.shifted}, refreshed: ${sr.refreshed})`);
+      }
+      if (!quiet) {
+        for (const w of sr.warnings) console.warn(`  [WARN] ${e.relKey}: ${w}`);
+      }
+    }
+  }
+
   const docs = entries.map(e => parseDocument(e, rootDir, lang)).map(d => {
     const relHtml = d.relKey.replace(/\.md$/i, '.html');
     const depth = relHtml.split('/').length - 1;
     const rootPrefix = depth === 0 ? './' : '../'.repeat(depth);
-    return { ...d, relHtml, rootPrefix };
+    let warnings = d.warnings ? d.warnings.slice() : [];
+    let refDrift = [];
+    if (absRepo) {
+      const v = verifyRefsAgainstRepo(d, absRepo);
+      refDrift = v.findings;
+      warnings = warnings.concat(v.warnings);
+    }
+    return { ...d, relHtml, rootPrefix, warnings, refDrift };
   });
 
   const multiPage = docs.length > 1;
@@ -285,19 +314,27 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, la
     throw new Error(`Strict quality gate failed with ${allWarnings.length} warning(s):\n${allWarnings.map(w => `  - ${w}`).join('\n')}`);
   }
 
-  return { rootDir, docs, multiPage, manifest, warnings: allWarnings };
+  return { rootDir, docs, multiPage, manifest, warnings: allWarnings, syncSummary };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   let explicitLang = null;
   let strict = false;
+  let repo = null;
+  let syncRefs = false;
   const positional = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--lang' && args[i + 1]) {
       explicitLang = args[++i];
     } else if (args[i].startsWith('--lang=')) {
       explicitLang = args[i].slice('--lang='.length);
+    } else if (args[i] === '--repo' && args[i + 1]) {
+      repo = args[++i];
+    } else if (args[i].startsWith('--repo=')) {
+      repo = args[i].slice('--repo='.length);
+    } else if (args[i] === '--sync-refs') {
+      syncRefs = true;
     } else if (args[i] === '--strict') {
       strict = true;
     } else {
@@ -305,11 +342,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     }
   }
   if (!positional[0]) {
-    console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict]');
+    console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict] [--repo <path>] [--sync-refs]');
     process.exit(1);
   }
   try {
-    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict });
+    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict, repo, syncRefs });
   } catch (err) {
     console.error(err.message);
     process.exit(1);

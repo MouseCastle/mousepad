@@ -367,6 +367,167 @@ const x = 1;
   });
 });
 
+describe('Tier 3 #ref-* repo drift verifier & --sync-refs auto-hydration', () => {
+  it('detects MISSING_FILE, OUT_OF_RANGE, EMPTY_SNIPPET, LINE_DRIFT, and CONTENT_DRIFT without mutating markdown', () => {
+    withTempDir('mousepad-ref-drift-', dir => {
+      const repoDir = path.join(dir, 'repo');
+      const docsDir = path.join(dir, 'docs');
+      fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+      fs.mkdirSync(docsDir, { recursive: true });
+
+      fs.writeFileSync(path.join(repoDir, 'src', 'engine.mjs'), [
+        '// banner 1',
+        '// banner 2',
+        '// banner 3',
+        '// banner 4',
+        'export function run(x) {',
+        '  return x * 2;',
+        '}',
+        'export function stop() {',
+        '  return false;',
+        '}'
+      ].join('\n') + '\n', 'utf8');
+
+      const mdPath = path.join(docsDir, 'overview.md');
+      const origMd = `# Engine Drift Test
+
+See [Empty](#ref-empty), [Moved](#ref-moved), [Changed](#ref-changed), [Missing](#ref-missing), and [OOR](#ref-oor).
+
+## Reference Code
+
+<a id="ref-empty"></a>
+<details><summary><code>src/engine.mjs:5-7</code> — Empty fence</summary>
+
+\`\`\`js start=5
+\`\`\`
+</details>
+
+<a id="ref-moved"></a>
+<details><summary><code>src/engine.mjs:1-3</code> — Shifted function</summary>
+
+\`\`\`js start=1 highlight=2
+export function run(x) {
+  return x * 2;
+}
+\`\`\`
+</details>
+
+<a id="ref-changed"></a>
+<details><summary><code>src/engine.mjs:8-10</code> — Edited function</summary>
+
+\`\`\`js start=8
+export function stop() {
+  return true;
+}
+\`\`\`
+</details>
+
+<a id="ref-missing"></a>
+<details><summary><code>src/ghost.mjs:1-2</code> — Deleted file</summary>
+
+\`\`\`js start=1
+const gone = 1;
+\`\`\`
+</details>
+
+<a id="ref-oor"></a>
+<details><summary><code>src/engine.mjs:90-95</code> — Out of range</summary>
+
+\`\`\`js start=90
+const far = 1;
+\`\`\`
+</details>
+`;
+      fs.writeFileSync(mdPath, origMd, 'utf8');
+
+      const res = renderTarget(mdPath, null, { quiet: true, repo: repoDir });
+      const kinds = new Map(res.docs[0].refDrift.map(f => [f.id, f]));
+      assert.equal(kinds.get('ref-empty').kind, 'EMPTY_SNIPPET');
+      assert.equal(kinds.get('ref-moved').kind, 'LINE_DRIFT');
+      assert.equal(kinds.get('ref-moved').movedTo, 5);
+      assert.equal(kinds.get('ref-changed').kind, 'CONTENT_DRIFT');
+      assert.equal(kinds.get('ref-missing').kind, 'MISSING_FILE');
+      assert.equal(kinds.get('ref-oor').kind, 'OUT_OF_RANGE');
+      assert.equal(fs.readFileSync(mdPath, 'utf8'), origMd, 'Read-only --repo check must not modify markdown');
+      assert.throws(() => renderTarget(mdPath, null, { quiet: true, repo: repoDir, strict: true }), /Strict quality gate failed/);
+    });
+  });
+
+  it('hydrates empty fences, tracks shifted lines + highlights, refreshes edited snippets, and passes --strict after --sync-refs', () => {
+    withTempDir('mousepad-ref-sync-', dir => {
+      const repoDir = path.join(dir, 'repo');
+      const docsDir = path.join(dir, 'docs');
+      fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+      fs.mkdirSync(docsDir, { recursive: true });
+
+      fs.writeFileSync(path.join(repoDir, 'src', 'engine.mjs'), [
+        '// inserted line 1',
+        '// inserted line 2',
+        '// inserted line 3',
+        '// inserted line 4',
+        'export function run(x) {',
+        '  return x * 2;',
+        '}',
+        'export function stop() {',
+        '  return false;',
+        '}'
+      ].join('\n') + '\n', 'utf8');
+
+      const mdPath = path.join(docsDir, 'overview.md');
+      fs.writeFileSync(mdPath, `# Engine Sync Test
+
+See [Empty](#ref-empty), [Moved](#ref-moved), and [Changed](#ref-changed).
+
+## Reference Code
+
+<a id="ref-empty"></a>
+<details><summary><code>src/engine.mjs:5-7</code> — Empty fence</summary>
+
+\`\`\`
+\`\`\`
+</details>
+
+<a id="ref-moved"></a>
+<details><summary><code>src/engine.mjs:1-3</code> — Shifted function</summary>
+
+\`\`\`js start=1 highlight=2
+export function run(x) {
+  return x * 2;
+}
+\`\`\`
+</details>
+
+<a id="ref-changed"></a>
+<details><summary><code>src/engine.mjs:8-10</code> — Edited function</summary>
+
+\`\`\`js start=8
+export function stop() {
+  return true;
+}
+\`\`\`
+</details>
+`, 'utf8');
+
+      const res = renderTarget(mdPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(res.warnings.length, 0, `Expected 0 warnings after --sync-refs, got: ${res.warnings.join('; ')}`);
+      assert.equal(res.syncSummary[0].hydrated, 1);
+      assert.equal(res.syncSummary[0].shifted, 1);
+      assert.equal(res.syncSummary[0].refreshed, 1);
+
+      const syncedMd = fs.readFileSync(mdPath, 'utf8');
+      assert.match(syncedMd, /```js start=5\nexport function run\(x\) \{\n  return x \* 2;\n\}\n```/);
+      assert.match(syncedMd, /<code>src\/engine\.mjs:5-7<\/code> — Shifted function/);
+      assert.match(syncedMd, /```js start=5 highlight=6\nexport function run\(x\) \{/);
+      assert.match(syncedMd, /return false;/);
+
+      // Rendered HTML popups also contain freshly synced code
+      assert.equal(res.docs[0].refs['ref-empty'].code, 'export function run(x) {\n  return x * 2;\n}');
+      assert.deepEqual(res.docs[0].refs['ref-moved'].highlights, [6]);
+      assert.equal(res.docs[0].refs['ref-changed'].code, 'export function stop() {\n  return false;\n}');
+    });
+  });
+});
+
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
   it('exports all 3 bundles with zero link, SSOT, or syntax errors', () => {
     withTempDir('mousepad-export-', dir => {
