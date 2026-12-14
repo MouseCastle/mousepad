@@ -1283,6 +1283,103 @@ export class SvgCanvas {
     return { box, plotBox, map, mapX, mapY };
   }
 
+  /**
+   * Automatic collision-free hierarchical tree layout (AST, call graph, class/module hierarchy).
+   * root: `{ label, sub?, highlight?, fill?, edge?, color?, children?: [...] }`
+   * direction: `'td'` (top-down) | `'lr'` (left-right)
+   * Returns `{ box, nodes }`.
+   */
+  treeDiagram(x, y, w, h, root, {
+    direction = 'td', nodeW = 118, nodeH = 38, size = 11.5, rx = 7
+  } = {}) {
+    if (!root) return { box: new Box(x, y, w, h), nodes: [] };
+    const isTD = direction !== 'lr';
+
+    let maxDepth = 0;
+    const countLeaves = (n, d) => {
+      if (d > maxDepth) maxDepth = d;
+      const kids = Array.isArray(n.children) ? n.children : [];
+      if (!kids.length) return 1;
+      return kids.reduce((acc, k) => acc + countLeaves(k, d + 1), 0);
+    };
+    const totalLeaves = Math.max(1, countLeaves(root, 0));
+
+    // Auto-fit node dimensions gently to guarantee zero sibling overlap inside (x, y, w, h)
+    const nw = isTD ? Math.min(nodeW, Math.max(58, (w / totalLeaves) - 14)) : Math.min(nodeW, Math.max(70, (w / (maxDepth + 1)) - 22));
+    const nh = isTD ? Math.min(nodeH, Math.max(28, (h / (maxDepth + 1)) - 22)) : Math.min(nodeH, Math.max(26, (h / totalLeaves) - 10));
+    const depthSpan = maxDepth > 0
+      ? ((isTD ? (h - nh) : (w - nw)) / maxDepth)
+      : 0;
+    const leafSpan = totalLeaves > 1
+      ? ((isTD ? (w - nw) : (h - nh)) / (totalLeaves - 1))
+      : 0;
+
+    let leafCursor = 0;
+    const placed = [];
+    const edges = [];
+
+    const layout = (n, d) => {
+      const kids = Array.isArray(n.children) ? n.children : [];
+      let primary;
+      if (!kids.length) {
+        primary = totalLeaves === 1
+          ? (isTD ? x + (w - nw) / 2 : y + (h - nh) / 2)
+          : (isTD ? x : y) + leafCursor * leafSpan;
+        leafCursor++;
+      } else {
+        const kidPos = kids.map(k => layout(k, d + 1));
+        primary = (kidPos[0].primary + kidPos[kidPos.length - 1].primary) / 2;
+        for (const kp of kidPos) edges.push([n, kp.node]);
+      }
+      const nx = isTD ? primary : x + d * depthSpan;
+      const ny = isTD ? y + d * depthSpan : primary;
+      const entry = { node: n, depth: d, primary, box: new Box(nx, ny, nw, nh) };
+      placed.push(entry);
+      return entry;
+    };
+
+    layout(root, 0);
+    const byNode = new Map(placed.map(p => [p.node, p]));
+
+    // Draw smooth cubic Bezier connectors first (behind nodes)
+    for (const [pNode, cNode] of edges) {
+      const p = byNode.get(pNode).box;
+      const c = byNode.get(cNode).box;
+      const isHi = Boolean(pNode.highlight && cNode.highlight);
+      const col = isHi ? PALETTE.blue : PALETTE.border;
+      const lw = isHi ? 2.0 : 1.3;
+      let dStr;
+      if (isTD) {
+        const x1 = p.cx, y1 = p.b, x2 = c.cx, y2 = c.t, my = (y1 + y2) / 2;
+        dStr = `M ${x1.toFixed(1)},${y1.toFixed(1)} C ${x1.toFixed(1)},${my.toFixed(1)} ${x2.toFixed(1)},${my.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+      } else {
+        const x1 = p.r, y1 = p.cy, x2 = c.l, y2 = c.cy, mx = (x1 + x2) / 2;
+        dStr = `M ${x1.toFixed(1)},${y1.toFixed(1)} C ${mx.toFixed(1)},${y1.toFixed(1)} ${mx.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+      }
+      this.els.push(`<path d="${dStr}" fill="none" stroke="${col}" stroke-width="${lw}" stroke-linecap="round"/>`);
+    }
+
+    // Draw nodes
+    const sz = Math.max(MIN_FONT_PX, size);
+    for (const { node, box: nb } of placed) {
+      const isHi = Boolean(node.highlight);
+      const fill = node.fill || (isHi ? PALETTE.blueFill : PALETTE.bg);
+      const edge = node.edge || (isHi ? PALETTE.blueEdge : PALETTE.border);
+      const color = node.color || (isHi ? PALETTE.navy : PALETTE.ink);
+      this.els.push(`<rect x="${nb.x.toFixed(1)}" y="${nb.y.toFixed(1)}" width="${nb.w.toFixed(1)}" height="${nb.h.toFixed(1)}" rx="${rx}" fill="${fill}" stroke="${edge}" stroke-width="${isHi ? 1.6 : 1.15}"/>`);
+      const hasSub = Boolean(node.sub) && nb.h >= 36;
+      const ly = hasSub ? nb.y + nb.h * 0.22 : nb.y + (nb.h - sz * 0.92) / 2;
+      this.text(nb.x + 5, ly, node.label || '', { size: sz, color, bold: isHi || hasSub, align: 'c', w: nb.w - 10, track: false });
+      if (hasSub) {
+        this.text(nb.x + 5, nb.y + nb.h * 0.56, node.sub, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'c', w: nb.w - 10, track: false });
+      }
+    }
+
+    const box = new Box(x, y, w, h);
+    this._checkBounds(box, 'treeDiagram');
+    return { box, nodes: placed };
+  }
+
   // -------------------------------------------------------------------------
   // Boxes, Ribbons, Badges, Arrows (Backward-Compatible Core)
   // -------------------------------------------------------------------------

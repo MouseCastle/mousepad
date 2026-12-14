@@ -8,9 +8,12 @@
 
 - **Shape-Carries-Meaning (no empty text-in-boxes)**: Never draw identical empty boxes holding only a word—if removing borders leaves a plain table or bullet list with equal clarity, do not draw the diagram. Use rectangles **when their geometry encodes information** (tensor dimensions, matrix cells, proportional cost bars, or architectural stage boundaries) instead of forcing every diagram into ovals.
 - **Match primitives to diagram archetype** (prevent oval/box misuse):
-  - **2D Coordinates / Roofline / Trade-off / Distribution**: `scatterZone` + `dataPoint` + `smoothCurve`
-  - **Compute Graphs / ML & System Pipelines** (Transformer, compiler, thread pipelines): `stageFrame` + `tensorSlab` + `tensorGrid` + `projectionRibbon` + `opNode` + `curvedFlow` *(do **not** wrap architecture layers in `scatterZone` ovals)*
-  - **Hardware / Memory Layouts** (caches, registers, bank conflicts, KV blocks): `isoBlock` + `propBar` + `tensorGrid`
+  - **2D Coordinates / Roofline / Trade-off / Scaling**: `axisFrame` (linear or `logX`/`logY` with `map(vx, vy)`) + `scatterZone` + `dataPoint` + `smoothCurve`
+  - **Compute Graphs / ML & System Pipelines** (Transformer, compiler, thread pipelines): `stageFrame` + `tensorSlab` + `tensorGrid` + `projectionRibbon` + `opNode` + `curvedFlow` + `flowPulse` *(do **not** wrap architecture layers in `scatterZone` ovals)*
+  - **Timelines / Concurrency / Latency Overlap** (Nsight/Perfetto style): `timelineTrack` + `braceSpan` + `hatchFill` (for stalls/idle bubbles)
+  - **Hardware / Memory / Packet Layouts** (caches, AoS/SoA, coalescing sectors, KV blocks): `memoryStrip` + `isoBlock` + `propBar` + `tensorGrid` + `braceSpan`
+  - **Hierarchies / AST / Call Graphs / Module Trees**: `treeDiagram` (`td` or `lr` auto-layout + critical-path highlight)
+  - **Live Inline SVG Interaction**: Wrap sequential stages in `focusGroup(id, { step, tip }, fn)` so rendered HTML automatically gets `[All] [1] [2] ...` step filters + hover tips while remaining 100% static-safe as a standalone `.svg`.
 - **Encode with ≥2 visual channels**: Convey meaning via position, dimension/thickness, matrix intensity/masking, bubble radius, curve slope, structural mini-glyphs (`glyph`), and unboxed callouts (`calloutNote`).
 - **1 figure = 1 decisive point**: Keep elements and text lines restrained with generous whitespace; never cram an entire repo directory list into one diagram.
 - **Watch point above**: Place a 1–2 sentence `> **관전 포인트**: ...` *(or `> **Watch Point**: ...`)* callout directly *above* every diagram or interactive stage.

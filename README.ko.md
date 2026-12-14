@@ -58,7 +58,7 @@ node tools/render/md-to-html.mjs path/to/handbook-dir --repo path/to/target-repo
 - **무의존성 오프라인 HTML & 증분 서적**: `ko`/`en` UI 자동 전환, 다언어 구문 강조(Python, JS/TS, C/C++, CUDA, Rust, Go, C#, GDScript, Bash, SQL), 오프라인 TeX 수식, 2단계 중첩 리스트, 원문 MD 복사, 공유 5계층 `nav.js`, `demos/*.html` `[인터랙티브]` 자동 트리 인덱싱 및 `llms.txt`(`Dev-Loop`·`Contrast` 메타 색인 포함).
 - **기계적 품질 게이트 & `#ref-*` 자동 동기화**: `--strict`로 깨진 `#ref-*`/`#term-*`/상대 `.md` 링크, 미참조 정의, `[TBD]`·메타 라벨 잔존을 자동 검출하고, `--repo` + `--sync-refs`로 원본 대비 드리프트(`LINE_DRIFT`, `CONTENT_DRIFT`, `MISSING_FILE`) 검증·빈 코드 펜스 자동 발췌·본문/팝업 줄번호 동시 시프트를 수행합니다.
 - **능동 각인 레이어 (차분한 교과서 UX 유지)**: 순수 마크다운 `<details><summary>예측: ...</summary>` 블록을 예측 카드로 승격(`이해함`/`헷갈림` `localStorage` 저장), 하단 3트랙 프롬프트 카드(심화·확장·인출/파괴 검증), 다음 에이전트 세션용 `학습 메모 복사` 버튼, `nav.js`의 `헷갈림만` 필터를 제공합니다.
-- **아키타입별 SVG 프리미티브 · Canvas 헬퍼 & 린터**: `svg-primitives.mjs`가 아키텍처·연산 그래프용 6종(`stageFrame`, `tensorSlab`, `tensorGrid`, `opNode`, `curvedFlow`, `flowPulse`)과 2D/메모리 도형을 CSS 변수 다크 동기화로 제공하며 `text` 겹침·타원 경계·`arrow`/`leader`/`line`/`polyline`/`curvedFlow`-텍스트 관통을 자동 검출합니다. `canvas-primitives.js`는 `bindMousepadTheme()`, `drawProbabilityBars()`, `drawVectorStrip()`을 내장합니다.
+- **Live 시맨틱 SVG · Canvas 헬퍼 & 린터**: `svg-primitives.mjs`가 아키타입별 도형(`stageFrame`, `tensorSlab`, `tensorGrid`, `opNode`, `curvedFlow`, `flowPulse`, `timelineTrack`, `memoryStrip`, 선형/로그 `axisFrame`, `braceSpan`, `treeDiagram`, `hatchFill`/`dotGridBg`)과 인라인 스텝·호버 하이라이트(`focusGroup()`)를 CSS 변수 다크 동기화 및 자동 충돌 린터와 함께 제공합니다. `canvas-primitives.js`는 `bindMousepadTheme()`, `drawProbabilityBars()`, `drawVectorStrip()`을 내장합니다.
 
 ## 구성 요소
 

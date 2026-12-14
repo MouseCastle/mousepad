@@ -391,6 +391,43 @@ describe('SVG primitives & layout linter', () => {
     assert.equal(aRes.warnings.length, 0, `Expected 0 warnings on log-log axisFrame, got: ${aRes.warnings.join('; ')}`);
     assert.match(aRes.svg, /Arithmetic Intensity \(FLOP\/B\)/);
   });
+
+  it('renders treeDiagram (top-down & left-right auto-layout with highlighted critical path) with 0 warnings', () => {
+    const tree = {
+      label: 'cli.mjs', sub: 'entry', highlight: true,
+      children: [
+        {
+          label: 'adapters/', highlight: true,
+          children: [
+            { label: 'msvc.mjs', highlight: true },
+            { label: 'clang.mjs' },
+            { label: 'gcc.mjs' }
+          ]
+        },
+        {
+          label: 'analyzer/',
+          children: [
+            { label: 'roofline.mjs' },
+            { label: 'critical-path.mjs' }
+          ]
+        }
+      ]
+    };
+
+    const td = new SvgCanvas(760, 260, 'tree_td');
+    const tdRes = td.treeDiagram(24, 24, 712, 212, tree, { direction: 'td' });
+    assert.equal(tdRes.nodes.length, 8);
+    const tdOut = td.render();
+    assert.equal(tdOut.warnings.length, 0, `Expected 0 warnings on TD treeDiagram, got: ${tdOut.warnings.join('; ')}`);
+    assert.match(tdOut.svg, /cli\.mjs/);
+    assert.match(tdOut.svg, /msvc\.mjs/);
+
+    const lr = new SvgCanvas(760, 300, 'tree_lr');
+    const lrRes = lr.treeDiagram(24, 24, 712, 252, tree, { direction: 'lr' });
+    assert.equal(lrRes.nodes.length, 8);
+    const lrOut = lr.render();
+    assert.equal(lrOut.warnings.length, 0, `Expected 0 warnings on LR treeDiagram, got: ${lrOut.warnings.join('; ')}`);
+  });
 });
 
 describe('Tier 1 & 2 renderer hardening (safe appendix strip, nested lists, quality gate, Dev-Loop)', () => {
