@@ -222,10 +222,11 @@ export function syncRefsInFile(mdPath, repoDir) {
   let shifted = 0;
   let refreshed = 0;
   const warnings = [];
+  const shiftedRefs = new Map();
 
   const refBlockRe = /(<a\s+id="(ref-[a-zA-Z0-9_-]+)"><\/a>\s*<details>\s*<summary>)([\s\S]*?)(<\/summary>)([\s\S]*?)(<\/details>)/g;
 
-  const updated = raw.replace(refBlockRe, (full, pOpen, id, summaryHtml, pMid, innerBody, pClose) => {
+  let updated = raw.replace(refBlockRe, (full, pOpen, id, summaryHtml, pMid, innerBody, pClose) => {
     const locMatch = summaryHtml.match(/<code>([^<]+)<\/code>/);
     if (!locMatch) return full;
     const rawFileLoc = locMatch[1].trim();
@@ -276,19 +277,25 @@ export function syncRefsInFile(mdPath, repoDir) {
     const newSlice = srcLines.slice(targetStart - 1, targetEnd).join('\n');
     if (!mode) mode = isEmpty ? 'hydrated' : 'refreshed';
 
-    // Update <summary><code>file:start-end</code></summary> if shifted
+    // Update <summary><code>file:start-end</code></summary> if shifted (callback avoids $ special patterns)
     let newSummary = summaryHtml;
     if (mode === 'shifted') {
       const newLocStr = targetStart === targetEnd
         ? `${loc.relPath}:${targetStart}`
         : `${loc.relPath}:${targetStart}-${targetEnd}`;
-      newSummary = summaryHtml.replace(/<code>[^<]+<\/code>/, `<code>${newLocStr}</code>`);
+      newSummary = summaryHtml.replace(/<code>[^<]+<\/code>/, () => `<code>${newLocStr}</code>`);
+      shiftedRefs.set(id, {
+        origStart: loc.startLine,
+        origEnd: loc.endLine,
+        delta
+      });
     }
 
     let newInner;
     if (fm) {
       const newHeader = rebuildFenceHeader(fm[2], loc.relPath, targetStart, delta);
-      newInner = innerBody.replace(fenceRe, `$1${newHeader}\n${newSlice}\n$4`);
+      // Callback replacement prevents $1 / $& / $$ / $` in source code from being interpreted as regex backrefs
+      newInner = innerBody.replace(fenceRe, (_, f1, _hdr, _body, f4) => `${f1}${newHeader}\n${newSlice}\n${f4}`);
     } else {
       const lang = inferLangFromPath(loc.relPath);
       newInner = `\n\n\`\`\`${lang} start=${targetStart}\n${newSlice}\n\`\`\`\n${innerBody.trim() ? `${innerBody.trim()}\n` : ''}`;
@@ -300,6 +307,36 @@ export function syncRefsInFile(mdPath, repoDir) {
 
     return `${pOpen}${newSummary}${pMid}${newInner}${pClose}`;
   });
+
+  // Also shift inline citation line numbers in body links like [`src/foo.mjs:45`](#ref-id) or [fn (L45-L52)](#ref-id)
+  if (shiftedRefs.size > 0) {
+    const inOrigRange = (n, info) => n >= info.origStart && n <= info.origEnd;
+    updated = updated.replace(/\[([^\]]+)\]\(#(ref-[a-zA-Z0-9_-]+)\)/g, (full, label, refId) => {
+      const info = shiftedRefs.get(refId);
+      if (!info || !info.delta) return full;
+      let nextLabel = label.replace(/(:)(L?)(\d+)(?:(\s*[-–]\s*)(L?)(\d+))?/g, (m, colon, l1, n1, sep, l2, n2) => {
+        const a = parseInt(n1, 10);
+        if (!inOrigRange(a, info)) return m;
+        if (n2 !== undefined) {
+          const b = parseInt(n2, 10);
+          if (!inOrigRange(b, info)) return m;
+          return `${colon}${l1}${a + info.delta}${sep}${l2 || ''}${b + info.delta}`;
+        }
+        return `${colon}${l1}${a + info.delta}`;
+      });
+      nextLabel = nextLabel.replace(/(?<![A-Za-z0-9_:])(L)(\d+)(?:(\s*[-–]\s*)(L?)(\d+))?(?![A-Za-z0-9_])/g, (m, l1, n1, sep, l2, n2) => {
+        const a = parseInt(n1, 10);
+        if (!inOrigRange(a, info)) return m;
+        if (n2 !== undefined) {
+          const b = parseInt(n2, 10);
+          if (!inOrigRange(b, info)) return m;
+          return `${l1}${a + info.delta}${sep}${l2 || ''}${b + info.delta}`;
+        }
+        return `${l1}${a + info.delta}`;
+      });
+      return `[${nextLabel}](#${refId})`;
+    });
+  }
 
   const changed = updated !== raw;
   if (changed) {

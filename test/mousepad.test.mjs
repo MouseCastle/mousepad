@@ -460,13 +460,14 @@ const far = 1;
       fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
       fs.mkdirSync(docsDir, { recursive: true });
 
+      const dollarLine = '  return String(x).replace(/(a)/g, "$1-$&-$$-$`-$\\x27");';
       fs.writeFileSync(path.join(repoDir, 'src', 'engine.mjs'), [
         '// inserted line 1',
         '// inserted line 2',
         '// inserted line 3',
         '// inserted line 4',
         'export function run(x) {',
-        '  return x * 2;',
+        dollarLine,
         '}',
         'export function stop() {',
         '  return false;',
@@ -476,7 +477,7 @@ const far = 1;
       const mdPath = path.join(docsDir, 'overview.md');
       fs.writeFileSync(mdPath, `# Engine Sync Test
 
-See [Empty](#ref-empty), [Moved](#ref-moved), and [Changed](#ref-changed).
+See [Empty](#ref-empty), [\`src/engine.mjs:1-3\`](#ref-moved), [\`src/engine.mjs:2\`](#ref-moved), [Phase 2 (L1-L3)](#ref-moved), and [Changed](#ref-changed).
 
 ## Reference Code
 
@@ -492,7 +493,7 @@ See [Empty](#ref-empty), [Moved](#ref-moved), and [Changed](#ref-changed).
 
 \`\`\`js start=1 highlight=2
 export function run(x) {
-  return x * 2;
+${dollarLine}
 }
 \`\`\`
 </details>
@@ -515,13 +516,17 @@ export function stop() {
       assert.equal(res.syncSummary[0].refreshed, 1);
 
       const syncedMd = fs.readFileSync(mdPath, 'utf8');
-      assert.match(syncedMd, /```js start=5\nexport function run\(x\) \{\n  return x \* 2;\n\}\n```/);
+      const expectedRunCode = `export function run(x) {\n${dollarLine}\n}`;
+      assert.ok(syncedMd.includes(expectedRunCode), 'Hydrated snippet must preserve $1/$&/$$/$` literally without regex replacement corruption');
+      assert.match(syncedMd, /\[`src\/engine\.mjs:5-7`\]\(#ref-moved\)/, 'Inline range label must shift with ref');
+      assert.match(syncedMd, /\[`src\/engine\.mjs:6`\]\(#ref-moved\)/, 'Inline single-line label must shift with ref');
+      assert.match(syncedMd, /\[Phase 2 \(L5-L7\)\]\(#ref-moved\)/, 'Inline L-range must shift while leaving Phase 2 untouched');
       assert.match(syncedMd, /<code>src\/engine\.mjs:5-7<\/code> — Shifted function/);
       assert.match(syncedMd, /```js start=5 highlight=6\nexport function run\(x\) \{/);
       assert.match(syncedMd, /return false;/);
 
-      // Rendered HTML popups also contain freshly synced code
-      assert.equal(res.docs[0].refs['ref-empty'].code, 'export function run(x) {\n  return x * 2;\n}');
+      // Rendered HTML popups also contain freshly synced code verbatim
+      assert.equal(res.docs[0].refs['ref-empty'].code, expectedRunCode);
       assert.deepEqual(res.docs[0].refs['ref-moved'].highlights, [6]);
       assert.equal(res.docs[0].refs['ref-changed'].code, 'export function stop() {\n  return false;\n}');
     });
