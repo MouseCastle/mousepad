@@ -102,13 +102,64 @@ export class SvgCanvas {
     this.W = w;
     this.H = h;
     this.name = name;
+    this._idPrefix = `mp-${String(name || 'fig').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 24)}`;
     this.els = [];
     this.defs = [];
+    this._defIds = new Set();
     this.warnings = [];
     this._texts = [];
     this._strokedEllipses = [];
     this._ribbons = [];
     this._segments = [];
+  }
+
+  /** Lazily emit a canvas-scoped diagonal hatch pattern (theme-synced via CSS var) and return `url(#id)`. */
+  hatchFill(color = PALETTE.border, spacing = 7) {
+    const key = String(color).replace(/[^a-z0-9]+/gi, '').slice(-10) || 'def';
+    const id = `${this._idPrefix}-hatch-${key}-${spacing}`;
+    if (!this._defIds.has(id)) {
+      this._defIds.add(id);
+      this.defs.push(
+        `<pattern id="${id}" width="${spacing}" height="${spacing}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+          `<line x1="0" y1="0" x2="0" y2="${spacing}" stroke="${color}" stroke-width="1.2" opacity="0.68"/>` +
+        `</pattern>`
+      );
+    }
+    return `url(#${id})`;
+  }
+
+  /** Lazily emit a canvas-scoped subtle dot-grid background pattern and draw it over (x, y, w, h). */
+  dotGridBg(x = 0, y = 0, w = this.W, h = this.H, { color = PALETTE.border, spacing = 16, r = 1.1, opacity = 0.55, rx = 8 } = {}) {
+    const id = `${this._idPrefix}-dotgrid-${spacing}`;
+    if (!this._defIds.has(id)) {
+      this._defIds.add(id);
+      this.defs.push(
+        `<pattern id="${id}" width="${spacing}" height="${spacing}" patternUnits="userSpaceOnUse">` +
+          `<circle cx="${(spacing / 2).toFixed(1)}" cy="${(spacing / 2).toFixed(1)}" r="${r}" fill="${color}" opacity="${opacity}"/>` +
+        `</pattern>`
+      );
+    }
+    this.els.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${rx}" fill="url(#${id})"/>`);
+  }
+
+  /**
+   * Interactive Live-Doc focus group (step buttons + hover highlight + bottom 1-line tip in mousepad HTML;
+   * renders cleanly as a standard static <g> when opened as a standalone .svg).
+   */
+  focusGroup(id, optsOrFn = {}, maybeFn = null) {
+    const opts = typeof optsOrFn === 'function' ? {} : (optsOrFn || {});
+    const fn = typeof optsOrFn === 'function' ? optsOrFn : maybeFn;
+    if (typeof fn !== 'function') return;
+    const startEl = this.els.length;
+    fn(this);
+    const body = this.els.splice(startEl).join('');
+    const attrs = [`class="mp-focus"`, `data-focus-id="${escXml(id)}"`];
+    if (opts.step !== undefined && opts.step !== null && opts.step !== '') {
+      attrs.push(`data-focus-step="${escXml(opts.step)}"`);
+    }
+    if (opts.tip) attrs.push(`data-focus-tip="${escXml(opts.tip)}"`);
+    if (opts.label) attrs.push(`data-focus-label="${escXml(opts.label)}"`);
+    this.els.push(`<g ${attrs.join(' ')}>${body}</g>`);
   }
 
   _checkBounds(b, what) {
@@ -656,6 +707,11 @@ export class SvgCanvas {
         this.els.push(
           `<rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${cw.toFixed(1)}" height="${cw.toFixed(1)}" rx="${rx}" fill="${cellFill}"${fillOp} stroke="${cellStroke}" stroke-width="${cellLw}"/>`
         );
+        if (isMasked) {
+          this.els.push(
+            `<rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${cw.toFixed(1)}" height="${cw.toFixed(1)}" rx="${rx}" fill="${this.hatchFill(PALETTE.border, 6)}" stroke="none"/>`
+          );
+        }
         const cellText = isMasked ? maskChar : (labels && labels[r] && labels[r][c] !== undefined ? String(labels[r][c]) : '');
         if (cellText) {
           const tc = isMasked ? PALETTE.muted : (intensity !== null && intensity > 0.62 ? PALETTE.bg : (isHl ? PALETTE.navy : PALETTE.ink));
@@ -846,6 +902,172 @@ export class SvgCanvas {
         `<animateMotion dur="${escXml(dAttr)}" begin="${escXml(bAttr)}" repeatCount="${escXml(repeatCount)}" path="${escXml(pathD)}"/>` +
       `</circle>`
     );
+  }
+
+  /**
+   * Curly brace (`{`) or architectural dimension span (`|---|`) annotation with centered label.
+   * Supports horizontal (`side: 'above'|'below'`) and vertical (`side: 'left'|'right'`) spans.
+   */
+  braceSpan(x1, y1, x2, y2, label = '', {
+    side = 'below', style = 'curly', depth = 10, color = PALETTE.sub,
+    size = 11.5, bold = true, mono = false, w = 1.3
+  } = {}) {
+    const isHoriz = Math.abs(y2 - y1) <= Math.abs(x2 - x1);
+    const sz = Math.max(MIN_FONT_PX, size);
+
+    if (isHoriz) {
+      const lx = Math.min(x1, x2), rx = Math.max(x1, x2);
+      const y = (y1 + y2) / 2;
+      const mx = (lx + rx) / 2;
+      const dir = side === 'above' ? -1 : 1;
+      const tipY = y + dir * depth;
+      if (style === 'dim') {
+        const half = Math.max(4, depth * 0.45);
+        this.els.push(
+          `<path d="M ${lx.toFixed(1)},${(y - half).toFixed(1)} L ${lx.toFixed(1)},${(y + half).toFixed(1)} ` +
+          `M ${rx.toFixed(1)},${(y - half).toFixed(1)} L ${rx.toFixed(1)},${(y + half).toFixed(1)} ` +
+          `M ${lx.toFixed(1)},${y.toFixed(1)} L ${rx.toFixed(1)},${y.toFixed(1)}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`
+        );
+      } else {
+        const midY = y + dir * depth * 0.5;
+        const c = Math.min(12, Math.max(4, (rx - lx) * 0.12));
+        const d =
+          `M ${lx.toFixed(1)},${y.toFixed(1)} ` +
+          `Q ${lx.toFixed(1)},${midY.toFixed(1)} ${(lx + c).toFixed(1)},${midY.toFixed(1)} ` +
+          `L ${(mx - c).toFixed(1)},${midY.toFixed(1)} ` +
+          `Q ${mx.toFixed(1)},${midY.toFixed(1)} ${mx.toFixed(1)},${tipY.toFixed(1)} ` +
+          `Q ${mx.toFixed(1)},${midY.toFixed(1)} ${(mx + c).toFixed(1)},${midY.toFixed(1)} ` +
+          `L ${(rx - c).toFixed(1)},${midY.toFixed(1)} ` +
+          `Q ${rx.toFixed(1)},${midY.toFixed(1)} ${rx.toFixed(1)},${y.toFixed(1)}`;
+        this.els.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`);
+      }
+      if (label) {
+        const lines = String(label).split('\n');
+        const tw = Math.max(...lines.map(l => estimateTextWidth(l, sz)));
+        const th = lines.length * sz * 1.35;
+        const ty = side === 'above' ? tipY - th - 4 : tipY + 4;
+        this.text(mx - tw / 2, ty, label, { size: sz, color, bold, mono, align: 'c', w: tw });
+      }
+      return new Box(lx, Math.min(y, tipY), rx - lx, Math.abs(tipY - y));
+    } else {
+      const ty0 = Math.min(y1, y2), by0 = Math.max(y1, y2);
+      const x = (x1 + x2) / 2;
+      const my = (ty0 + by0) / 2;
+      const dir = side === 'left' ? -1 : 1;
+      const tipX = x + dir * depth;
+      if (style === 'dim') {
+        const half = Math.max(4, depth * 0.45);
+        this.els.push(
+          `<path d="M ${(x - half).toFixed(1)},${ty0.toFixed(1)} L ${(x + half).toFixed(1)},${ty0.toFixed(1)} ` +
+          `M ${(x - half).toFixed(1)},${by0.toFixed(1)} L ${(x + half).toFixed(1)},${by0.toFixed(1)} ` +
+          `M ${x.toFixed(1)},${ty0.toFixed(1)} L ${x.toFixed(1)},${by0.toFixed(1)}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`
+        );
+      } else {
+        const midX = x + dir * depth * 0.5;
+        const c = Math.min(12, Math.max(4, (by0 - ty0) * 0.12));
+        const d =
+          `M ${x.toFixed(1)},${ty0.toFixed(1)} ` +
+          `Q ${midX.toFixed(1)},${ty0.toFixed(1)} ${midX.toFixed(1)},${(ty0 + c).toFixed(1)} ` +
+          `L ${midX.toFixed(1)},${(my - c).toFixed(1)} ` +
+          `Q ${midX.toFixed(1)},${my.toFixed(1)} ${tipX.toFixed(1)},${my.toFixed(1)} ` +
+          `Q ${midX.toFixed(1)},${my.toFixed(1)} ${midX.toFixed(1)},${(my + c).toFixed(1)} ` +
+          `L ${midX.toFixed(1)},${(by0 - c).toFixed(1)} ` +
+          `Q ${midX.toFixed(1)},${by0.toFixed(1)} ${x.toFixed(1)},${by0.toFixed(1)}`;
+        this.els.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`);
+      }
+      if (label) {
+        const lines = String(label).split('\n');
+        const tw = Math.max(...lines.map(l => estimateTextWidth(l, sz)));
+        const th = lines.length * sz * 1.35;
+        const tx = side === 'left' ? tipX - tw - 6 : tipX + 6;
+        this.text(tx, my - th / 2, label, { size: sz, color, bold, mono, align: side === 'left' ? 'r' : 'l', w: tw });
+      }
+      return new Box(Math.min(x, tipX), ty0, Math.abs(tipX - x), by0 - ty0);
+    }
+  }
+
+  /**
+   * Horizontal multi-track timeline / Gantt diagram (Nsight / Perfetto style).
+   * tracks: [{ label, events: [{ start, end, label?, kind?: 'work'|'stall'|'warn'|'teal'|'plum', fill?, edge?, color? }] }]
+   * syncs:  [{ from, to, t, label?, color? }]
+   * Returns `{ box, mapX, trackY, trackH }` for chaining `braceSpan` or `calloutNote`.
+   */
+  timelineTrack(x, y, w, tracks, {
+    total = null, unit = 'μs', ticks = 5, labelW = 112, rowH = 30, rowGap = 12, headH = 26,
+    syncs = [], size = 11
+  } = {}) {
+    const plotX = x + labelW;
+    const plotW = Math.max(80, w - labelW);
+    const computedMax = tracks.reduce((mx, tr) => {
+      const trMax = (tr.events || []).reduce((m, ev) => Math.max(m, Number(ev.end || 0)), 0);
+      return Math.max(mx, trMax);
+    }, 1);
+    const maxT = total && total > 0 ? total : computedMax;
+    const mapX = t => plotX + (Math.max(0, Math.min(maxT, Number(t || 0))) / maxT) * plotW;
+    const trackY = idx => y + headH + idx * (rowH + rowGap);
+    const totalH = headH + tracks.length * rowH + Math.max(0, tracks.length - 1) * rowGap;
+
+    // Top axis ticks & light vertical grid lines
+    this.line(plotX, y + headH - 4, plotX + plotW, y + headH - 4, { color: PALETTE.border, w: 1.1, track: false });
+    const tickCount = Math.max(2, ticks);
+    for (let k = 0; k <= tickCount; k++) {
+      const tv = (maxT * k) / tickCount;
+      const gx = mapX(tv);
+      this.line(gx, y + headH - 4, gx, y + totalH, { color: PALETTE.hair, w: 1.0, dash: k > 0, track: false });
+      const tStr = Number.isInteger(tv) ? String(tv) : tv.toFixed(1);
+      const lbl = k === tickCount && unit ? `${tStr} ${unit}` : tStr;
+      this.text(gx - 28, y + 4, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: k === tickCount ? 'r' : (k === 0 ? 'l' : 'c'), w: 56, track: false });
+    }
+
+    const kindStyle = kind => {
+      if (kind === 'stall' || kind === 'wait') return { fill: PALETTE.grayFill, edge: PALETTE.grayEdge, color: PALETTE.muted, hatch: true };
+      if (kind === 'warn' || kind === 'bottleneck') return { fill: PALETTE.orangeFill, edge: PALETTE.orangeEdge, color: PALETTE.orange, hatch: false };
+      if (kind === 'teal') return { fill: PALETTE.tealFill, edge: PALETTE.tealEdge, color: PALETTE.teal, hatch: false };
+      if (kind === 'plum') return { fill: PALETTE.plumFill, edge: PALETTE.plumEdge, color: PALETTE.plum, hatch: false };
+      return { fill: PALETTE.blueFill, edge: PALETTE.blueEdge, color: PALETTE.navy, hatch: false };
+    };
+
+    tracks.forEach((tr, idx) => {
+      const ry = trackY(idx);
+      // Track lane background + left label
+      this.els.push(`<rect x="${plotX.toFixed(1)}" y="${ry.toFixed(1)}" width="${plotW.toFixed(1)}" height="${rowH.toFixed(1)}" rx="5" fill="${PALETTE.grayFill}" fill-opacity="0.38" stroke="${PALETTE.hair}" stroke-width="0.9"/>`);
+      this.text(x, ry + (rowH - Math.max(MIN_FONT_PX, size)) / 2 - 1, tr.label || `T${idx + 1}`, {
+        size: Math.max(MIN_FONT_PX, size), color: PALETTE.navy, bold: true, align: 'r', w: labelW - 10, track: false
+      });
+
+      for (const ev of (tr.events || [])) {
+        const ex1 = mapX(ev.start);
+        const ex2 = mapX(ev.end);
+        const ew = Math.max(3, ex2 - ex1);
+        const st = kindStyle(ev.kind || 'work');
+        const fill = ev.fill || st.fill;
+        const edge = ev.edge || st.edge;
+        const color = ev.color || st.color;
+        this.els.push(`<rect x="${ex1.toFixed(1)}" y="${(ry + 2).toFixed(1)}" width="${ew.toFixed(1)}" height="${(rowH - 4).toFixed(1)}" rx="4" fill="${fill}" stroke="${edge}" stroke-width="1.2"/>`);
+        if (st.hatch || ev.hatch) {
+          this.els.push(`<rect x="${ex1.toFixed(1)}" y="${(ry + 2).toFixed(1)}" width="${ew.toFixed(1)}" height="${(rowH - 4).toFixed(1)}" rx="4" fill="${this.hatchFill(edge, 6)}" stroke="none"/>`);
+        }
+        if (ev.label) {
+          const sz = Math.max(MIN_FONT_PX, size - 0.5);
+          if (estimateTextWidth(ev.label, sz) <= ew - 8) {
+            this.text(ex1 + 4, ry + (rowH - sz) / 2 - 1, ev.label, { size: sz, color, bold: !st.hatch, align: 'c', w: ew - 8, track: false });
+          }
+        }
+      }
+    });
+
+    // Cross-track vertical synchronization markers
+    for (const sy of (syncs || [])) {
+      const sx = mapX(sy.t);
+      const yFrom = trackY(sy.from) + (sy.to >= sy.from ? rowH - 2 : 2);
+      const yTo = trackY(sy.to) + (sy.to >= sy.from ? 2 : rowH - 2);
+      const col = sy.color || PALETTE.orange;
+      this.arrow([[sx, yFrom], [sx, yTo]], { color: col, w: 1.4, dash: true, label: sy.label || '', lside: 'right' });
+    }
+
+    const box = new Box(x, y, w, totalH);
+    this._checkBounds(box, 'timelineTrack');
+    return { box, mapX, trackY, trackH: rowH };
   }
 
   // -------------------------------------------------------------------------

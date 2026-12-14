@@ -319,6 +319,42 @@ describe('SVG primitives & layout linter', () => {
     assert.match(svg, /visibility="hidden"/, 'flowPulse with begin > 0 must start hidden to avoid (0,0) ghost dot');
     assert.match(svg, /<set attributeName="visibility" to="visible" begin="0\.6s"\/>/);
     assert.match(svg, /<animateMotion /);
+    assert.match(svg, /<pattern id="mp-arch_primitives-hatch-/, 'Causal mask should lazily emit scoped diagonal hatch pattern');
+  });
+
+  it('renders timelineTrack, braceSpan, dotGridBg, and focusGroup Live SVG with 0 warnings and clean HTML runtime', () => {
+    const c = new SvgCanvas(820, 260, 'live_timeline');
+    c.dotGridBg(12, 12, 796, 236);
+    c.focusGroup('step-cap', { step: 1, label: '1. Capture', tip: 'T1 waits on FramePool backpressure.' }, () => {
+      const tl = c.timelineTrack(24, 30, 760, [
+        { label: 'T1 · Capture', events: [{ start: 0, end: 18, label: 'copy' }, { start: 18, end: 50, label: 'wait', kind: 'stall' }] },
+        { label: 'T2 · Calib', events: [{ start: 18, end: 52, label: 'AVX2 8/8', kind: 'warn' }] }
+      ], { total: 60, unit: 'us', syncs: [{ from: 0, to: 1, t: 18 }] });
+      c.focusGroup('step-save', { step: 2, label: '2. Savings', tip: 'Stall window shows unused T1 headroom.' }, () => {
+        c.braceSpan(tl.mapX(18), tl.box.b + 10, tl.mapX(50), tl.box.b + 10, '32 us slack', { side: 'below', style: 'curly' });
+        c.braceSpan(tl.mapX(0), tl.box.b + 46, tl.mapX(52), tl.box.b + 46, '52 us wall', { side: 'below', style: 'dim' });
+      });
+    });
+    const { svg, warnings } = c.render();
+    assert.equal(warnings.length, 0, `Expected 0 warnings on timeline+brace+focus, got: ${warnings.join('; ')}`);
+    assert.match(svg, /id="mp-live_timeline-dotgrid-/);
+    assert.match(svg, /id="mp-live_timeline-hatch-/);
+    assert.match(svg, /data-focus-step="1"/);
+    assert.match(svg, /data-focus-tip="T1 waits on FramePool backpressure\."/);
+
+    withTempDir('mousepad-live-svg-', dir => {
+      fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'figs', 'tl.svg'), svg, 'utf8');
+      const mdPath = path.join(dir, 'overview.md');
+      fs.writeFileSync(mdPath, '# Live SVG Test\n\n> **Watch Point**: Click steps 1 and 2.\n\n![Pipeline timeline](./figs/tl.svg)\n', 'utf8');
+      const res = renderTarget(mdPath, null, { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0);
+      const html = fs.readFileSync(path.join(dir, 'overview.html'), 'utf8');
+      assert.ok(checkInlineScripts(html) >= 2);
+      assert.match(html, /stage-focus-steps/);
+      assert.match(html, /data-focus-step="2"/);
+      assert.equal(/[\uAC00-\uD7A3]/.test(html), false, 'English HTML with Live SVG must contain zero Korean characters');
+    });
   });
 });
 

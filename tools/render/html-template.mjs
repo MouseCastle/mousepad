@@ -35,7 +35,9 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     copyPrompt: ui.copyPrompt,
     reviewPromptHeader: ui.reviewPromptHeader,
     reviewPromptLinePrefix: ui.reviewPromptLinePrefix,
-    reviewPromptAsk: ui.reviewPromptAsk
+    reviewPromptAsk: ui.reviewPromptAsk,
+    stageAll: ui.stageAll,
+    stageHoverHint: ui.stageHoverHint
   };
   const fontSans = ui.lang === 'en'
     ? "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Pretendard, sans-serif"
@@ -828,6 +830,22 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   .stage-canvas { transform-origin: center center; transition: transform 0.12s ease-out; will-change: transform; }
   .stage-viewport.is-panning .stage-canvas { transition: none; }
   .stage-canvas svg, .stage-canvas img { display: block; width: 100%; height: auto; border-radius: 6px; }
+  .stage-focus-steps { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; padding-right: 8px; border-right: 1px solid var(--hair); }
+  .stage-step-btn {
+    appearance: none; background: var(--bg-panel); border: 1px solid var(--border); color: var(--sub);
+    font: 600 11px/1.2 var(--font-sans); padding: 3px 8px; border-radius: 999px; cursor: pointer;
+    transition: background 0.14s, border-color 0.14s, color 0.14s;
+  }
+  .stage-step-btn:hover { border-color: var(--blue); color: var(--blue); }
+  .stage-step-btn.is-active { background: var(--blue-fill); border-color: var(--blue); color: var(--navy); }
+  .stage-tip {
+    padding: 7px 14px; border-top: 1px solid var(--hair); background: var(--bg-soft);
+    font-size: 12.6px; line-height: 1.45; color: var(--sub); min-height: 32px;
+  }
+  .stage-tip.is-active { color: var(--navy); font-weight: 500; }
+  .stage-canvas svg.has-focus .mp-focus { transition: opacity 0.16s ease; cursor: pointer; }
+  .stage-canvas svg.has-focus .mp-focus.is-dim { opacity: 0.2; }
+  .stage-canvas svg.has-focus .mp-focus.is-hl { opacity: 1; }
 
   .lightbox { position: fixed; inset: 0; z-index: 120; background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(4px); display: none; flex-direction: column; padding: 20px; }
   .lightbox.open { display: flex; }
@@ -1283,6 +1301,97 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
       lbCtrl.reset();
       lb.classList.add('open');
     });
+
+    // Live Inline SVG Focus & Step Highlight Controller (only activates if focusGroup() was used)
+    const svg = canvas.querySelector('svg');
+    if (svg) {
+      const fGroups = Array.from(svg.querySelectorAll('.mp-focus, [data-focus-step], [data-focus-tip]'));
+      if (fGroups.length > 0) {
+        svg.classList.add('has-focus');
+        const stepMap = new Map();
+        fGroups.forEach(g => {
+          const st = g.getAttribute('data-focus-step');
+          if (st) {
+            if (!stepMap.has(st)) stepMap.set(st, g.getAttribute('data-focus-label') || st);
+          }
+        });
+        const steps = Array.from(stepMap.keys()).sort((a, b) => {
+          const na = Number(a), nb = Number(b);
+          return (!Number.isNaN(na) && !Number.isNaN(nb)) ? na - nb : a.localeCompare(b);
+        });
+        const tipBar = document.createElement('div');
+        tipBar.className = 'stage-tip';
+        tipBar.textContent = UI.stageHoverHint;
+        stage.appendChild(tipBar);
+
+        let activeStep = null;
+        const stepBtns = [];
+        function applyFocus(stepVal, hoverGroup) {
+          const targetStep = stepVal !== null ? String(stepVal) : null;
+          fGroups.forEach(g => {
+            let hl = false, dim = false;
+            if (targetStep !== null) {
+              hl = g.getAttribute('data-focus-step') === targetStep;
+              dim = !hl;
+            } else if (hoverGroup) {
+              hl = g === hoverGroup;
+              dim = !hl;
+            }
+            g.classList.toggle('is-hl', hl);
+            g.classList.toggle('is-dim', dim);
+          });
+          stepBtns.forEach(b => b.classList.toggle('is-active', (b.dataset.stepVal || null) === targetStep));
+          let tipText = '';
+          if (hoverGroup && hoverGroup.getAttribute('data-focus-tip')) {
+            tipText = hoverGroup.getAttribute('data-focus-tip');
+          } else if (targetStep !== null) {
+            const hit = fGroups.find(g => g.getAttribute('data-focus-step') === targetStep && g.getAttribute('data-focus-tip'));
+            tipText = hit ? hit.getAttribute('data-focus-tip') : '';
+          }
+          tipBar.textContent = tipText || UI.stageHoverHint;
+          tipBar.classList.toggle('is-active', Boolean(tipText));
+        }
+
+        if (steps.length > 0) {
+          const toolsEl = stage.querySelector('.stage-tools');
+          const wrap = document.createElement('div');
+          wrap.className = 'stage-focus-steps';
+          const allBtn = document.createElement('button');
+          allBtn.type = 'button';
+          allBtn.className = 'stage-step-btn is-active';
+          allBtn.textContent = UI.stageAll;
+          allBtn.addEventListener('click', () => { activeStep = null; applyFocus(null, null); });
+          wrap.appendChild(allBtn);
+          stepBtns.push(allBtn);
+          steps.forEach(st => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'stage-step-btn';
+            btn.dataset.stepVal = st;
+            btn.textContent = stepMap.get(st);
+            btn.addEventListener('click', () => {
+              activeStep = activeStep === st ? null : st;
+              applyFocus(activeStep, null);
+            });
+            wrap.appendChild(btn);
+            stepBtns.push(btn);
+          });
+          if (toolsEl) toolsEl.prepend(wrap);
+        }
+
+        fGroups.forEach(g => {
+          g.addEventListener('mouseenter', () => applyFocus(activeStep, g));
+          g.addEventListener('mouseleave', () => applyFocus(activeStep, null));
+          g.addEventListener('click', e => {
+            const st = g.getAttribute('data-focus-step');
+            if (!st) return;
+            e.stopPropagation();
+            activeStep = activeStep === st ? null : st;
+            applyFocus(activeStep, null);
+          });
+        });
+      }
+    }
   });
 
   const pop = document.getElementById('termPopover');
