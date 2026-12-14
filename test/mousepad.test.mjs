@@ -356,6 +356,41 @@ describe('SVG primitives & layout linter', () => {
       assert.equal(/[\uAC00-\uD7A3]/.test(html), false, 'English HTML with Live SVG must contain zero Korean characters');
     });
   });
+
+  it('renders memoryStrip (offsets, hatched padding, cache-line boundary, pointer arc) and log-log axisFrame with 0 warnings', () => {
+    const mc = new SvgCanvas(780, 180, 'mem_strip');
+    const ms = mc.memoryStrip(24, 34, 732, 46, [
+      { label: 'head', bytes: 4, sub: 'atomic' },
+      { label: 'pad', bytes: 60, pad: true },
+      { label: 'tail', bytes: 4, sub: 'atomic', fill: PALETTE.tealFill, edge: PALETTE.tealEdge, color: PALETTE.teal },
+      { label: 'buf[]', bytes: 60, fill: PALETTE.plumFill, edge: PALETTE.plumEdge, color: PALETTE.plum }
+    ], { lineSize: 64, pointers: [{ from: 0, to: 3, label: 'writes', side: 'below', arcH: 34 }] });
+    assert.equal(ms.fields.length, 4);
+    assert.equal(ms.fields[2].startByte, 64);
+    const mRes = mc.render();
+    assert.equal(mRes.warnings.length, 0, `Expected 0 warnings on memoryStrip, got: ${mRes.warnings.join('; ')}`);
+    assert.match(mRes.svg, /64B/);
+    assert.match(mRes.svg, /id="mp-mem_strip-hatch-/);
+
+    const ac = new SvgCanvas(760, 320, 'roofline_ax');
+    const ax = ac.axisFrame(24, 18, 700, 280, {
+      xDomain: [0.25, 64], yDomain: [1, 1000], logX: true, logY: true,
+      xTicks: [0.25, 1, 4, 16, 64], yTicks: [1, 10, 100, 1000],
+      xLabel: 'Arithmetic Intensity', xUnit: 'FLOP/B',
+      yLabel: 'Throughput', yUnit: 'GFLOP/s',
+      hLines: [{ value: 500, label: 'Peak 500 GFLOP/s' }],
+      vLines: [{ value: 10, label: 'Ridge' }]
+    });
+    const [p1x, p1y] = ax.map(0.25, 12);
+    const [p2x, p2y] = ax.map(10, 500);
+    const [p3x, p3y] = ax.map(64, 500);
+    assert.ok(p1x < p2x && p2x < p3x && p1y > p2y && Math.abs(p2y - p3y) < 0.5);
+    ac.polyline([[p1x, p1y], [p2x, p2y], [p3x, p3y]], { color: PALETTE.navy, w: 2.2 });
+    ac.dataPoint(ax.mapX(0.5), ax.mapY(20), 'CalibOnly', { r: 7, fill: PALETTE.blue, labelPos: 'br' });
+    const aRes = ac.render();
+    assert.equal(aRes.warnings.length, 0, `Expected 0 warnings on log-log axisFrame, got: ${aRes.warnings.join('; ')}`);
+    assert.match(aRes.svg, /Arithmetic Intensity \(FLOP\/B\)/);
+  });
 });
 
 describe('Tier 1 & 2 renderer hardening (safe appendix strip, nested lists, quality gate, Dev-Loop)', () => {

@@ -1070,6 +1070,219 @@ export class SvgCanvas {
     return { box, mapX, trackY, trackH: rowH };
   }
 
+  /**
+   * Memory / Struct / Packet / Bitfield layout strip with byte offsets, hatched padding,
+   * cache-line/sector boundary markers, and optional pointer arcs.
+   * fields: [{ label, bytes, pad?: boolean, fill?, edge?, color?, sub? }]
+   * pointers: [{ from, to, label?, color?, arcH?: 26, side?: 'below'|'above' }]
+   * Returns `{ box, fields, mapByte }`.
+   */
+  memoryStrip(x, y, w, h, fields, {
+    unit = 'B', totalBytes = null, lineSize = null, showOffsets = true,
+    pointers = [], size = 11, rx = 5
+  } = {}) {
+    const sumBytes = fields.reduce((acc, f) => acc + Math.max(0.1, Number(f.bytes || 1)), 0) || 1;
+    const spanBytes = totalBytes && totalBytes > 0 ? totalBytes : sumBytes;
+    const mapByte = b => x + (Math.max(0, Math.min(spanBytes, Number(b || 0))) / spanBytes) * w;
+
+    const placedFields = [];
+    let curByte = 0;
+    let lastTickX = -1e9;
+
+    fields.forEach((f, idx) => {
+      const bLen = Math.max(0.1, Number(f.bytes || 1));
+      const startByte = curByte;
+      const endByte = curByte + bLen;
+      const fx = mapByte(startByte);
+      const fw = Math.max(2, mapByte(endByte) - fx);
+      const isPad = Boolean(f.pad);
+      const fill = f.fill || (isPad ? PALETTE.grayFill : PALETTE.blueFill);
+      const edge = f.edge || (isPad ? PALETTE.grayEdge : PALETTE.blueEdge);
+      const color = f.color || (isPad ? PALETTE.muted : PALETTE.navy);
+      const r = (idx === 0 || idx === fields.length - 1) ? rx : 0;
+
+      this.els.push(`<rect x="${fx.toFixed(1)}" y="${y.toFixed(1)}" width="${fw.toFixed(1)}" height="${h.toFixed(1)}" rx="${r}" fill="${fill}" stroke="${edge}" stroke-width="1.2"/>`);
+      if (isPad) {
+        this.els.push(`<rect x="${fx.toFixed(1)}" y="${y.toFixed(1)}" width="${fw.toFixed(1)}" height="${h.toFixed(1)}" rx="${r}" fill="${this.hatchFill(edge, 6)}" stroke="none"/>`);
+      }
+
+      if (showOffsets && (fx - lastTickX >= 28 || idx === 0)) {
+        const offStr = Number.isInteger(startByte) ? `${startByte}${unit}` : `${startByte.toFixed(1)}${unit}`;
+        this.line(fx, y - 4, fx, y, { color: PALETTE.border, w: 1, track: false });
+        this.text(fx, y - 18, offStr, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'l', w: 36, track: false });
+        lastTickX = fx;
+      }
+
+      const sz = Math.max(MIN_FONT_PX, size);
+      if (f.label && estimateTextWidth(f.label, sz) <= fw - 6) {
+        const hasSub = Boolean(f.sub) && h >= 38;
+        const ty = hasSub ? y + h * 0.24 : y + (h - sz * 0.95) / 2;
+        this.text(fx + 3, ty, f.label, { size: sz, color, bold: !isPad, mono: Boolean(f.mono), align: 'c', w: fw - 6, track: false });
+        if (hasSub && estimateTextWidth(f.sub, MIN_FONT_PX) <= fw - 6) {
+          this.text(fx + 3, y + h * 0.58, f.sub, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'c', w: fw - 6, track: false });
+        }
+      }
+
+      placedFields.push({ ...f, startByte, endByte, box: new Box(fx, y, fw, h) });
+      curByte = endByte;
+    });
+
+    if (showOffsets) {
+      const endX = mapByte(curByte);
+      const endStr = Number.isInteger(curByte) ? `${curByte}${unit}` : `${curByte.toFixed(1)}${unit}`;
+      this.line(endX, y - 4, endX, y, { color: PALETTE.border, w: 1, track: false });
+      this.text(endX - 40, y - 18, endStr, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'r', w: 40, track: false });
+    }
+
+    // Cache-line / GPU sector boundary overlays
+    if (lineSize && lineSize > 0) {
+      for (let b = lineSize; b < spanBytes; b += lineSize) {
+        const bx = mapByte(b);
+        this.line(bx, y - 8, bx, y + h + 8, { color: PALETTE.orange, w: 1.8, dash: '4,3', track: false });
+        this.ctext(bx, y + h + 10, `${b}${unit}`, { size: MIN_FONT_PX, color: PALETTE.orange, bold: true, mono: true, track: false });
+      }
+    }
+
+    // Optional pointer arcs between fields
+    for (const ptr of (pointers || [])) {
+      const fA = placedFields[ptr.from];
+      const fB = placedFields[ptr.to];
+      if (!fA || !fB) continue;
+      const side = ptr.side || 'below';
+      const arcH = ptr.arcH ?? 26;
+      const sx = fA.box.cx, sy = side === 'above' ? fA.box.t : fA.box.b;
+      const ex = fB.box.cx, ey = side === 'above' ? fB.box.t : fB.box.b;
+      const dir = side === 'above' ? -1 : 1;
+      const cy = sy + dir * arcH;
+      const col = ptr.color || PALETTE.blue;
+      const d = `M ${sx.toFixed(1)},${sy.toFixed(1)} Q ${((sx + ex) / 2).toFixed(1)},${cy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
+      this.path(d, { color: col, w: 1.5 });
+      const headDir = side === 'above' ? 1 : -1;
+      this.els.push(
+        `<polygon points="${ex.toFixed(1)},${ey.toFixed(1)} ${(ex - 4).toFixed(1)},${(ey - headDir * 7).toFixed(1)} ${(ex + 4).toFixed(1)},${(ey - headDir * 7).toFixed(1)}" fill="${col}"/>`
+      );
+      if (ptr.label) {
+        const ly = side === 'above' ? cy - 6 : cy - 2;
+        this.ctext((sx + ex) / 2, ly, ptr.label, { size: MIN_FONT_PX, color: col, bold: true });
+      }
+    }
+
+    const box = new Box(x, y, w, h);
+    this._checkBounds(box, 'memoryStrip');
+    return { box, fields: placedFields, mapByte };
+  }
+
+  /**
+   * Calibrated 2D numeric coordinate frame (linear or log-log) with dashed grid, ticks,
+   * axis labels, reference lines, and exact `map(vx, vy)` / `mapX(vx)` / `mapY(vy)` transforms.
+   */
+  axisFrame(x, y, w, h, {
+    xDomain = [0, 10], yDomain = [0, 100], logX = false, logY = false,
+    xTicks = 5, yTicks = 5, xLabel = '', yLabel = '', xUnit = '', yUnit = '',
+    xFormat = null, yFormat = null, hLines = [], vLines = [], grid = true,
+    pad = { l: 58, r: 18, t: 16, b: 42 }
+  } = {}) {
+    const pl = pad.l ?? 58, pr = pad.r ?? 18, pt = pad.t ?? 16, pb = pad.b ?? 42;
+    const px = x + pl, py = y + pt;
+    const pw = Math.max(40, w - pl - pr);
+    const ph = Math.max(40, h - pt - pb);
+
+    const [x0, x1] = xDomain;
+    const [y0, y1] = yDomain;
+    const lx0 = logX ? Math.log10(Math.max(1e-9, x0)) : x0;
+    const lx1 = logX ? Math.log10(Math.max(1e-9, x1)) : x1;
+    const ly0 = logY ? Math.log10(Math.max(1e-9, y0)) : y0;
+    const ly1 = logY ? Math.log10(Math.max(1e-9, y1)) : y1;
+
+    const mapX = vx => {
+      const v = logX ? Math.log10(Math.max(1e-9, Number(vx))) : Number(vx);
+      const t = (lx1 === lx0) ? 0 : (v - lx0) / (lx1 - lx0);
+      return px + Math.max(0, Math.min(1, t)) * pw;
+    };
+    const mapY = vy => {
+      const v = logY ? Math.log10(Math.max(1e-9, Number(vy))) : Number(vy);
+      const t = (ly1 === ly0) ? 0 : (v - ly0) / (ly1 - ly0);
+      return py + ph - Math.max(0, Math.min(1, t)) * ph;
+    };
+    const map = (vx, vy) => [mapX(vx), mapY(vy)];
+
+    const makeTicks = (spec, d0, d1, isLog) => {
+      if (Array.isArray(spec)) return spec;
+      const count = Math.max(2, Number(spec) || 5);
+      const arr = [];
+      if (isLog) {
+        const a = Math.log10(Math.max(1e-9, d0)), b = Math.log10(Math.max(1e-9, d1));
+        for (let i = 0; i <= count; i++) arr.push(10 ** (a + ((b - a) * i) / count));
+      } else {
+        for (let i = 0; i <= count; i++) arr.push(d0 + ((d1 - d0) * i) / count);
+      }
+      return arr;
+    };
+    const fmtNum = v => {
+      if (Math.abs(v) >= 1000) return `${+(v / 1000).toFixed(1)}k`;
+      if (Math.abs(v - Math.round(v)) < 1e-6) return String(Math.round(v));
+      return v < 1 ? String(+v.toFixed(2)) : String(+v.toFixed(1));
+    };
+
+    const xt = makeTicks(xTicks, x0, x1, logX);
+    const yt = makeTicks(yTicks, y0, y1, logY);
+
+    // Subtle plot background + dashed grid
+    this.els.push(`<rect x="${px.toFixed(1)}" y="${py.toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" fill="${PALETTE.grayFill}" fill-opacity="0.25" stroke="none"/>`);
+    for (const tv of xt) {
+      const gx = mapX(tv);
+      if (grid) this.line(gx, py, gx, py + ph, { color: PALETTE.hair, w: 1, dash: '3,3', track: false });
+      this.line(gx, py + ph, gx, py + ph + 4, { color: PALETTE.border, w: 1.1, track: false });
+      const lbl = xFormat ? xFormat(tv) : fmtNum(tv);
+      this.text(gx - 24, py + ph + 7, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'c', w: 48, track: false });
+    }
+    for (const tv of yt) {
+      const gy = mapY(tv);
+      if (grid) this.line(px, gy, px + pw, gy, { color: PALETTE.hair, w: 1, dash: '3,3', track: false });
+      this.line(px - 4, gy, px, gy, { color: PALETTE.border, w: 1.1, track: false });
+      const lbl = yFormat ? yFormat(tv) : fmtNum(tv);
+      this.text(x, gy - 6, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'r', w: pl - 8, track: false });
+    }
+
+    // Crisp L-shaped axes
+    this.line(px, py, px, py + ph, { color: PALETTE.slate, w: 1.4, track: false });
+    this.line(px, py + ph, px + pw, py + ph, { color: PALETTE.slate, w: 1.4, track: false });
+
+    // Optional threshold reference lines
+    for (const hl of (hLines || [])) {
+      const gy = mapY(hl.value);
+      const col = hl.color || PALETTE.orange;
+      this.line(px, gy, px + pw, gy, { color: col, w: 1.3, dash: hl.dash !== false ? '5,4' : false, track: false });
+      if (hl.label) {
+        this.text(px + pw - 160, gy - 16, hl.label, { size: MIN_FONT_PX, color: col, bold: true, align: 'r', w: 156 });
+      }
+    }
+    for (const vl of (vLines || [])) {
+      const gx = mapX(vl.value);
+      const col = vl.color || PALETTE.teal;
+      this.line(gx, py, gx, py + ph, { color: col, w: 1.3, dash: vl.dash !== false ? '5,4' : false, track: false });
+      if (vl.label) {
+        this.text(gx + 6, py + 4, vl.label, { size: MIN_FONT_PX, color: col, bold: true });
+      }
+    }
+
+    if (xLabel) {
+      const xl = xUnit ? `${xLabel} (${xUnit})` : xLabel;
+      this.ctext(px + pw / 2, py + ph + 23, xl, { size: 11.5, color: PALETTE.sub, bold: true });
+    }
+    if (yLabel) {
+      const yl = yUnit ? `${yLabel} (${yUnit})` : yLabel;
+      const ly = py + ph / 2;
+      const lx = x + 13;
+      this.els.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="${PALETTE.sub}" text-anchor="middle" transform="rotate(-90 ${lx.toFixed(1)} ${ly.toFixed(1)})">${escXml(yl)}</text>`);
+    }
+
+    const box = new Box(x, y, w, h);
+    const plotBox = new Box(px, py, pw, ph);
+    this._checkBounds(box, 'axisFrame');
+    return { box, plotBox, map, mapX, mapY };
+  }
+
   // -------------------------------------------------------------------------
   // Boxes, Ribbons, Badges, Arrows (Backward-Compatible Core)
   // -------------------------------------------------------------------------
