@@ -710,14 +710,14 @@ describe('Canvas primitives & demos/*.html book-tree auto-indexing', () => {
 
       const demo1Path = path.join(dir, 'demos', 'attention-sim.html');
       const demo1Orig = `<!DOCTYPE html><html><head>
-<title>Attention Live Simulator — mousepad</title>
+<title>Attention &amp; SwiGLU · mousepad</title>
 <meta name="mousepad-parent" content="../concepts/attention.md"/>
-<meta name="mousepad-intent" content="Interactive QKV softmax matrix playground"/>
+<meta name="mousepad-intent" content="QKV &amp; &quot;causal&quot; mask playground"/>
 </head><body><canvas id="c"></canvas></body></html>`;
       fs.writeFileSync(demo1Path, demo1Orig, 'utf8');
 
       const demo2Path = path.join(dir, 'demos', 'overview-sim.html');
-      const demo2Orig = `<!DOCTYPE html><html><head><title>Token Flow Demo</title></head><body></body></html>`;
+      const demo2Orig = `<!DOCTYPE html><html><head><title>Token Flow Demo — mousepad</title></head><body></body></html>`;
       fs.writeFileSync(demo2Path, demo2Orig, 'utf8');
 
       const res = renderTarget(dir, null, { quiet: true, strict: true });
@@ -728,7 +728,9 @@ describe('Canvas primitives & demos/*.html book-tree auto-indexing', () => {
       assert.equal(byId.get('demos/attention-sim.html').kind, 'interactive');
       assert.equal(byId.get('demos/attention-sim.html').kindLabel, 'Interactive');
       assert.equal(byId.get('demos/attention-sim.html').parentId, 'concepts/attention.html');
-      assert.equal(byId.get('demos/attention-sim.html').title, 'Attention Live Simulator');
+      assert.equal(byId.get('demos/attention-sim.html').title, 'Attention & SwiGLU');
+      assert.equal(byId.get('demos/attention-sim.html').intent, 'QKV & "causal" mask playground');
+      assert.equal(byId.get('demos/overview-sim.html').title, 'Token Flow Demo');
       assert.equal(byId.get('demos/overview-sim.html').parentId, 'overview.html');
 
       // Never overwrite standalone demos/*.html
@@ -736,7 +738,8 @@ describe('Canvas primitives & demos/*.html book-tree auto-indexing', () => {
       assert.equal(fs.readFileSync(demo2Path, 'utf8'), demo2Orig);
 
       const llmsTxt = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
-      assert.match(llmsTxt, /\[Interactive\] \[Attention Live Simulator\]\(\.\/demos\/attention-sim\.html\): Interactive QKV softmax matrix playground/);
+      assert.match(llmsTxt, /\[Interactive\] \[Attention & SwiGLU\]\(\.\/demos\/attention-sim\.html\): QKV & "causal" mask playground/);
+      assert.equal(llmsTxt.includes('&amp;'), false, 'llms.txt must not contain raw &amp; HTML entities');
       assert.match(llmsTxt, /\[Interactive\] \[Token Flow Demo\]\(\.\/demos\/overview-sim\.html\)/);
 
       const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');

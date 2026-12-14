@@ -1,11 +1,17 @@
 # mousepad
 
+[![CI](https://github.com/MouseCastle/mousepad/actions/workflows/ci.yml/badge.svg)](https://github.com/MouseCastle/mousepad/actions/workflows/ci.yml)
+
 **AI 코딩 에이전트를 위한 구조화 문서 · 증분형 탐구 서적 · 무의존성 시각화 툴셋.**
 
 [English](./README.md) | 한국어
 
 Codex, Claude Code, Antigravity, Gemini CLI에서 일관된 논리 빌드업과 시각화 품질로 학습·기술 문서를 작성하기 위한 툴셋입니다.  
-3대 축 작성 규칙, 조합형 챕터 패턴, 한/영 윤문 규칙, 비-박스 설명형 SVG 프리미티브, 오프라인 HTML/증분 서적 렌더러를 외부 의존성 0개로 제공합니다. [`mousepeek`](https://github.com/MouseCastle/mousepeek)(코드 탐색 툴셋)와 같은 영문 SSOT · 점진적 공개 · Skill/Plugin 패키징 구조를 따릅니다.
+3대 축 작성 규칙, 조합형 챕터 패턴, 한/영 윤문 규칙, 의미 인코딩 SVG 프리미티브, HiDPI `<canvas>` 헬퍼, 오프라인 HTML/증분 서적 렌더러를 외부 의존성 0개로 제공합니다. [`mousepeek`](https://github.com/MouseCastle/mousepeek)(코드 탐색 툴셋)와 같은 영문 SSOT · 점진적 공개 · Skill/Plugin 패키징 구조를 따릅니다.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MouseCastle/MouseCastle/main/assets/mousepad-demo.gif" alt="mousepad Transformer 시각화 핸드북 및 인터랙티브 시뮬레이터 데모" width="840"/>
+</p>
 
 ## Hello World
 
@@ -49,10 +55,10 @@ node tools/render/md-to-html.mjs path/to/handbook-dir --repo path/to/target-repo
 
 ## 주요 기능
 
-- **무의존성 오프라인 HTML & 증분 서적**: `ko`/`en` UI 자동 전환, 다언어 구문 강조(Python, JS/TS, C/C++, CUDA, Rust, Go, C#, GDScript, Bash, SQL), 오프라인 TeX 수식, 2단계 중첩 리스트, 원문 MD 복사, 공유 5계층 `nav.js` 및 `llms.txt`(`Dev-Loop`·`Contrast` 메타 색인 포함).
+- **무의존성 오프라인 HTML & 증분 서적**: `ko`/`en` UI 자동 전환, 다언어 구문 강조(Python, JS/TS, C/C++, CUDA, Rust, Go, C#, GDScript, Bash, SQL), 오프라인 TeX 수식, 2단계 중첩 리스트, 원문 MD 복사, 공유 5계층 `nav.js`, `demos/*.html` `[인터랙티브]` 자동 트리 인덱싱 및 `llms.txt`(`Dev-Loop`·`Contrast` 메타 색인 포함).
 - **기계적 품질 게이트 & `#ref-*` 자동 동기화**: `--strict`로 깨진 `#ref-*`/`#term-*`/상대 `.md` 링크, 미참조 정의, `[TBD]`·메타 라벨 잔존을 자동 검출하고, `--repo` + `--sync-refs`로 원본 대비 드리프트(`LINE_DRIFT`, `CONTENT_DRIFT`, `MISSING_FILE`) 검증·빈 코드 펜스 자동 발췌·본문/팝업 줄번호 동시 시프트를 수행합니다.
 - **능동 각인 레이어 (차분한 교과서 UX 유지)**: 순수 마크다운 `<details><summary>예측: ...</summary>` 블록을 예측 카드로 승격(`이해함`/`헷갈림` `localStorage` 저장), 하단 3트랙 프롬프트 카드(심화·확장·인출/파괴 검증), 다음 에이전트 세션용 `학습 메모 복사` 버튼, `nav.js`의 `헷갈림만` 필터를 제공합니다.
-- **다크 모드 동기화 SVG & 레이아웃 린터**: `svg-primitives.mjs`가 CSS 변수 + 라이트 Hex 폴백을 출력해 인라인 SVG는 다크 모드와 자동 동기화되고 독립 `.svg` 파일은 라이트 톤을 유지하며, 텍스트 겹침·타원 경계 침범·화살표/지시선-텍스트 교차를 자동 검출합니다.
+- **아키타입별 SVG 프리미티브 · Canvas 헬퍼 & 린터**: `svg-primitives.mjs`가 아키텍처·연산 그래프용 6종(`stageFrame`, `tensorSlab`, `tensorGrid`, `opNode`, `curvedFlow`, `flowPulse`)과 2D/메모리 도형을 CSS 변수 다크 동기화로 제공하며 `text` 겹침·타원 경계·`arrow`/`leader`/`line`/`polyline`/`curvedFlow`-텍스트 관통을 자동 검출합니다. `canvas-primitives.js`는 `bindMousepadTheme()`, `drawProbabilityBars()`, `drawVectorStrip()`을 내장합니다.
 
 ## 구성 요소
 

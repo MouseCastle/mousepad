@@ -43,17 +43,34 @@ function discoverInteractiveDemos(rootDir, existingMdKeys) {
   return demos;
 }
 
+function decodeHtmlEntities(str) {
+  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  return String(str || '').replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (m, code) => {
+    const lc = code.toLowerCase();
+    if (named[lc]) return named[lc];
+    if (lc.startsWith('#x')) {
+      const cp = parseInt(lc.slice(2), 16);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+    }
+    if (lc.startsWith('#')) {
+      const cp = parseInt(lc.slice(1), 10);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+    }
+    return m;
+  });
+}
+
 function parseInteractiveDemo(entry, rootDir, ui) {
   const raw = fs.readFileSync(entry.absPath, 'utf8');
   const titleM = raw.match(/<title>([\s\S]*?)<\/title>/i);
   const title = titleM
-    ? titleM[1].replace(/\s*[—–-]\s*mousepad\s*$/i, '').replace(/\s+/g, ' ').trim()
+    ? decodeHtmlEntities(titleM[1]).replace(/\s*[—–\-·|]\s*mousepad\s*$/i, '').replace(/\s+/g, ' ').trim()
     : path.basename(entry.relHtml, '.html');
   const metaVal = name => {
     const re1 = new RegExp(`<meta\\s+[^>]*name=["']${name}["'][^>]*content=["']([^"']+)["']`, 'i');
     const re2 = new RegExp(`<meta\\s+[^>]*content=["']([^"']+)["'][^>]*name=["']${name}["']`, 'i');
     const m = raw.match(re1) || raw.match(re2);
-    return m ? m[1].trim() : '';
+    return m ? decodeHtmlEntities(m[1]).trim() : '';
   };
   const intent = metaVal('mousepad-intent') || metaVal('description') || '';
   const parentAttr = metaVal('mousepad-parent');

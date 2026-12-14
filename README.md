@@ -1,10 +1,16 @@
 # mousepad
 
+[![CI](https://github.com/MouseCastle/mousepad/actions/workflows/ci.yml/badge.svg)](https://github.com/MouseCastle/mousepad/actions/workflows/ci.yml)
+
 **Structured learning, technical documentation, incremental book chains, and zero-dependency visual explainers for AI coding agents.**
 
 English | [한국어](./README.ko.md)
 
-A rules-first documentation and visualization toolset for **Codex, Claude Code, Antigravity, and Gemini CLI**—combining 3-pillar authoring rules, composable chapter patterns, Korean/English copy-editing, explanatory non-box SVG primitives, HiDPI interactive `<canvas>` helpers, and a zero-dependency offline HTML renderer. Follows the same SSOT, Progressive Disclosure, and Skill/Plugin packaging architecture as [`mousepeek`](https://github.com/MouseCastle/mousepeek).
+A rules-first documentation and visualization toolset for **Codex, Claude Code, Antigravity, and Gemini CLI**—combining 3-pillar authoring rules, composable chapter patterns, Korean/English copy-editing, semantic non-box SVG primitives, HiDPI interactive `<canvas>` helpers, and a zero-dependency offline HTML renderer. Follows the same SSOT, Progressive Disclosure, and Skill/Plugin packaging architecture as [`mousepeek`](https://github.com/MouseCastle/mousepeek).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MouseCastle/MouseCastle/main/assets/mousepad-demo.gif" alt="mousepad Transformer visual handbook & interactive simulator demo" width="840"/>
+</p>
 
 ## Hello World
 
@@ -47,10 +53,10 @@ node tools/render/md-to-html.mjs path/to/handbook-dir --repo path/to/target-repo
 
 ## Key Capabilities
 
-- **Zero-dependency Offline HTML & Incremental Book**: Auto-detected `ko`/`en` UI chrome, multi-language syntax highlighting (Python, JS/TS, C/C++, CUDA, Rust, Go, C#, GDScript, Bash, SQL), offline TeX math, 2-level nested lists, Copy Markdown, shared 5-level `nav.js`, and `llms.txt` agent index (with `Dev-Loop` & `Contrast` metadata).
+- **Zero-dependency Offline HTML & Incremental Book**: Auto-detected `ko`/`en` UI chrome, multi-language syntax highlighting (Python, JS/TS, C/C++, CUDA, Rust, Go, C#, GDScript, Bash, SQL), offline TeX math, 2-level nested lists, Copy Markdown, shared 5-level `nav.js`, automatic `demos/*.html` `[Interactive]` tree indexing, and `llms.txt` agent index (with `Dev-Loop` & `Contrast` metadata).
 - **Mechanical Quality Gate & Live `#ref-*` Sync**: `--strict` catches broken `#ref-*`/`#term-*`/relative `.md` links, unused definitions, and leftover `[TBD]`/meta-labels; `--repo` + `--sync-refs` detects bit-rot (`LINE_DRIFT`, `CONTENT_DRIFT`, `MISSING_FILE`), hydrates empty code fences directly from source, and shifts both `<summary>` and inline body line numbers automatically.
 - **Active Retention Layer (Zero LMS Bloat)**: Pure-Markdown `<details><summary>Predict: ...</summary>` blocks upgrade into calm predict-before-reveal cards (`Got it` / `Fuzzy` in `localStorage`), paired with 3-track follow-up prompt cards (Deep Dive, Extension, Retrieval / Break-It), a `Copy Review Note` agent handoff button, and a `Fuzzy only` book-tree filter.
-- **Dark-Synced Non-Box SVGs & Layout Linter**: `svg-primitives.mjs` emits CSS variables with light-mode Hex fallbacks (syncing inline SVGs with Dark mode while keeping standalone `.svg` files crisp) and flags text overlaps, out-of-bounds, ellipse crossings, and arrow/leader-vs-text intersections.
+- **Semantic SVG Primitives, Canvas Helpers & Layout Linter**: `svg-primitives.mjs` provides archetype-matched primitives (`stageFrame`, `tensorSlab`, `tensorGrid`, `opNode`, `curvedFlow`, `flowPulse`, plus `scatterZone`/`dataPoint`/`isoBlock`) with dark-synced CSS variables and automated collision linting (`text` overlap, ellipse border, and `arrow`/`leader`/`line`/`polyline`/`curvedFlow`-vs-text intersections); `canvas-primitives.js` adds `bindMousepadTheme()`, `drawProbabilityBars()`, and `drawVectorStrip()`.
 
 ## Components
 
