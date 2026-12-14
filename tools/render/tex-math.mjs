@@ -23,6 +23,13 @@ const TEX_SYMBOLS = {
   int: '<span class="m-bigop">∫</span>'
 };
 
+const TEX_BIN_REL_CMDS = new Set([
+  'times', 'cdot', 'odot', 'oplus', 'otimes', 'pm', 'mp', 'circ', 'star', 'cup', 'cap',
+  'le', 'leq', 'ge', 'geq', 'll', 'gg', 'neq', 'ne', 'approx', 'equiv', 'sim', 'propto',
+  'in', 'notin', 'subset', 'subseteq', 'supset',
+  'to', 'rightarrow', 'leftarrow', 'Rightarrow', 'Leftarrow', 'leftrightarrow', 'mapsto'
+]);
+
 const TEX_OPS = new Set([
   'max', 'min', 'exp', 'log', 'ln', 'sin', 'cos', 'tan', 'arg', 'lim', 'sup', 'inf',
   'det', 'dim', 'ker', 'Pr', 'softmax', 'argmax', 'argmin', 'Var', 'Cov'
@@ -113,7 +120,8 @@ export function parseTex(src) {
       if (cmd === 'sqrt') {
         const arg = readTexGroup(src, i);
         i = arg.next;
-        out += `<span class="m-sqrt-wrap"><span class="m-rad">√</span><span class="m-sqrt">${parseTex(arg.content)}</span></span>`;
+        const radSvg = '<svg class="m-rad-svg" viewBox="0 0 12 20" preserveAspectRatio="none" aria-hidden="true"><path d="M 0.8 11.4 L 3.1 10.4 L 5.6 18.8 L 11.8 0.7 L 12 0.7" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>';
+        out += `<span class="m-sqrt-wrap"><span class="m-rad" aria-hidden="true">${radSvg}</span><span class="m-sqrt">${parseTex(arg.content)}</span></span>`;
         continue;
       }
       if (cmd === 'underbrace' || cmd === 'overbrace') {
@@ -155,7 +163,12 @@ export function parseTex(src) {
         continue;
       }
       if (TEX_OPS.has(cmd)) { out += `<span class="m-op">${escHtml(cmd)}</span>`; continue; }
-      if (TEX_SYMBOLS[cmd]) { out += TEX_SYMBOLS[cmd]; continue; }
+      if (TEX_SYMBOLS[cmd]) {
+        out += TEX_BIN_REL_CMDS.has(cmd)
+          ? `<span class="m-bin">${TEX_SYMBOLS[cmd]}</span>`
+          : TEX_SYMBOLS[cmd];
+        continue;
+      }
       out += `<span class="m-op">${escHtml(cmd)}</span>`;
       continue;
     }

@@ -59,7 +59,7 @@ describe('Syntax highlighting & offline TeX math', () => {
     assert.match(gd, /class="tok-cmt"># px\/s<\/span>/);
   });
 
-  it('renders inline and display TeX formulas offline', () => {
+  it('renders inline and display TeX formulas offline with binary operator spacing and SVG radical', () => {
     const inline = renderTex('P(A \\mid B) = \\frac{2}{3}', false);
     assert.match(inline, /class="math-inline"/);
     assert.match(inline, /class="m-frac"/);
@@ -67,6 +67,14 @@ describe('Syntax highlighting & offline TeX math', () => {
     const display = renderTex('M(q)\\ddot{q} + c(q, \\dot{q}) = \\tau', true);
     assert.match(display, /class="math-block"/);
     assert.match(display, /τ/);
+
+    const kv = renderTex('2 \\times L \\times n_{kv} \\le t \\in S \\to \\sqrt{d_k}', false);
+    assert.match(kv, /<span class="m-bin">×<\/span>/);
+    assert.match(kv, /<span class="m-bin">≤<\/span>/);
+    assert.match(kv, /<span class="m-bin">∈<\/span>/);
+    assert.match(kv, /<span class="m-bin">→<\/span>/);
+    assert.match(kv, /<svg class="m-rad-svg"/);
+    assert.match(kv, /<span class="m-sqrt"><var>d<\/var><sub><var>k<\/var><\/sub><\/span>/);
   });
 });
 
@@ -341,6 +349,9 @@ describe('SVG primitives & layout linter', () => {
     assert.match(svg, /id="mp-live_timeline-hatch-/);
     assert.match(svg, /data-focus-step="1"/);
     assert.match(svg, /data-focus-tip="T1 waits on FramePool backpressure\."/);
+    // Edge ticks must align flush to plotX (24 + 112 = 136.0) and plotX + plotW (784.0)
+    assert.match(svg, /<text x="136\.0"[^>]*text-anchor="start"[^>]*>(?:<tspan[^>]*>)?0(?:<\/tspan>)?<\/text>/);
+    assert.match(svg, /<text x="784\.0"[^>]*text-anchor="end"[^>]*>(?:<tspan[^>]*>)?60 us(?:<\/tspan>)?<\/text>/);
 
     withTempDir('mousepad-live-svg-', dir => {
       fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
@@ -352,6 +363,9 @@ describe('SVG primitives & layout linter', () => {
       const html = fs.readFileSync(path.join(dir, 'overview.html'), 'utf8');
       assert.ok(checkInlineScripts(html) >= 2);
       assert.match(html, /stage-focus-steps/);
+      assert.match(html, /\.stage-bar\s*\{[^}]*flex-wrap:\s*wrap/);
+      assert.match(html, /\.stage-tools\s*\{[^}]*flex-wrap:\s*wrap/);
+      assert.match(html, /\.math-inline var,\s*\.math-block var\s*\{[^}]*padding-right:\s*0\.08em/);
       assert.match(html, /data-focus-step="2"/);
       assert.equal(/[\uAC00-\uD7A3]/.test(html), false, 'English HTML with Live SVG must contain zero Korean characters');
     });
@@ -371,6 +385,44 @@ describe('SVG primitives & layout linter', () => {
     assert.equal(mRes.warnings.length, 0, `Expected 0 warnings on memoryStrip, got: ${mRes.warnings.join('; ')}`);
     assert.match(mRes.svg, /64B/);
     assert.match(mRes.svg, /id="mp-mem_strip-hatch-/);
+
+    // Multi-pointer dispersion, tangent arrowheads, true Bezier apex labels, and tracked cache-line boundary labels
+    const paged = new SvgCanvas(780, 210, 'mem_paged');
+    paged.memoryStrip(24, 34, 732, 46, [
+      { label: 'Block Table', bytes: 32, sub: 'ptr map' },
+      { label: 'Phys #0', bytes: 32, sub: '32B' },
+      { label: 'Phys #1', bytes: 32, sub: '32B' },
+      { label: 'Phys #2', bytes: 32, sub: '32B' }
+    ], {
+      pointers: [
+        { from: 0, to: 1, label: 'A[0]', side: 'below', arcH: 26, color: PALETTE.blue },
+        { from: 0, to: 3, label: 'A[1]', side: 'below', arcH: 60, color: PALETTE.plum }
+      ]
+    });
+    const pRes = paged.render();
+    assert.equal(pRes.warnings.length, 0, `Expected 0 warnings on multi-pointer memoryStrip, got: ${pRes.warnings.join('; ')}`);
+    const pathMatches = [...pRes.svg.matchAll(/<path d="M ([\d.]+),80\.0 Q ([\d.]+),([\d.]+) ([\d.]+),([\d.]+)"/g)];
+    assert.equal(pathMatches.length, 2);
+    const sx0 = Number(pathMatches[0][1]);
+    const sx1 = Number(pathMatches[1][1]);
+    assert.notEqual(sx0, sx1, 'Multiple pointers leaving the same block must disperse start X');
+    assert.ok(sx1 < sx0, 'Farther right-going pointer A[1] must start left of nearer A[0] to avoid crossing');
+    // Arrowhead polygons must be tangent-rotated (two base corners have distinct Y coordinates)
+    const polyMatches = [...pRes.svg.matchAll(/<polygon points="[\d.]+,[\d.]+ [\d.]+,([\d.]+) [\d.]+,([\d.]+)"/g)];
+    assert.equal(polyMatches.length, 2);
+    assert.notEqual(polyMatches[0][1], polyMatches[0][2], 'Arrowhead base must rotate with curve tangent');
+    // A[1] label must sit near true Bezier apex (80 + 0.5*60 + 5 = 115 -> baseline ~123.6), NOT control point cy (140)
+    const a1Text = pRes.svg.match(/<text x="[\d.]+" y="([\d.]+)"[^>]*>A\[1\]<\/text>/);
+    assert.ok(a1Text && Number(a1Text[1]) < 130, `Expected A[1] label near apex (~123.6), got y=${a1Text?.[1]}`);
+
+    // Sector boundary label must be tracked by layout linter
+    const clash = new SvgCanvas(780, 180, 'mem_clash');
+    clash.memoryStrip(24, 34, 732, 46, [
+      { label: 'A', bytes: 64 },
+      { label: 'B', bytes: 64 }
+    ], { lineSize: 64 });
+    clash.ctext(24 + 732 / 2, 90, 'Overlaps 64B', { size: 11 });
+    assert.ok(clash.render().warnings.some(w => /overlap/i.test(w)), 'Sector boundary label 64B must be tracked by overlap linter');
 
     const ac = new SvgCanvas(760, 320, 'roofline_ax');
     const ax = ac.axisFrame(24, 18, 700, 280, {

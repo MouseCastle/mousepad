@@ -1016,7 +1016,10 @@ export class SvgCanvas {
       this.line(gx, y + headH - 4, gx, y + totalH, { color: PALETTE.hair, w: 1.0, dash: k > 0, track: false });
       const tStr = Number.isInteger(tv) ? String(tv) : tv.toFixed(1);
       const lbl = k === tickCount && unit ? `${tStr} ${unit}` : tStr;
-      this.text(gx - 28, y + 4, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: k === tickCount ? 'r' : (k === 0 ? 'l' : 'c'), w: 56, track: false });
+      const tickW = 56;
+      const tickAlign = k === tickCount ? 'r' : (k === 0 ? 'l' : 'c');
+      const tx = k === 0 ? gx : (k === tickCount ? gx - tickW : gx - tickW / 2);
+      this.text(tx, y + 4, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: tickAlign, w: tickW, track: false });
     }
 
     const kindStyle = kind => {
@@ -1139,31 +1142,108 @@ export class SvgCanvas {
       for (let b = lineSize; b < spanBytes; b += lineSize) {
         const bx = mapByte(b);
         this.line(bx, y - 8, bx, y + h + 8, { color: PALETTE.orange, w: 1.8, dash: '4,3', track: false });
-        this.ctext(bx, y + h + 10, `${b}${unit}`, { size: MIN_FONT_PX, color: PALETTE.orange, bold: true, mono: true, track: false });
+        this.ctext(bx, y + h + 10, `${b}${unit}`, { size: MIN_FONT_PX, color: PALETTE.orange, bold: true, mono: true, track: true });
       }
     }
 
-    // Optional pointer arcs between fields
-    for (const ptr of (pointers || [])) {
-      const fA = placedFields[ptr.from];
-      const fB = placedFields[ptr.to];
-      if (!fA || !fB) continue;
-      const side = ptr.side || 'below';
+    // Optional pointer arcs between fields (with slot dispersion, tangent arrowheads, and true apex labels)
+    const validPtrs = (pointers || [])
+      .map((ptr, idx) => ({ ptr, idx, fA: placedFields[ptr.from], fB: placedFields[ptr.to], side: ptr.side || 'below' }))
+      .filter(p => p.fA && p.fB);
+
+    const outGroups = new Map();
+    const inGroups = new Map();
+    for (const p of validPtrs) {
+      const oKey = `${p.ptr.from}:${p.side}`;
+      const iKey = `${p.ptr.to}:${p.side}`;
+      if (!outGroups.has(oKey)) outGroups.set(oKey, []);
+      if (!inGroups.has(iKey)) inGroups.set(iKey, []);
+      outGroups.get(oKey).push(p);
+      inGroups.get(iKey).push(p);
+    }
+
+    // Non-crossing outgoing order: left-going nearest-first, then self, then right-going farthest-first
+    const sortOutgoing = list => list.sort((a, b) => {
+      const da = a.fB.box.cx - a.fA.box.cx;
+      const db = b.fB.box.cx - b.fA.box.cx;
+      const ba = da < 0 ? 0 : (da === 0 ? 1 : 2);
+      const bb = db < 0 ? 0 : (db === 0 ? 1 : 2);
+      if (ba !== bb) return ba - bb;
+      if (ba === 0) return Math.abs(da) - Math.abs(db) || ((a.ptr.arcH ?? 26) - (b.ptr.arcH ?? 26));
+      if (ba === 2) return Math.abs(db) - Math.abs(da) || ((b.ptr.arcH ?? 26) - (a.ptr.arcH ?? 26));
+      return a.idx - b.idx;
+    });
+
+    // Non-crossing incoming order: nearest left-coming lands left, farthest left-coming wraps outside to the right
+    const sortIncoming = list => list.sort((a, b) => {
+      const da = a.fA.box.cx - a.fB.box.cx;
+      const db = b.fA.box.cx - b.fB.box.cx;
+      const ba = da < 0 ? 0 : (da === 0 ? 1 : 2);
+      const bb = db < 0 ? 0 : (db === 0 ? 1 : 2);
+      if (ba !== bb) return ba - bb;
+      if (ba === 0) return Math.abs(da) - Math.abs(db) || ((a.ptr.arcH ?? 26) - (b.ptr.arcH ?? 26));
+      if (ba === 2) return Math.abs(db) - Math.abs(da) || ((b.ptr.arcH ?? 26) - (a.ptr.arcH ?? 26));
+      return a.idx - b.idx;
+    });
+
+    const outSlot = new Map();
+    for (const list of outGroups.values()) {
+      sortOutgoing(list);
+      list.forEach((p, slot) => outSlot.set(p, { slot, total: list.length }));
+    }
+    const inSlot = new Map();
+    for (const list of inGroups.values()) {
+      sortIncoming(list);
+      list.forEach((p, slot) => inSlot.set(p, { slot, total: list.length }));
+    }
+
+    for (const item of validPtrs) {
+      const { ptr, fA, fB, side } = item;
       const arcH = ptr.arcH ?? 26;
-      const sx = fA.box.cx, sy = side === 'above' ? fA.box.t : fA.box.b;
-      const ex = fB.box.cx, ey = side === 'above' ? fB.box.t : fB.box.b;
+      const o = outSlot.get(item);
+      const i = inSlot.get(item);
+      const outUsable = Math.min(fA.box.w * 0.56, Math.max(0, fA.box.w - 16));
+      const inUsable = Math.min(fB.box.w * 0.48, Math.max(0, fB.box.w - 16));
+      const sx = o.total > 1 ? fA.box.cx + (o.slot / (o.total - 1) - 0.5) * outUsable : fA.box.cx;
+      const ex = i.total > 1 ? fB.box.cx + (i.slot / (i.total - 1) - 0.5) * inUsable : fB.box.cx;
+      const sy = side === 'above' ? fA.box.t : fA.box.b;
+      const ey = side === 'above' ? fB.box.t : fB.box.b;
       const dir = side === 'above' ? -1 : 1;
+      const mx = (sx + ex) / 2;
       const cy = sy + dir * arcH;
       const col = ptr.color || PALETTE.blue;
-      const d = `M ${sx.toFixed(1)},${sy.toFixed(1)} Q ${((sx + ex) / 2).toFixed(1)},${cy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
+
+      // Quadratic Bezier tangent at t = 1 is 2 * (P2 - P1) = 2 * (ex - mx, ey - cy)
+      const dx = ex - mx;
+      const dy = ey - cy;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const px = -uy;
+      const py = ux;
+      const ah = 7.5;
+      const aw = 3.8;
+      // Stop stroke slightly behind tip along the P1->P2 ray so stroke never pokes through arrowhead
+      const ex2 = ex - ux * (ah * 0.72);
+      const ey2 = ey - uy * (ah * 0.72);
+      const d = `M ${sx.toFixed(1)},${sy.toFixed(1)} Q ${mx.toFixed(1)},${cy.toFixed(1)} ${ex2.toFixed(1)},${ey2.toFixed(1)}`;
       this.path(d, { color: col, w: 1.5 });
-      const headDir = side === 'above' ? 1 : -1;
+
+      const bx = ex - ux * ah;
+      const by = ey - uy * ah;
+      const p1x = bx + px * aw, p1y = by + py * aw;
+      const p2x = bx - px * aw, p2y = by - py * aw;
       this.els.push(
-        `<polygon points="${ex.toFixed(1)},${ey.toFixed(1)} ${(ex - 4).toFixed(1)},${(ey - headDir * 7).toFixed(1)} ${(ex + 4).toFixed(1)},${(ey - headDir * 7).toFixed(1)}" fill="${col}"/>`
+        `<polygon points="${ex.toFixed(1)},${ey.toFixed(1)} ${p1x.toFixed(1)},${p1y.toFixed(1)} ${p2x.toFixed(1)},${p2y.toFixed(1)}" fill="${col}"/>`
       );
+
       if (ptr.label) {
-        const ly = side === 'above' ? cy - 6 : cy - 2;
-        this.ctext((sx + ex) / 2, ly, ptr.label, { size: MIN_FONT_PX, color: col, bold: true });
+        // True Quadratic Bezier apex at t = 0.5 is sy + 0.5 * dir * arcH
+        const midY = sy + 0.5 * dir * arcH;
+        const lines = String(ptr.label).split('\n');
+        const visualH = (lines.length - 1) * MIN_FONT_PX * 1.38 + MIN_FONT_PX * 0.92;
+        const ly = side === 'above' ? midY - visualH - 5 : midY + 5;
+        this.ctext(mx, ly, ptr.label, { size: MIN_FONT_PX, color: col, bold: true, track: true });
       }
     }
 

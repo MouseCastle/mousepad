@@ -338,7 +338,17 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     overflow-x: auto;
   }
   .math-inline { font-size: 1.03em; }
-  .math-inline var, .math-block var { font-style: italic; }
+  .math-inline var, .math-block var { font-style: italic; padding-right: 0.08em; }
+  .math-inline sub, .math-block sub,
+  .math-inline sup, .math-block sup {
+    font-size: 0.72em;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+    margin-left: 0.05em;
+  }
+  .math-inline sub, .math-block sub { bottom: -0.24em; }
+  .math-inline sup, .math-block sup { top: -0.44em; }
   .m-text, .m-op { font-style: normal; font-family: var(--font-sans); font-size: 0.92em; }
   .m-op { margin-right: 0.14em; }
   .m-bf { font-weight: 700; font-style: normal; }
@@ -361,9 +371,31 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   }
   .m-num { padding: 0 4px 2px; border-bottom: 1.2px solid currentColor; }
   .m-den { padding: 2px 4px 0; }
-  .m-sqrt-wrap { display: inline-flex; align-items: baseline; }
-  .m-rad { font-size: 1.08em; margin-right: 1px; }
-  .m-sqrt { border-top: 1.2px solid currentColor; padding: 1px 2px 0; }
+  .m-sqrt-wrap {
+    position: relative;
+    display: inline-block;
+    padding-left: 0.64em;
+    margin: 0 0.06em;
+    line-height: 1.18;
+  }
+  .m-rad {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0.66em;
+    pointer-events: none;
+  }
+  .m-rad-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .m-sqrt {
+    display: inline-block;
+    border-top: 1.25px solid currentColor;
+    padding: 0.06em 0.16em 0 0.1em;
+  }
   .m-scripts {
     display: inline-flex;
     flex-direction: column;
@@ -372,7 +404,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     margin: 0 0.08em;
     text-align: left;
   }
-  .m-scripts sup, .m-scripts sub { position: static; font-size: 0.7em; line-height: 1.08; }
+  .m-scripts sup, .m-scripts sub { position: static; top: auto; bottom: auto; margin-left: 0; font-size: 0.7em; line-height: 1.08; }
   .m-under {
     display: inline-flex;
     flex-direction: column;
@@ -703,6 +735,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--muted);
+    margin-bottom: 4px;
   }
   /* Calm Predict-Before-Reveal Card & Track 3 Verify Prompt Accent */
   .deep-dive.predict-card {
@@ -756,8 +789,6 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     color: var(--orange);
     font-weight: 700;
     font-size: 11px;
-  }
-    margin-bottom: 4px;
   }
   .decl-pop-code {
     font: 600 12.6px/1.5 var(--font-mono);
@@ -820,9 +851,9 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
 
   /* Zoomable & Pannable SVG Stage */
   .svg-stage { margin: 18px 0 26px; padding: 0; border: 1px solid var(--hair); border-radius: 11px; background: var(--bg-soft); overflow: hidden; }
-  .stage-bar { padding: 8px 12px 8px 14px; border-bottom: 1px solid var(--hair); display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--bg-soft); }
+  .stage-bar { padding: 8px 12px 8px 14px; border-bottom: 1px solid var(--hair); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; row-gap: 6px; background: var(--bg-soft); }
   .stage-caption { font-size: 12.5px; font-weight: 600; color: var(--sub); }
-  .stage-tools { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .stage-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; row-gap: 6px; }
   .zoom-readout { min-width: 42px; text-align: center; font: 600 11.5px/1 var(--font-mono); color: var(--navy); }
   .stage-viewport { position: relative; overflow: hidden; background: var(--bg); padding: 12px; user-select: none; touch-action: none; }
   .stage-viewport.is-zoomed { cursor: grab; }
@@ -830,7 +861,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   .stage-canvas { transform-origin: center center; transition: transform 0.12s ease-out; will-change: transform; }
   .stage-viewport.is-panning .stage-canvas { transition: none; }
   .stage-canvas svg, .stage-canvas img { display: block; width: 100%; height: auto; border-radius: 6px; }
-  .stage-focus-steps { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; padding-right: 8px; border-right: 1px solid var(--hair); }
+  .stage-focus-steps { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-right: 6px; padding-right: 8px; border-right: 1px solid var(--hair); }
   .stage-step-btn {
     appearance: none; background: var(--bg-panel); border: 1px solid var(--border); color: var(--sub);
     font: 600 11px/1.2 var(--font-sans); padding: 3px 8px; border-radius: 999px; cursor: pointer;
