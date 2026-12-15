@@ -886,7 +886,8 @@ export class SvgCanvas {
   }
 
   /**
-   * SMIL <animateMotion> pulse dot along `pathD`.
+   * SMIL <animateMotion> pulse dot along `pathD` (use for simple causal-free single loops).
+   * For multi-stage pipelines or Fork/Join compute graphs, prefer `flowWave()`.
    * Automatically initializes `visibility="hidden"` + `<set>` when begin > 0 to eliminate
    * the classic SMIL (0,0) origin ghost-dot bug, and stays theme-synced via CSS var colors.
    */
@@ -897,11 +898,216 @@ export class SvgCanvas {
     const hideInit = begin && begin !== 0 && begin !== '0s' ? ' visibility="hidden"' : '';
     const revealSet = hideInit ? `<set attributeName="visibility" to="visible" begin="${escXml(bAttr)}"/>` : '';
     this.els.push(
-      `<circle r="${r}" fill="${color}" stroke="${PALETTE.bg}" stroke-width="1.2" opacity="${opacity}"${hideInit}>` +
+      `<circle r="${r}" fill="${color}" stroke="${PALETTE.bg}" stroke-width="1.2" opacity="${opacity}" pointer-events="none"${hideInit}>` +
         revealSet +
         `<animateMotion dur="${escXml(dAttr)}" begin="${escXml(bAttr)}" repeatCount="${escXml(repeatCount)}" path="${escXml(pathD)}"/>` +
       `</circle>`
     );
+  }
+
+  /**
+   * Causal DAG-scheduled SMIL flow wave across multiple `curvedFlow` paths (zero runtime JS).
+   * All pulses and arrival rings share one cycle (`dur="${cycleDur}s"`, `begin="0s"`) so Fork
+   * branches launch simultaneously (`after`) and Join branches converge on the exact same
+   * millisecond (`join`), with zero phase drift and zero (0,0) origin ghosting.
+   *
+   * edges: [{ id, d, after?, join?, weight?, color?, r?, opacity?, step?, ping?, pingColor?, pingR0?, pingR1? }]
+   * Returns `{ cycleDur, edges: [{ id, tStart, tEnd, u0, u1, join }] }`.
+   */
+  flowWave(edges, {
+    cycleDur = 4.2,
+    pauseStart = 0.02,
+    pauseEnd = 0.12,
+    r = 4.2,
+    opacity = 0.95,
+    pingR0 = 10,
+    pingR1 = 20,
+    pingFrac = 0.08
+  } = {}) {
+    if (!Array.isArray(edges) || edges.length === 0) return { cycleDur, edges: [] };
+
+    const items = [];
+    const byId = new Map();
+    edges.forEach((raw, idx) => {
+      if (!raw) return;
+      const dStr = typeof raw.d === 'string' ? raw.d : (raw.d && typeof raw.d.d === 'string' ? raw.d.d : '');
+      if (!dStr) return;
+      const id = raw.id !== undefined && raw.id !== null && String(raw.id) !== '' ? String(raw.id) : `__wave_${idx}`;
+      if (byId.has(id)) {
+        this.warnings.push(`flowWave duplicate edge id: "${id}"`);
+        return;
+      }
+      const afterList = Array.isArray(raw.after)
+        ? raw.after.map(String)
+        : (raw.after !== undefined && raw.after !== null && String(raw.after) !== '' ? [String(raw.after)] : []);
+      const weight = Math.max(0.05, Number(raw.weight ?? 1) || 1);
+      const item = {
+        id,
+        d: dStr,
+        after: afterList,
+        validDeps: [],
+        join: raw.join !== undefined && raw.join !== null && String(raw.join) !== '' ? String(raw.join) : null,
+        weight,
+        color: raw.color || PALETTE.blue,
+        r: Number(raw.r ?? r) || r,
+        opacity: Number(raw.opacity ?? opacity),
+        step: raw.step !== undefined && raw.step !== null && String(raw.step) !== '' ? String(raw.step) : null,
+        ping: raw.ping || null,
+        pingColor: raw.pingColor || raw.color || PALETTE.blue,
+        pingR0: Number(raw.pingR0 ?? pingR0) || pingR0,
+        pingR1: Number(raw.pingR1 ?? pingR1) || pingR1,
+        tStart: 0,
+        tEnd: weight,
+        u0: 0,
+        u1: 1
+      };
+      items.push(item);
+      byId.set(id, item);
+    });
+    if (items.length === 0) return { cycleDur, edges: [] };
+
+    // Validate dependencies and build adjacency for Kahn's topological sort
+    const inDeg = new Map(items.map(it => [it.id, 0]));
+    const children = new Map(items.map(it => [it.id, []]));
+    for (const it of items) {
+      const seenDep = new Set();
+      for (const dep of it.after) {
+        if (!byId.has(dep)) {
+          this.warnings.push(`flowWave "${it.id}" references unknown after id: "${dep}"`);
+          continue;
+        }
+        if (dep === it.id) {
+          this.warnings.push(`flowWave cycle detected involving: "${it.id}"`);
+          continue;
+        }
+        if (seenDep.has(dep)) continue;
+        seenDep.add(dep);
+        it.validDeps.push(dep);
+        inDeg.set(it.id, inDeg.get(it.id) + 1);
+        children.get(dep).push(it.id);
+      }
+    }
+
+    const queue = [];
+    for (const it of items) {
+      if (inDeg.get(it.id) === 0) queue.push(it.id);
+    }
+    const topo = [];
+    while (queue.length > 0) {
+      const curId = queue.shift();
+      topo.push(byId.get(curId));
+      for (const nxtId of children.get(curId)) {
+        const nd = inDeg.get(nxtId) - 1;
+        inDeg.set(nxtId, nd);
+        if (nd === 0) queue.push(nxtId);
+      }
+    }
+    if (topo.length < items.length) {
+      const inTopo = new Set(topo.map(it => it.id));
+      const cyc = items.filter(it => !inTopo.has(it.id));
+      this.warnings.push(`flowWave cycle detected involving: ${cyc.map(c => `"${c.id}"`).join(', ')}`);
+      for (const it of cyc) topo.push(it);
+    }
+
+    // Group join sets
+    const joinGroups = new Map();
+    for (const it of items) {
+      if (!it.join) continue;
+      if (!joinGroups.has(it.join)) joinGroups.set(it.join, []);
+      joinGroups.get(it.join).push(it);
+    }
+
+    // Fixed-point schedule: propagate DAG start/end, then align each join group to its max tEnd
+    const maxPasses = Math.max(4, items.length + 2);
+    for (let pass = 0; pass < maxPasses; pass++) {
+      let changed = false;
+      for (const it of topo) {
+        const s = it.validDeps.length ? Math.max(...it.validDeps.map(dep => byId.get(dep).tEnd)) : 0;
+        const minEnd = s + it.weight;
+        if (s > it.tStart + 1e-9) { it.tStart = s; changed = true; }
+        if (minEnd > it.tEnd + 1e-9) { it.tEnd = minEnd; changed = true; }
+      }
+      for (const group of joinGroups.values()) {
+        const maxJoinEnd = Math.max(...group.map(g => g.tEnd));
+        for (const g of group) {
+          if (maxJoinEnd > g.tEnd + 1e-9) { g.tEnd = maxJoinEnd; changed = true; }
+        }
+      }
+      if (!changed) break;
+    }
+
+    // Normalize into strict interior window [pStart, 1 - pEnd] so keyTimes are always strictly monotonic
+    const maxEnd = Math.max(1e-6, ...items.map(it => it.tEnd));
+    const pStart = Math.max(0.005, Math.min(0.2, Number(pauseStart) || 0.02));
+    const pEnd = Math.max(0.005, Math.min(0.45, Number(pauseEnd) || 0.12));
+    const span = Math.max(0.1, 1 - pStart - pEnd);
+    const durVal = Math.max(0.2, Number(cycleDur) || 4.2);
+    const durStr = `${durVal}s`;
+    const fmt = v => v.toFixed(4);
+
+    const emittedPings = new Set();
+    const wrapStep = (step, inner) => (
+      step
+        ? `<g class="mp-focus" data-focus-step="${escXml(step)}" pointer-events="none">${inner}</g>`
+        : inner
+    );
+
+    const waveFragments = [];
+    for (const it of items) {
+      it.u0 = pStart + (it.tStart / maxEnd) * span;
+      it.u1 = pStart + (it.tEnd / maxEnd) * span;
+      const eps = Math.max(0.0005, Math.min(0.006, (it.u1 - it.u0) * 0.15, it.u0 * 0.4, (1 - it.u1) * 0.4));
+      const u0m = Math.max(0.0002, Math.min(it.u0 - 0.0002, it.u0 - eps));
+      const u1p = Math.min(0.9998, Math.max(it.u1 + 0.0002, it.u1 + eps));
+      const opVal = Math.max(0.05, Math.min(1, Number.isFinite(it.opacity) ? it.opacity : 0.95));
+
+      let frag =
+        `<circle r="${it.r}" fill="${it.color}" stroke="${PALETTE.bg}" stroke-width="1.2" opacity="0" pointer-events="none">` +
+          `<animateMotion dur="${escXml(durStr)}" begin="0s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;${fmt(it.u0)};${fmt(it.u1)};1" path="${escXml(it.d)}"/>` +
+          `<animate attributeName="opacity" dur="${escXml(durStr)}" begin="0s" repeatCount="indefinite" values="0;0;${opVal};${opVal};0;0" keyTimes="0;${fmt(u0m)};${fmt(it.u0)};${fmt(it.u1)};${fmt(u1p)};1"/>` +
+        `</circle>`;
+
+      if (it.ping) {
+        let px = null, py = null;
+        if (Array.isArray(it.ping) && it.ping.length >= 2) {
+          px = Number(it.ping[0]);
+          py = Number(it.ping[1]);
+        } else if (typeof it.ping === 'object' && typeof it.ping.cx === 'number' && typeof it.ping.cy === 'number') {
+          px = it.ping.cx;
+          py = it.ping.cy;
+        }
+        if (Number.isFinite(px) && Number.isFinite(py)) {
+          const pingKey = `${px.toFixed(1)},${py.toFixed(1)},${fmt(it.u1)},${it.step || ''}`;
+          if (!emittedPings.has(pingKey)) {
+            emittedPings.add(pingKey);
+            const pDur = Math.max(0.02, Math.min(0.25, Number(pingFrac) || 0.08));
+            const pStartU = Math.min(0.985, it.u1);
+            const pEndU = Math.min(0.996, pStartU + pDur);
+            const pEps = Math.max(0.0005, Math.min(0.005, pStartU * 0.4, (pEndU - pStartU) * 0.25));
+            const pPreU = Math.max(0.0002, pStartU - pEps);
+            frag +=
+              `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${it.pingR0}" fill="none" stroke="${it.pingColor}" stroke-width="2" opacity="0" pointer-events="none">` +
+                `<animate attributeName="r" dur="${escXml(durStr)}" begin="0s" repeatCount="indefinite" values="${it.pingR0};${it.pingR0};${it.pingR1};${it.pingR1}" keyTimes="0;${fmt(pStartU)};${fmt(pEndU)};1"/>` +
+                `<animate attributeName="opacity" dur="${escXml(durStr)}" begin="0s" repeatCount="indefinite" values="0;0;0.72;0;0" keyTimes="0;${fmt(pPreU)};${fmt(pStartU)};${fmt(pEndU)};1"/>` +
+              `</circle>`;
+          }
+        }
+      }
+      waveFragments.push(wrapStep(it.step, frag));
+    }
+
+    this.els.push(`<g class="mp-wave" pointer-events="none">${waveFragments.join('')}</g>`);
+    return {
+      cycleDur: durVal,
+      edges: items.map(it => ({
+        id: it.id,
+        tStart: it.tStart,
+        tEnd: it.tEnd,
+        u0: it.u0,
+        u1: it.u1,
+        join: it.join
+      }))
+    };
   }
 
   /**

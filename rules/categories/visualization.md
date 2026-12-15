@@ -9,7 +9,7 @@
 - **Shape-Carries-Meaning (no empty text-in-boxes)**: Never draw identical empty boxes holding only a word—if removing borders leaves a plain table or bullet list with equal clarity, do not draw the diagram. Use rectangles **when their geometry encodes information** (tensor dimensions, matrix cells, proportional cost bars, or architectural stage boundaries) instead of forcing every diagram into ovals.
 - **Match primitives to diagram archetype** (prevent oval/box misuse):
   - **2D Coordinates / Roofline / Trade-off / Scaling**: `axisFrame` (linear or `logX`/`logY` with `map(vx, vy)`) + `scatterZone` + `dataPoint` + `smoothCurve`
-  - **Compute Graphs / ML & System Pipelines** (Transformer, compiler, thread pipelines): `stageFrame` + `tensorSlab` + `tensorGrid` + `projectionRibbon` + `opNode` + `curvedFlow` + `flowPulse` *(do **not** wrap architecture layers in `scatterZone` ovals)*
+  - **Compute Graphs / ML & System Pipelines** (Transformer, compiler, thread pipelines): `stageFrame` + `tensorSlab` + `tensorGrid` + `projectionRibbon` + `opNode` + `curvedFlow` + `flowWave` *(do **not** wrap architecture layers in `scatterZone` ovals; use `flowWave` for causal Fork/Join cycles and reserve `flowPulse` solely for simple causal-free single loops)*
   - **Timelines / Concurrency / Latency Overlap** (Nsight/Perfetto style): `timelineTrack` + `braceSpan` + `hatchFill` (for stalls/idle bubbles)
   - **Hardware / Memory / Packet Layouts** (caches, AoS/SoA, coalescing sectors, KV blocks): `memoryStrip` + `isoBlock` + `propBar` + `tensorGrid` + `braceSpan`
   - **Hierarchies / AST / Call Graphs / Module Trees**: `treeDiagram` (`td` or `lr` auto-layout + critical-path highlight)
@@ -38,7 +38,7 @@
   - Default **Light mode (`data-theme="light"`) + Dark mode toggle** syncing Canvas colors via `readPalette()`.
   - Avoid Box-in-Box nesting; place controls cleanly inside the primary stage anchor.
   - Provide reader-driven motion controls: `◀ Prev` / `Next ▶`, step slider/selector, and `Play / Pause` via `prepHiDPI()` and `createActiveLoop()`, and sync Light/Dark persistence via `bindMousepadTheme()`.
-  - **Ban decorative fake animations**: Never sweep translucent scan rectangles across text or pulse elements without data meaning. Every animation must bind directly to a real state or value change (matrix cell weight interpolation, probability bar convergence, token packet travel along `curvedFlow` via `flowPulse()`, or clipped progress tracks).
+  - **Ban decorative fake animations**: Never sweep translucent scan rectangles across text or pulse elements without data meaning, and never scatter independent `flowPulse()` calls across multi-stage edges (their phases drift and break causal reading). Every animation must bind directly to a real state or causal step: matrix cell weight interpolation, probability bar convergence, clipped progress tracks, or a single DAG-scheduled `flowWave()` cycle (with Fork `after`, Join `join`, and arrival `ping` rings; reserve `flowPulse()` strictly for causal-free single loops).
 - **SVG Geometry & Mandatory Lint (`warnings === 0`)**:
   - Use dense proportional `viewBox` (`760–960px` wide) and orthogonal or `curvedFlow` routing anchored to `Box.pt()`.
   - Always inspect `c.render().warnings` and fix every warning before delivery: minimum readable font (`>= 11px`), exact centered text inside shapes, zero box/ellipse border crossing, zero `arrow`/`line`/`polyline`/`curvedFlow`/`leader`-vs-text intersection, `>= 12px` clearance between shapes/ribbons/arrows, and zero out-of-bounds or overlapping text.

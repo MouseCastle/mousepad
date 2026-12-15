@@ -480,6 +480,76 @@ describe('SVG primitives & layout linter', () => {
     const lrOut = lr.render();
     assert.equal(lrOut.warnings.length, 0, `Expected 0 warnings on LR treeDiagram, got: ${lrOut.warnings.join('; ')}`);
   });
+
+  it('schedules causal Fork/Join SMIL flowWave with strict monotonic keyTimes, deduped pings, focusGroup steps, and DAG lint', () => {
+    const c = new SvgCanvas(820, 280, 'wave_dag');
+    const mulNode = c.opNode(460, 150, '×');
+    const addNode = c.opNode(640, 150, '+');
+    const fIn = c.curvedFlow([[40, 150], [120, 150]]);
+    const fRes1 = c.curvedFlow([[120, 150], [160, 60], [600, 60], [640, 134]], { mode: 'ortho', dash: true });
+    const fQkv = c.curvedFlow([[120, 150], [210, 150]]);
+    const fQ = c.curvedFlow([[210, 150], [320, 110]]);
+    const fK = c.curvedFlow([[210, 150], [320, 150]]);
+    const fV = c.curvedFlow([[210, 150], [444, 150]]);
+    const fAttn = c.curvedFlow([[320, 130], [444, 150]]);
+    const fOut = c.curvedFlow([[476, 150], [624, 150]]);
+
+    // Intentionally pass out-of-order edges & duplicate ping on res1 + out to test topo sort + dedupe + Box ping
+    const sched = c.flowWave([
+      { id: 'out',  d: fOut,      color: PALETTE.teal, after: ['attn', 'v'], join: 'add1', ping: addNode, step: 2 },
+      { id: 'res1', d: fRes1.d,   color: PALETTE.blue, after: ['in'],        join: 'add1', ping: [addNode.cx, addNode.cy], step: 2 },
+      { id: 'attn', d: fAttn.d,   color: PALETTE.teal, after: ['q', 'k'],    join: 'mul',  ping: mulNode, step: 1 },
+      { id: 'v',    d: fV.d,      color: PALETTE.plum, after: ['qkv'],       join: 'mul',  step: 1 },
+      { id: 'q',    d: fQ.d,      color: PALETTE.blue, after: ['qkv'],       step: 1 },
+      { id: 'k',    d: fK.d,      color: PALETTE.teal, after: ['qkv'],       step: 1 },
+      { id: 'qkv',  d: fQkv.d,    color: PALETTE.teal, after: ['in'],        step: 1 },
+      { id: 'in',   d: fIn.d,     color: PALETTE.blue, step: 1 }
+    ], { cycleDur: 4.2, pauseEnd: 0.12 });
+
+    const byId = new Map(sched.edges.map(e => [e.id, e]));
+    // Fork: q, k, v launch at exact same tStart after qkv
+    assert.equal(byId.get('q').tStart, byId.get('qkv').tEnd);
+    assert.equal(byId.get('k').tStart, byId.get('q').tStart);
+    assert.equal(byId.get('v').tStart, byId.get('q').tStart);
+    // Multi-hop join 1 (mul): v stretches to arrive with attn
+    assert.equal(byId.get('v').tEnd, byId.get('attn').tEnd);
+    assert.equal(byId.get('v').u1, byId.get('attn').u1);
+    // Multi-hop join 2 (add1): long Residual Highway res1 stretches to arrive with out
+    assert.equal(byId.get('res1').tStart, byId.get('in').tEnd);
+    assert.equal(byId.get('res1').tEnd, byId.get('out').tEnd);
+    assert.equal(byId.get('res1').u1, byId.get('out').u1);
+
+    const { svg, warnings } = c.render();
+    assert.equal(warnings.length, 0, `Expected 0 warnings on flowWave DAG, got: ${warnings.join('; ')}`);
+    assert.match(svg, /<g class="mp-wave" pointer-events="none">/);
+    assert.match(svg, /<g class="mp-focus" data-focus-step="2" pointer-events="none">/);
+
+    // Every SMIL keyTimes attribute must start at 0, end at 1, and be strictly increasing
+    const ktMatches = [...svg.matchAll(/keyTimes="([^"]+)"/g)];
+    assert.ok(ktMatches.length >= 16, `Expected >=16 keyTimes attrs, got ${ktMatches.length}`);
+    for (const m of ktMatches) {
+      const nums = m[1].split(';').map(Number);
+      assert.equal(nums[0], 0, `keyTimes must start at 0: ${m[1]}`);
+      assert.equal(nums[nums.length - 1], 1, `keyTimes must end at 1: ${m[1]}`);
+      for (let i = 1; i < nums.length; i++) {
+        assert.ok(nums[i] > nums[i - 1], `keyTimes must be strictly increasing: ${m[1]}`);
+      }
+    }
+
+    // Duplicate ping on addNode (res1 + out at identical cx,cy,u1,step) must emit only 1 ring for addNode (2 pings total: mul + add)
+    const pingRings = svg.match(/<circle cx="[\d.]+" cy="[\d.]+" r="10" fill="none"/g) || [];
+    assert.equal(pingRings.length, 2, `Expected 2 deduplicated ping rings (mul + add), got ${pingRings.length}`);
+
+    // Unknown after ID & cycle must emit linter warnings without hanging
+    const bad = new SvgCanvas(400, 160, 'wave_bad');
+    bad.flowWave([
+      { id: 'a', d: 'M 20,80 L 160,80', after: ['b', 'ghost'] },
+      { id: 'b', d: 'M 160,80 L 320,80', after: ['a'] }
+    ]);
+    const badRes = bad.render();
+    assert.ok(badRes.warnings.some(w => /unknown after id: "ghost"/.test(w)), `Expected unknown after warning, got: ${badRes.warnings.join('; ')}`);
+    assert.ok(badRes.warnings.some(w => /cycle detected/i.test(w)), `Expected cycle warning, got: ${badRes.warnings.join('; ')}`);
+  });
 });
 
 describe('Tier 1 & 2 renderer hardening (safe appendix strip, nested lists, quality gate, Dev-Loop)', () => {
