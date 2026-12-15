@@ -364,6 +364,25 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   const unresolvedTerms = [];
   const brokenDocLinks = [];
   const forbiddenMarkers = [];
+  const svgWarnings = [];
+
+  function countLooseAnimateMotions(svgText) {
+    const tokenRe = /<g\b[^>]*>|<\/g>|<animateMotion\b/gi;
+    let waveDepth = 0;
+    let loose = 0;
+    let m;
+    while ((m = tokenRe.exec(svgText)) !== null) {
+      const tok = m[0];
+      if (/^<g\b/i.test(tok)) {
+        if (waveDepth > 0 || /\bclass=["'][^"']*\bmp-wave\b/.test(tok)) waveDepth++;
+      } else if (/^<\/g>/i.test(tok)) {
+        if (waveDepth > 0) waveDepth--;
+      } else if (waveDepth === 0) {
+        loose++;
+      }
+    }
+    return loose;
+  }
 
   function renderInline(str) {
     const codeSpans = [];
@@ -559,9 +578,14 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
       if (imgM) {
         const [, alt, src] = imgM;
         const absImg = path.resolve(docDir, src);
-        const mediaHtml = src.endsWith('.svg') && fs.existsSync(absImg)
-          ? fs.readFileSync(absImg, 'utf8')
-          : `<img src="${escHtml(src)}" alt="${escHtml(alt)}"/>`;
+        let mediaHtml = `<img src="${escHtml(src)}" alt="${escHtml(alt)}"/>`;
+        if (src.endsWith('.svg') && fs.existsSync(absImg)) {
+          mediaHtml = fs.readFileSync(absImg, 'utf8');
+          const loosePulses = countLooseAnimateMotions(mediaHtml);
+          if (loosePulses >= 3) {
+            svgWarnings.push(`${src}: ${loosePulses} independent <animateMotion> pulses detected; prefer flowWave() for multi-edge causal flow`);
+          }
+        }
         out.push(
           `<figure class="svg-stage" data-zoom-stage>` +
             `<div class="stage-bar">` +
@@ -710,7 +734,8 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
     unusedRefs,
     unusedTerms,
     brokenDocLinks: [...new Set(brokenDocLinks)],
-    forbiddenMarkers
+    forbiddenMarkers,
+    svgWarnings
   };
   const warnings = [];
   for (const id of diagnostics.unresolvedRefs) warnings.push(`unresolved #${id} (missing definition under Reference Code)`);
@@ -719,6 +744,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   for (const id of diagnostics.unusedTerms) warnings.push(`unused #${id} (defined but never cited in body)`);
   for (const p of diagnostics.brokenDocLinks) warnings.push(`broken relative .md link: ${p}`);
   for (const m of diagnostics.forbiddenMarkers) warnings.push(`quality gate marker: ${m}`);
+  for (const sw of diagnostics.svgWarnings) warnings.push(`svg animation lint: ${sw}`);
 
   const printRefsHtml = Object.values(refs).map(r =>
     `<section class="print-ref-item">

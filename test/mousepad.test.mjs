@@ -939,15 +939,15 @@ describe('Canvas primitives & demos/*.html book-tree auto-indexing', () => {
       fs.writeFileSync(path.join(dir, 'concepts', 'attention.md'), '# Attention\n\n- **Parent**: [Transformer Guide](../overview.md)\n- **Intent**: Scaled dot-product attention.\n', 'utf8');
 
       const demo1Path = path.join(dir, 'demos', 'attention-sim.html');
-      const demo1Orig = `<!DOCTYPE html><html><head>
+      const demo1Orig = `<!DOCTYPE html><html data-theme="light"><head>
 <title>Attention &amp; SwiGLU · mousepad</title>
 <meta name="mousepad-parent" content="../concepts/attention.md"/>
 <meta name="mousepad-intent" content="QKV &amp; &quot;causal&quot; mask playground"/>
-</head><body><canvas id="c"></canvas></body></html>`;
+</head><body><button id="stepBtn">Next</button><canvas id="c"></canvas></body></html>`;
       fs.writeFileSync(demo1Path, demo1Orig, 'utf8');
 
       const demo2Path = path.join(dir, 'demos', 'overview-sim.html');
-      const demo2Orig = `<!DOCTYPE html><html><head><title>Token Flow Demo — mousepad</title></head><body></body></html>`;
+      const demo2Orig = `<!DOCTYPE html><html data-theme="light"><head><title>Token Flow Demo — mousepad</title></head><body><button>Play</button></body></html>`;
       fs.writeFileSync(demo2Path, demo2Orig, 'utf8');
 
       const res = renderTarget(dir, null, { quiet: true, strict: true });
@@ -975,6 +975,58 @@ describe('Canvas primitives & demos/*.html book-tree auto-indexing', () => {
       const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
       new vm.Script(navJs);
       assert.match(navJs, /is-interactive/);
+    });
+  });
+
+  it('audits demos/*.html (CDN ban, theme sync, controls) and flags >=3 loose flowPulse animations under --strict', () => {
+    // 1) Programmatic SvgCanvas warns on >= 3 independent flowPulse() calls
+    const scattered = new SvgCanvas(460, 180, 'scattered_pulses');
+    const p1 = scattered.curvedFlow([[20, 40], [420, 40]]);
+    const p2 = scattered.curvedFlow([[20, 90], [420, 90]]);
+    const p3 = scattered.curvedFlow([[20, 140], [420, 140]]);
+    scattered.flowPulse(p1.d, { dur: 1.5 });
+    scattered.flowPulse(p2.d, { dur: 2.1 });
+    scattered.flowPulse(p3.d, { dur: 2.8 });
+    const sOut = scattered.render();
+    assert.ok(sOut.warnings.some(w => /prefer flowWave\(\)/i.test(w)), `Expected flowWave warning, got: ${sOut.warnings.join('; ')}`);
+
+    // 2) Clean flowWave() SVG passes --strict with 0 warnings even with nested focusGroup steps,
+    //    while scattered SVG + broken demo fail --strict with all 4 specific warnings
+    const cleanWave = new SvgCanvas(460, 160, 'clean_wave_strict');
+    const wf1 = cleanWave.curvedFlow([[20, 80], [160, 80]]);
+    const wf2 = cleanWave.curvedFlow([[160, 80], [300, 50]]);
+    const wf3 = cleanWave.curvedFlow([[160, 80], [300, 110]]);
+    const wf4 = cleanWave.curvedFlow([[300, 80], [420, 80]]);
+    cleanWave.flowWave([
+      { id: 'a', d: wf1.d, step: 1 },
+      { id: 'b', d: wf2.d, after: ['a'], join: 'j', step: 2 },
+      { id: 'c', d: wf3.d, after: ['a'], join: 'j', step: 2 },
+      { id: 'd', d: wf4.d, after: ['b', 'c'], step: 3 }
+    ]);
+    const cleanWaveOut = cleanWave.render();
+    assert.equal(cleanWaveOut.warnings.length, 0);
+
+    withTempDir('mousepad-strict-ext-', dir => {
+      fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'demos'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'figs', 'clean-wave.svg'), cleanWaveOut.svg, 'utf8');
+      fs.writeFileSync(path.join(dir, 'figs', 'scattered.svg'), sOut.svg, 'utf8');
+
+      // Clean doc + clean demo passes --strict
+      fs.writeFileSync(path.join(dir, 'overview.md'), '# Wave Check\n\n![Causal wave](./figs/clean-wave.svg)\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'demos', 'good.html'), '<!DOCTYPE html><html data-theme="light"><head><title>Good</title></head><body><button>Step</button><canvas></canvas></body></html>', 'utf8');
+      const okRes = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(okRes.warnings.length, 0);
+
+      // Now embed scattered SVG + add broken demo (CDN + missing theme + static canvas)
+      fs.writeFileSync(path.join(dir, 'overview.md'), '# Wave Check\n\n![Scattered](./figs/scattered.svg)\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'demos', 'bad.html'), '<!DOCTYPE html><html><head><title>Bad</title><script src="https://cdn.example.com/lib.js"></script></head><body><canvas id="c"></canvas></body></html>', 'utf8');
+      const badRes = renderTarget(dir, null, { quiet: true, strict: false });
+      assert.ok(badRes.warnings.some(w => /prefer flowWave\(\)/i.test(w)), `Missing scattered SVG warning: ${badRes.warnings.join('; ')}`);
+      assert.ok(badRes.warnings.some(w => /external CDN asset forbidden/i.test(w)), `Missing CDN warning: ${badRes.warnings.join('; ')}`);
+      assert.ok(badRes.warnings.some(w => /missing dark-mode theme sync/i.test(w)), `Missing theme sync warning: ${badRes.warnings.join('; ')}`);
+      assert.ok(badRes.warnings.some(w => /missing step\/play\/parameter controls/i.test(w)), `Missing canvas controls warning: ${badRes.warnings.join('; ')}`);
+      assert.throws(() => renderTarget(dir, null, { quiet: true, strict: true }), /Strict quality gate failed/);
     });
   });
 });

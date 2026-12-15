@@ -60,6 +60,25 @@ function decodeHtmlEntities(str) {
   });
 }
 
+function auditInteractiveDemo(rawHtml) {
+  const warnings = [];
+  const cdnMatches = [
+    ...rawHtml.matchAll(/<script\b[^>]*\bsrc=["']\s*((?:https?:)?\/\/[^"']+)["']/gi),
+    ...rawHtml.matchAll(/<link\b[^>]*\bhref=["']\s*((?:https?:)?\/\/[^"']+)["']/gi),
+    ...rawHtml.matchAll(/@import\s+(?:url\()?["']?\s*((?:https?:)?\/\/[^"')\s]+)["']?\)?/gi)
+  ];
+  for (const m of cdnMatches) {
+    warnings.push(`external CDN asset forbidden in offline demo: ${m[1]}`);
+  }
+  if (!/(?:mousepad-theme|bindMousepadTheme|data-theme)/i.test(rawHtml)) {
+    warnings.push('missing dark-mode theme sync (use bindMousepadTheme() or data-theme / mousepad-theme)');
+  }
+  if (/<canvas\b/i.test(rawHtml) && !/<(?:button|input|select)\b/i.test(rawHtml)) {
+    warnings.push('interactive <canvas> demo missing step/play/parameter controls (<button>, <input>, or <select>)');
+  }
+  return warnings;
+}
+
 function parseInteractiveDemo(entry, rootDir, ui) {
   const raw = fs.readFileSync(entry.absPath, 'utf8');
   const titleM = raw.match(/<title>([\s\S]*?)<\/title>/i);
@@ -91,7 +110,8 @@ function parseInteractiveDemo(entry, rootDir, ui) {
     devLoop: '',
     contrast: '',
     kind: { code: 'interactive', label: ui.kinds.interactive },
-    isStaticDemo: true
+    isStaticDemo: true,
+    warnings: auditInteractiveDemo(raw)
   };
 }
 
@@ -402,11 +422,19 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, la
     }
   }
 
+  for (const demo of demoNodes) {
+    const warnList = demo.warnings || [];
+    for (const w of warnList) allWarnings.push(`[${demo.relHtml}] ${w}`);
+    if (!quiet && warnList.length) {
+      for (const w of warnList) console.warn(`  [WARN] ${demo.relHtml}: ${w}`);
+    }
+  }
+
   if (strict && allWarnings.length > 0) {
     throw new Error(`Strict quality gate failed with ${allWarnings.length} warning(s):\n${allWarnings.map(w => `  - ${w}`).join('\n')}`);
   }
 
-  return { rootDir, docs, multiPage, manifest, warnings: allWarnings, syncSummary };
+  return { rootDir, docs, demos: demoNodes, multiPage, manifest, warnings: allWarnings, syncSummary };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

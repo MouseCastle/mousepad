@@ -111,6 +111,7 @@ export class SvgCanvas {
     this._strokedEllipses = [];
     this._ribbons = [];
     this._segments = [];
+    this._flowPulseCount = 0;
   }
 
   /** Lazily emit a canvas-scoped diagonal hatch pattern (theme-synced via CSS var) and return `url(#id)`. */
@@ -893,6 +894,7 @@ export class SvgCanvas {
    */
   flowPulse(pathD, { color = PALETTE.blue, r = 4, dur = 2.4, begin = 0, repeatCount = 'indefinite', opacity = 0.92 } = {}) {
     if (!pathD) return;
+    this._flowPulseCount++;
     const bAttr = typeof begin === 'number' ? `${begin}s` : String(begin);
     const dAttr = typeof dur === 'number' ? `${dur}s` : String(dur);
     const hideInit = begin && begin !== 0 && begin !== '0s' ? ' visibility="hidden"' : '';
@@ -1837,6 +1839,9 @@ export class SvgCanvas {
           }
         }
       }
+    }
+    if (this._flowPulseCount >= 3) {
+      this.warnings.push(`prefer flowWave() over ${this._flowPulseCount} independent flowPulse() calls for multi-edge causal flow`);
     }
     const defsBlock = this.defs.length ? `<defs>${this.defs.join('')}</defs>` : '';
     const svg =

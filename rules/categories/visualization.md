@@ -6,6 +6,11 @@
 
 ## 1. Explanatory Appeal First (Earn Your Visual)
 
+- **4-Line Visual Contract *(draft before writing any SVG or `<canvas>` code)***:
+  1. **Core causal claim (1 sentence)**: the single insight the reader should grasp within 3 seconds.
+  2. **Step state transitions (`Step k -> k+1`)**: exact `input -> operation -> output` delta per step (if two adjacent steps lack a clear visual delta, redesign the steps).
+  3. **Visual encoding map**: which numbers/relations are encoded via geometry, thickness, intensity, or path travel rather than text.
+  4. **Blind test**: if bottom captions are hidden, does the dataflow still read from the visuals and motion alone?
 - **Shape-Carries-Meaning (no empty text-in-boxes)**: Never draw identical empty boxes holding only a word—if removing borders leaves a plain table or bullet list with equal clarity, do not draw the diagram. Use rectangles **when their geometry encodes information** (tensor dimensions, matrix cells, proportional cost bars, or architectural stage boundaries) instead of forcing every diagram into ovals.
 - **Match primitives to diagram archetype** (prevent oval/box misuse):
   - **2D Coordinates / Roofline / Trade-off / Scaling**: `axisFrame` (linear or `logX`/`logY` with `map(vx, vy)`) + `scatterZone` + `dataPoint` + `smoothCurve`
@@ -41,4 +46,10 @@
   - **Ban decorative fake animations**: Never sweep translucent scan rectangles across text or pulse elements without data meaning, and never scatter independent `flowPulse()` calls across multi-stage edges (their phases drift and break causal reading). Every animation must bind directly to a real state or causal step: matrix cell weight interpolation, probability bar convergence, clipped progress tracks, or a single DAG-scheduled `flowWave()` cycle (with Fork `after`, Join `join`, and arrival `ping` rings; reserve `flowPulse()` strictly for causal-free single loops).
 - **SVG Geometry & Mandatory Lint (`warnings === 0`)**:
   - Use dense proportional `viewBox` (`760–960px` wide) and orthogonal or `curvedFlow` routing anchored to `Box.pt()`.
-  - Always inspect `c.render().warnings` and fix every warning before delivery: minimum readable font (`>= 11px`), exact centered text inside shapes, zero box/ellipse border crossing, zero `arrow`/`line`/`polyline`/`curvedFlow`/`leader`-vs-text intersection, `>= 12px` clearance between shapes/ribbons/arrows, and zero out-of-bounds or overlapping text.
+  - Always inspect `c.render().warnings` and fix every warning before delivery: minimum readable font (`>= 11px`), exact centered text inside shapes, zero box/ellipse border crossing, zero `arrow`/`line`/`polyline`/`curvedFlow`/`leader`-vs-text intersection, `>= 12px` clearance between shapes/ribbons/arrows, zero out-of-bounds or overlapping text, and `flowWave()` instead of `>= 3` independent `flowPulse()` calls.
+- **Visual Render-Inspect Gate *(mandatory when a browser or screenshot tool is available)***:
+  - Render and visually inspect at least **3 live captures** before delivery: default SVG view, `<canvas>` initial + mid/final step states, and Dark Mode.
+  - **Fail-Fast Rubric** *(any single hit blocks delivery — fix and re-capture)*:
+    - **Disconnected Panels**: inter-panel calculation causality collapsed into a bare arrow with no visible value/flow link.
+    - **Dead Step**: stepping forward changes only a text caption without a distinct visual computation delta.
+    - **Decorative Noise**: animations or shapes unbound to actual data state or Fork/Join causality.
