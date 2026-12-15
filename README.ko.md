@@ -10,7 +10,7 @@ Codex, Claude Code, Antigravity, Gemini CLI에서 일관된 논리 빌드업과 
 3대 축 작성 규칙, 조합형 챕터 패턴, 한/영 윤문 규칙, 의미 인코딩 SVG 프리미티브, HiDPI `<canvas>` 헬퍼, 오프라인 HTML/증분 서적 렌더러를 외부 의존성 0개로 제공합니다. [`mousepeek`](https://github.com/MouseCastle/mousepeek)(코드 탐색 툴셋)와 같은 영문 SSOT · 점진적 공개 · Skill/Plugin 패키징 구조를 따릅니다.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MouseCastle/MouseCastle/main/assets/mousepad-demo.gif" alt="mousepad Transformer 시각화 핸드북 및 인터랙티브 시뮬레이터 데모" width="840"/>
+  <img src="https://raw.githubusercontent.com/MouseCastle/MouseCastle/main/assets/mousepad-demo.gif?v=dab7d44" alt="mousepad Live Doc 핸드북 및 인터랙티브 데이터플로우 시뮬레이터 데모" width="840"/>
 </p>
 
 ## Hello World
