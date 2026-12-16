@@ -131,7 +131,22 @@ const UI_STRINGS = {
       searchKindHeading: '섹션',
       searchKindTerm: '용어',
       searchKindRef: '소스',
-      searchKindPredict: '예측'
+      searchKindPredict: '예측',
+      recallQueue: '복습 큐',
+      recallTabTree: '트리 보기',
+      recallFuzzy: '헷갈림',
+      recallUnanswered: '미답변',
+      recallDue: '7일+ 재확인',
+      recallEmpty: '현재 복습할 예측 항목이 없습니다.',
+      recallCopyFuzzy: '책 전체 헷갈림 프롬프트 복사',
+      recallCopied: '복사됨 ✓',
+      recallExport: '진도 내보내기 (.json)',
+      recallImport: '진도 가져오기 (.json)',
+      recallImportOk: '진도를 불러왔습니다.',
+      recallImportFail: '올바른 mousepad 진도 JSON 파일이 아닙니다.',
+      reviewPromptHeader: '## 학습 상태 (mousepad)',
+      reviewPromptLinePrefix: '- 헷갈림: ',
+      reviewPromptAsk: '- 요청: 이미 이해한 기본 설명은 생략하고, 위 헷갈린 지점 위주로 반례·대조를 엮어 다음 단계를 설명해줘.'
     }
   },
   en: {
@@ -248,7 +263,22 @@ const UI_STRINGS = {
       searchKindHeading: 'Heading',
       searchKindTerm: 'Term',
       searchKindRef: 'Source',
-      searchKindPredict: 'Predict'
+      searchKindPredict: 'Predict',
+      recallQueue: 'Recall Queue',
+      recallTabTree: 'Tree View',
+      recallFuzzy: 'Fuzzy',
+      recallUnanswered: 'Unanswered',
+      recallDue: '7d+ review',
+      recallEmpty: 'No recall items due.',
+      recallCopyFuzzy: 'Copy Fuzzy Review Prompt',
+      recallCopied: 'Copied ✓',
+      recallExport: 'Export Progress (.json)',
+      recallImport: 'Import Progress (.json)',
+      recallImportOk: 'Progress imported.',
+      recallImportFail: 'Invalid mousepad progress JSON file.',
+      reviewPromptHeader: '## Learning State (mousepad)',
+      reviewPromptLinePrefix: '- Fuzzy: ',
+      reviewPromptAsk: '- Request: Skip basics I already understand; focus on the fuzzy points above using counterexamples and contrasts.'
     }
   }
 };

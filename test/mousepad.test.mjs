@@ -1306,7 +1306,37 @@ Use [Coalescing](#term-coalesce) alongside +1 padding.
       assert.equal(/\bfetch\s*\(/.test(navJs), false, 'nav.js must never use fetch() for file:/// safety');
       assert.equal(/\bfetch\s*\(/.test(searchJs), false, 'search-index.js must never use fetch()');
       assert.match(navJs, /bnOpenSearch/);
+      assert.match(navJs, /bnRecallToggle/);
+      assert.match(navJs, /bnCopyAllFuzzy/);
+      assert.match(navJs, /bnExportJson/);
+      assert.match(navJs, /bnImportJson/);
       assert.match(navJs, /"searchSources":\s*"Source Files"/);
+      assert.match(navJs, /"recallDue":\s*"7d\+ review"/);
+
+      // Verify Book-Wide Recall Queue ordering & 7d+ time-decay logic directly in VM
+      const navCtx = { window: {}, document: undefined };
+      vm.runInNewContext(navJs, navCtx);
+      const computeRecall = navCtx.window.__MOUSEPAD_COMPUTE_RECALL__;
+      assert.equal(typeof computeRecall, 'function');
+      const now = 1_800_000_000_000;
+      const eightDaysAgo = now - 8 * 86400 * 1000;
+      const twoDaysAgo = now - 2 * 86400 * 1000;
+      const nodes = [
+        { id: 'overview.html', relHtml: 'overview.html', relMd: 'overview.md', title: 'Overview', predicts: [{ id: 'p-1', question: 'Q1 due' }, { id: 'p-2', question: 'Q2 recent' }] },
+        { id: 'arch/banks.html', relHtml: 'arch/banks.html', relMd: 'arch/banks.md', title: 'Banks', predicts: [{ id: 'p-1', question: 'Q3 fuzzy' }, { id: 'p-2', question: 'Q4 unanswered' }] },
+        { id: 'unread.html', relHtml: 'unread.html', relMd: 'unread.md', title: 'Unread', predicts: [{ id: 'p-1', question: 'Q5 unread' }] }
+      ];
+      const readMap = { 'overview.html': true, 'arch/banks.html': true };
+      const reviewStore = {
+        'overview.html': { 'p-1': { status: 'gotit', ts: eightDaysAgo }, 'p-2': { status: 'gotit', ts: twoDaysAgo } },
+        'arch/banks.html': { 'p-1': { status: 'fuzzy', q: 'Q3 fuzzy' } } // backward-compatible record without ts
+      };
+      const rq = computeRecall(nodes, readMap, reviewStore, now);
+      assert.deepEqual(Array.from(rq.items, x => `${x.bucket}:${x.question}`), [
+        'fuzzy:Q3 fuzzy',
+        'unanswered:Q4 unanswered',
+        'due:Q1 due'
+      ]);
 
       const html = fs.readFileSync(path.join(dir, 'overview.html'), 'utf8');
       assert.match(html, /<script src="\.\/search-index\.js"><\/script>/);
@@ -1410,6 +1440,12 @@ describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
 
       const s3 = execFileSync(process.execPath, [path.join(REPO_ROOT, 'export', 'export-plugin.mjs'), '--target', 'claude', '--out', claudeOut, '--force'], { encoding: 'utf8' });
       assert.match(s3, /Integrity check: PASS/);
+
+      const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+      const agyManifest = JSON.parse(fs.readFileSync(path.join(agyOut, 'mousepad', 'plugin.json'), 'utf8'));
+      const claudeManifest = JSON.parse(fs.readFileSync(path.join(claudeOut, 'mousepad', '.claude-plugin', 'plugin.json'), 'utf8'));
+      assert.equal(agyManifest.version, pkg.version, 'Antigravity plugin.json version must stay synced with package.json');
+      assert.equal(claudeManifest.version, pkg.version, 'Claude plugin.json version must stay synced with package.json');
     });
   });
 });

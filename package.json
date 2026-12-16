@@ -1,6 +1,6 @@
 {
   "name": "mousepad",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Multi-platform AI agent documentation, incremental book chain, and zero-dependency Canvas/SVG/HTML visualization toolset.",
   "type": "module",
   "license": "MIT",

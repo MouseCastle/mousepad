@@ -14,6 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const REPO_ROOT = path.resolve(__dirname, '..');
+const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version;
 
 export const SKILL_META = {
   name: 'mousepad',
@@ -26,7 +27,7 @@ export const SKILL_META = {
 export const PLUGIN_META = {
   name: 'mousepad',
   displayName: 'mousepad',
-  version: '0.1.0',
+  version: PKG_VERSION,
   description:
     'Multi-platform documentation and visualization toolset: 3-pillar writing rules (SW, engineering, general study), ' +
     'composable document patterns, Korean/English copy-editing, and zero-dependency Canvas, SVG, and offline HTML tools.',

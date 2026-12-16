@@ -216,6 +216,7 @@ export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null
       contrast: d.contrast || '',
       driftCount: (d.refDrift || []).length,
       covers: (d.refOrder || []).map(id => d.refs && d.refs[id] && d.refs[id].fileLoc).filter(Boolean).slice(0, 6),
+      predicts: (d.predicts || []).map(p => ({ id: p.id, question: p.question })),
       children: [],
       num: '',
       depth: 0,

@@ -18,7 +18,7 @@
   - **Timelines / Concurrency / Latency Overlap** (Nsight/Perfetto style): `timelineTrack` + `braceSpan` + `hatchFill` (for stalls/idle bubbles)
   - **Hardware / Memory / Packet Layouts** (caches, AoS/SoA, coalescing sectors, KV blocks): `memoryStrip` + `isoBlock` + `propBar` + `tensorGrid` + `braceSpan`
   - **Hierarchies / AST / Call Graphs / Module Trees**: `treeDiagram` (`td` or `lr` auto-layout + critical-path highlight)
-  - **Live Inline SVG Interaction**: Wrap sequential stages in `focusGroup(id, { step, tip }, fn)` so rendered HTML automatically gets `[All] [1] [2] ...` step filters + hover tips while remaining 100% static-safe as a standalone `.svg`.
+  - **Live Inline SVG Interaction**: Wrap sequential stages in `focusGroup(id, { step, tip, ref?, highlight? }, fn)` so rendered HTML automatically gets `[All] [1] [2] ...` step filters, hover tips, and direct clickable `#ref-*` source viewing (`data-ref` validated by `--strict`) while remaining 100% static-safe as a standalone `.svg`.
 - **Encode with ≥2 visual channels**: Convey meaning via position, dimension/thickness, matrix intensity/masking, bubble radius, curve slope, structural mini-glyphs (`glyph`), and unboxed callouts (`calloutNote`).
 - **1 figure = 1 decisive point**: Keep elements and text lines restrained with generous whitespace; never cram an entire repo directory list into one diagram.
 - **Watch point above**: Place a 1–2 sentence `> **관전 포인트**: ...` *(or `> **Watch Point**: ...`)* callout directly *above* every diagram or interactive stage.

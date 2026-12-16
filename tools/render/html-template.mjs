@@ -1747,7 +1747,7 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}search-index.js"></script>
           delete store[DOC_KEY][pid];
           if (!Object.keys(store[DOC_KEY]).length) delete store[DOC_KEY];
         } else {
-          store[DOC_KEY][pid] = { status: mark, q };
+          store[DOC_KEY][pid] = { status: mark, q, ts: Date.now() };
         }
         saveReview(store);
         syncReviewUi();
