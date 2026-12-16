@@ -51,6 +51,7 @@ const UI_STRINGS = {
     zoomFullTitle: '전체 화면 확대 보기',
     stageAll: '전체',
     stageHoverHint: '단계를 선택하거나 요소에 마우스를 올려 설명을 확인하세요.',
+    stageViewSource: '참조 코드: ',
     floatAria: '코드 참조 창',
     floatDragTitle: '드래그하여 위치 이동',
     floatOpen: '열림',
@@ -118,7 +119,19 @@ const UI_STRINGS = {
       expandMoreSuffix: ' 하위 장 펼치기 →',
       fuzzyOnly: '헷갈림만',
       fuzzyBadgePrefix: '헷갈림 ',
-      driftBadge: '⚠ 드리프트'
+      driftBadge: '⚠ 드리프트',
+      searchBtn: '검색',
+      searchPlaceholder: '챕터, 제목, 용어, 소스 파일, 예측 질문 검색…',
+      searchAll: '전체',
+      searchTerms: '용어',
+      searchSources: '소스 파일',
+      searchEmpty: '일치하는 항목이 없습니다.',
+      searchHint: '↑↓ 이동 · Enter 열기 · Esc 닫기',
+      searchKindChapter: '챕터',
+      searchKindHeading: '섹션',
+      searchKindTerm: '용어',
+      searchKindRef: '소스',
+      searchKindPredict: '예측'
     }
   },
   en: {
@@ -155,6 +168,7 @@ const UI_STRINGS = {
     zoomFullTitle: 'Open fullscreen viewer',
     stageAll: 'All',
     stageHoverHint: 'Select a step or hover a highlighted group to inspect.',
+    stageViewSource: 'View Source: ',
     floatAria: 'Code Reference Window',
     floatDragTitle: 'Drag to move',
     floatOpen: 'Open',
@@ -222,7 +236,19 @@ const UI_STRINGS = {
       expandMoreSuffix: ' more chapters →',
       fuzzyOnly: 'Fuzzy only',
       fuzzyBadgePrefix: 'Fuzzy ',
-      driftBadge: '⚠ drift'
+      driftBadge: '⚠ drift',
+      searchBtn: 'Search',
+      searchPlaceholder: 'Search chapters, headings, terms, source files, predict prompts…',
+      searchAll: 'All',
+      searchTerms: 'Terms',
+      searchSources: 'Source Files',
+      searchEmpty: 'No matching items found.',
+      searchHint: '↑↓ Navigate · Enter Open · Esc Close',
+      searchKindChapter: 'Chapter',
+      searchKindHeading: 'Heading',
+      searchKindTerm: 'Term',
+      searchKindRef: 'Source',
+      searchKindPredict: 'Predict'
     }
   }
 };

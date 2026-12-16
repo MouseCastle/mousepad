@@ -869,6 +869,14 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   }
   .stage-step-btn:hover { border-color: var(--blue); color: var(--blue); }
   .stage-step-btn.is-active { background: var(--blue-fill); border-color: var(--blue); color: var(--navy); }
+  .stage-src-btn {
+    appearance: none; display: inline-flex; align-items: center; gap: 4px;
+    background: var(--blue-fill); border: 1px solid var(--blue); color: var(--navy);
+    font: 600 11px/1.2 var(--font-mono); padding: 3px 8px; border-radius: 6px; cursor: pointer;
+    transition: background 0.14s, color 0.14s;
+  }
+  .stage-src-btn:hover { background: var(--blue); color: #FFFFFF; }
+  .stage-src-btn[hidden] { display: none; }
   .stage-tip {
     padding: 7px 14px; border-top: 1px solid var(--hair); background: var(--bg-soft);
     font-size: 12.6px; line-height: 1.45; color: var(--sub); min-height: 32px;
@@ -1053,7 +1061,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
 <div class="detached-toast" id="detachedToast" role="status" aria-live="polite"></div>
 
 <script>window.__MOUSEPAD_DOC_META__ = ${safeJson(docMeta)};</script>
-${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
+${multiPage ? `<script src="${escHtml(doc.rootPrefix)}search-index.js"></script>\n<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
 <script>
 (() => {
   const DOC_META = window.__MOUSEPAD_DOC_META__;
@@ -1140,7 +1148,26 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     fw.style.top = Math.max(14, top) + 'px';
   }
 
-  function openFloat(refId, anchorEl, { pinned = false } = {}) {
+  function parseHighlightSpec(spec) {
+    const out = new Set();
+    if (!spec) return out;
+    String(spec).split(',').forEach(part => {
+      const p = part.trim();
+      if (!p) return;
+      if (p.includes('-')) {
+        const [a, b] = p.split('-').map(n => parseInt(n, 10));
+        if (Number.isFinite(a) && Number.isFinite(b)) {
+          for (let k = Math.min(a, b); k <= Math.max(a, b); k++) out.add(k);
+        }
+      } else {
+        const n = parseInt(p, 10);
+        if (Number.isFinite(n)) out.add(n);
+      }
+    });
+    return out;
+  }
+
+  function openFloat(refId, anchorEl, { pinned = false, highlightSpec = null } = {}) {
     const r = REFS[refId];
     if (!r) return;
     clearTimeout(hideTimer);
@@ -1151,13 +1178,18 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     fwTitle.textContent = r.title || r.fileLoc;
     fwNote.textContent = r.note || '';
 
-    const hi = new Set(r.highlights || []);
+    const subHi = parseHighlightSpec(highlightSpec);
+    const hi = subHi.size ? subHi : new Set(r.highlights || []);
     const lines = r.htmlLines || (r.code || '').split('\\n').map(esc);
     const rows = lines.map((htmlLn, idx) => {
       const n = (r.startLine || 1) + idx;
       return '<div class="code-line' + (hi.has(n) ? ' is-hi' : '') + '"><span class="ln">' + n + '</span><span class="lc">' + (htmlLn || ' ') + '</span></div>';
     }).join('');
     fwCode.innerHTML = '<div class="code-inner">' + rows + '</div>';
+    const firstHi = fwCode.querySelector('.code-line.is-hi');
+    if (firstHi && typeof firstHi.scrollIntoView === 'function') {
+      try { firstHi.scrollIntoView({ block: 'center' }); } catch (_) {}
+    }
 
     const idealW = computeIdealWidth(r);
     if (!userDragged || !pinnedRef) {
@@ -1217,7 +1249,7 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
   fw.addEventListener('mouseleave', () => { pointerInside = false; scheduleHide(); });
   document.addEventListener('click', e => {
     if (!fw.classList.contains('open') || pinnedRef) return;
-    if (!fw.contains(e.target) && !e.target.closest('.ref-chip')) closeFloat();
+    if (!fw.contains(e.target) && !e.target.closest('.ref-chip, .stage-src-btn, .mp-focus[data-ref]')) closeFloat();
   });
 
   fwPinBtn.addEventListener('click', () => {
@@ -1339,14 +1371,18 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
     // Live Inline SVG Focus & Step Highlight Controller (only activates if focusGroup() was used)
     const svg = canvas.querySelector('svg');
     if (svg) {
-      const fGroups = Array.from(svg.querySelectorAll('.mp-focus, [data-focus-step], [data-focus-tip]'));
+      const fGroups = Array.from(svg.querySelectorAll('.mp-focus, [data-focus-step], [data-focus-tip], [data-ref]'));
       if (fGroups.length > 0) {
         svg.classList.add('has-focus');
         const stepMap = new Map();
+        const stepRefMap = new Map();
         fGroups.forEach(g => {
           const st = g.getAttribute('data-focus-step');
+          const rId = g.getAttribute('data-ref');
+          const rHl = g.getAttribute('data-ref-highlight') || '';
           if (st) {
             if (!stepMap.has(st)) stepMap.set(st, g.getAttribute('data-focus-label') || st);
+            if (rId && !stepRefMap.has(st)) stepRefMap.set(st, { refId: rId, highlight: rHl });
           }
         });
         const steps = Array.from(stepMap.keys()).sort((a, b) => {
@@ -1358,8 +1394,33 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
         tipBar.textContent = UI.stageHoverHint;
         stage.appendChild(tipBar);
 
+        const toolsEl = stage.querySelector('.stage-tools');
+        const srcBtn = document.createElement('button');
+        srcBtn.type = 'button';
+        srcBtn.className = 'stage-src-btn';
+        srcBtn.hidden = true;
+        if (toolsEl) toolsEl.prepend(srcBtn);
+        srcBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          const refId = srcBtn.dataset.ref;
+          if (!refId || !REFS[refId]) return;
+          openFloat(refId, srcBtn, { pinned: Boolean(pinnedRef), highlightSpec: srcBtn.dataset.refHighlight || null });
+        });
+
         let activeStep = null;
         const stepBtns = [];
+        function syncStageSource(refId, hlSpec) {
+          if (refId && REFS[refId]) {
+            srcBtn.dataset.ref = refId;
+            srcBtn.dataset.refHighlight = hlSpec || '';
+            srcBtn.textContent = (UI.stageViewSource || 'View Source: ') + REFS[refId].fileLoc + ' ↗';
+            srcBtn.hidden = false;
+          } else {
+            srcBtn.hidden = true;
+            delete srcBtn.dataset.ref;
+            delete srcBtn.dataset.refHighlight;
+          }
+        }
         function applyFocus(stepVal, hoverGroup) {
           const targetStep = stepVal !== null ? String(stepVal) : null;
           fGroups.forEach(g => {
@@ -1376,18 +1437,30 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
           });
           stepBtns.forEach(b => b.classList.toggle('is-active', (b.dataset.stepVal || null) === targetStep));
           let tipText = '';
-          if (hoverGroup && hoverGroup.getAttribute('data-focus-tip')) {
-            tipText = hoverGroup.getAttribute('data-focus-tip');
-          } else if (targetStep !== null) {
-            const hit = fGroups.find(g => g.getAttribute('data-focus-step') === targetStep && g.getAttribute('data-focus-tip'));
-            tipText = hit ? hit.getAttribute('data-focus-tip') : '';
+          let refId = '';
+          let hlSpec = '';
+          if (hoverGroup) {
+            tipText = hoverGroup.getAttribute('data-focus-tip') || '';
+            refId = hoverGroup.getAttribute('data-ref') || '';
+            hlSpec = hoverGroup.getAttribute('data-ref-highlight') || '';
+          }
+          if (targetStep !== null) {
+            if (!tipText) {
+              const hit = fGroups.find(g => g.getAttribute('data-focus-step') === targetStep && g.getAttribute('data-focus-tip'));
+              tipText = hit ? hit.getAttribute('data-focus-tip') : '';
+            }
+            if (!refId && stepRefMap.has(targetStep)) {
+              const sr = stepRefMap.get(targetStep);
+              refId = sr.refId;
+              hlSpec = sr.highlight;
+            }
           }
           tipBar.textContent = tipText || UI.stageHoverHint;
           tipBar.classList.toggle('is-active', Boolean(tipText));
+          syncStageSource(refId, hlSpec);
         }
 
         if (steps.length > 0) {
-          const toolsEl = stage.querySelector('.stage-tools');
           const wrap = document.createElement('div');
           wrap.className = 'stage-focus-steps';
           const allBtn = document.createElement('button');
@@ -1402,6 +1475,10 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
             btn.type = 'button';
             btn.className = 'stage-step-btn';
             btn.dataset.stepVal = st;
+            if (stepRefMap.has(st)) {
+              btn.dataset.ref = stepRefMap.get(st).refId;
+              if (stepRefMap.get(st).highlight) btn.dataset.refHighlight = stepRefMap.get(st).highlight;
+            }
             btn.textContent = stepMap.get(st);
             btn.addEventListener('click', () => {
               activeStep = activeStep === st ? null : st;
@@ -1418,10 +1495,21 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
           g.addEventListener('mouseleave', () => applyFocus(activeStep, null));
           g.addEventListener('click', e => {
             const st = g.getAttribute('data-focus-step');
-            if (!st) return;
+            const rId = g.getAttribute('data-ref');
+            const rHl = g.getAttribute('data-ref-highlight') || null;
+            if (!st && !rId) return;
             e.stopPropagation();
-            activeStep = activeStep === st ? null : st;
-            applyFocus(activeStep, null);
+            if (st) {
+              const wasActive = activeStep === st;
+              activeStep = wasActive ? null : st;
+              applyFocus(activeStep, null);
+              if (rId && REFS[rId] && !wasActive) {
+                openFloat(rId, srcBtn.hidden ? g : srcBtn, { pinned: Boolean(pinnedRef), highlightSpec: rHl });
+              }
+            } else if (rId && REFS[rId]) {
+              syncStageSource(rId, rHl);
+              openFloat(rId, srcBtn.hidden ? g : srcBtn, { pinned: Boolean(pinnedRef), highlightSpec: rHl });
+            }
           });
         });
       }

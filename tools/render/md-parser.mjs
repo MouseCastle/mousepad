@@ -354,6 +354,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
     : rawMd;
 
   const toc = [];
+  const predicts = [];
   let docTitle = path.basename(relKey, '.md');
   let hasDocTitle = false;
   let predictSeq = 0;
@@ -477,8 +478,9 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
           const questionText = summaryText.replace(predictRe, '').trim();
           const plainQ = questionText.replace(/`|\*\*|\*/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
           const pid = `p-${++predictSeq}`;
+          predicts.push({ id: pid, question: plainQ });
           out.push(
-            `<details class="deep-dive predict-card"${isOpen ? ' open' : ''} data-predict-id="${escHtml(pid)}" data-predict-q="${escHtml(plainQ)}">` +
+            `<details class="deep-dive predict-card"${isOpen ? ' open' : ''} data-predict-id="${escHtml(pid)}" id="${escHtml(pid)}" data-predict-q="${escHtml(plainQ)}">` +
               `<summary class="deep-dive-sum"><span class="dd-caret" aria-hidden="true"></span><span class="predict-pill">${escHtml(ui.predictBadge)}</span><span>${renderInline(questionText)}</span></summary>` +
               `<div class="deep-dive-body">${parseBody(bodyText)}` +
                 `<div class="predict-bar">` +
@@ -585,6 +587,12 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
           const loosePulses = countLooseAnimateMotions(mediaHtml);
           if (loosePulses >= 3) {
             svgWarnings.push(`${src}: ${loosePulses} independent <animateMotion> pulses detected; prefer flowWave() for multi-edge causal flow`);
+          }
+          for (const rm of mediaHtml.matchAll(/\bdata-ref=["']([^"']+)["']/g)) {
+            const refId = rm[1].trim().replace(/^#/, '');
+            if (!refId) continue;
+            if (refs[refId]) usedRefs.add(refId);
+            else svgWarnings.push(`${src}: unresolved data-ref="${refId}" (missing definition under Reference Code)`);
           }
         }
         out.push(
@@ -774,6 +782,6 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   return {
     absPath, htmlPath, relKey, group, title: docTitle,
     parentRelHtml, intent, devLoop, contrast, kind: docKind, lang: docLang, rawMd: rawMdOrig,
-    toc, mainHtml, appendixHtml, refs, refOrder, terms, diagnostics, warnings
+    toc, predicts, mainHtml, appendixHtml, refs, refOrder, terms, diagnostics, warnings
   };
 }

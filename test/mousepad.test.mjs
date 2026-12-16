@@ -1243,6 +1243,158 @@ See [KV Cache](#term-kv-cache).
   });
 });
 
+describe('Suite 12: file:///-Safe search-index.js & Ctrl/Cmd+K Book Omnibox', () => {
+  it('emits vm.Script-valid search-index.js (zero fetch) indexing chapters, headings, terms, refs, and predicts with clean ko/en locale', () => {
+    withTempDir('mousepad-search-en-', dir => {
+      fs.mkdirSync(path.join(dir, 'arch'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'overview.md'), `# GPU Memory Handbook
+
+- **Purpose**: HBM bandwidth and coalescing guide.
+- **Contrast**: GPU Warp Coalescing vs CPU Cache Line Prefetch
+
+## Memory Hierarchy
+
+See [Coalescing](#term-coalesce) and [Loader](#ref-load).
+
+<details>
+<summary>Predict: Does stride-2 float4 access waste half the 128B sector?</summary>
+
+Yes, non-contiguous strides leave unused lanes per memory transaction.
+</details>
+
+## Reference Code
+
+<a id="ref-load"></a>
+<details><summary><code>src/mem.cu:12-20</code> — Coalesced load</summary>
+
+\`\`\`cuda start=12
+float4 v = ptr[tid];
+\`\`\`
+</details>
+
+## Glossary
+
+- <a id="term-coalesce"></a>**Coalescing**: Merging adjacent warp thread loads into minimum 32B/128B transactions.
+`, 'utf8');
+      fs.writeFileSync(path.join(dir, 'arch', 'banks.md'), `# Shared Memory Banks
+
+- **Parent**: [GPU Memory Handbook](../overview.md)
+- **Intent**: Analyze 32-way bank conflicts.
+
+## Padding Fix
+
+Use [Coalescing](#term-coalesce) alongside +1 padding.
+`, 'utf8');
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0);
+
+      const searchJs = fs.readFileSync(path.join(dir, 'search-index.js'), 'utf8');
+      new vm.Script(searchJs);
+      const sCtx = { window: {} };
+      vm.runInNewContext(searchJs, sCtx);
+      const idx = sCtx.window.__MOUSEPAD_SEARCH__;
+      assert.ok(Array.isArray(idx) && idx.length >= 7);
+      assert.ok(idx.some(it => it.kind === 'chapter' && it.title === 'GPU Memory Handbook'));
+      assert.ok(idx.some(it => it.kind === 'heading' && it.title === 'Memory Hierarchy' && it.anchor));
+      assert.ok(idx.some(it => it.kind === 'term' && it.title === 'Coalescing' && it.anchor === 'term-coalesce'));
+      assert.ok(idx.some(it => it.kind === 'ref' && it.title === 'src/mem.cu:12-20' && it.anchor === 'ref-load'));
+      assert.ok(idx.some(it => it.kind === 'predict' && it.anchor === 'p-1'));
+
+      const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
+      new vm.Script(navJs);
+      assert.equal(/\bfetch\s*\(/.test(navJs), false, 'nav.js must never use fetch() for file:/// safety');
+      assert.equal(/\bfetch\s*\(/.test(searchJs), false, 'search-index.js must never use fetch()');
+      assert.match(navJs, /bnOpenSearch/);
+      assert.match(navJs, /"searchSources":\s*"Source Files"/);
+
+      const html = fs.readFileSync(path.join(dir, 'overview.html'), 'utf8');
+      assert.match(html, /<script src="\.\/search-index\.js"><\/script>/);
+      assert.match(html, /id="p-1"/, 'Predict card must expose #p-1 anchor for Omnibox jump');
+      assert.equal(/[\uAC00-\uD7A3]/.test(html), false, 'English HTML with Omnibox must contain zero Korean characters');
+      assert.equal(/[\uAC00-\uD7A3]/.test(searchJs), false, 'English search-index.js must contain zero Korean characters');
+    });
+
+    withTempDir('mousepad-search-ko-', dir => {
+      fs.writeFileSync(path.join(dir, 'overview.md'), '# 메모리 구조\n\n- **문서 목적**: 캐시 라인 분석.\n\n## 핵심 개념\n설명.\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'child.md'), '# 세부 분석\n\n- **상위 문서**: [메모리 구조](./overview.md)\n- **탐구 의도**: 상세 구조.\n', 'utf8');
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0);
+      const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
+      new vm.Script(navJs);
+      assert.match(navJs, /"searchBtn":\s*"검색"/);
+      assert.match(navJs, /"searchSources":\s*"소스 파일"/);
+    });
+  });
+});
+
+describe('Suite 13: Bidirectional SVG focusGroup <-> #ref-* Coupling & --strict Validation', () => {
+  it('emits data-ref & data-ref-highlight on focusGroup, wires stage source viewer, and flags dead data-ref under --strict', () => {
+    const c = new SvgCanvas(720, 220, 'svg_ref_couple');
+    c.focusGroup('step1', { step: 1, title: 'Load', tip: 'Fetch indices' }, () => {
+      c.tensorSlab(40, 60, 120, 90, { label: 'Idx', sublabel: '[B, T]' });
+    });
+    c.focusGroup('step2', { step: 2, title: 'Gather', tip: 'Gather KV rows', ref: '#ref-gather', highlight: '6-7' }, () => {
+      c.tensorSlab(260, 60, 140, 90, { label: 'KV Gather', sublabel: '[B, H, d]' });
+    });
+    const okOut = c.render();
+    assert.equal(okOut.warnings.length, 0, `Expected 0 SVG warnings, got: ${okOut.warnings.join('; ')}`);
+    assert.match(okOut.svg, /data-ref="ref-gather"/);
+    assert.match(okOut.svg, /data-ref-highlight="6-7"/);
+    assert.match(okOut.svg, /data-focus-label="Gather"/);
+
+    withTempDir('mousepad-svg-ref-', dir => {
+      fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'figs', 'gather.svg'), okOut.svg, 'utf8');
+
+      const mdPath = path.join(dir, 'overview.md');
+      fs.writeFileSync(mdPath, `# KV Gather Pipeline
+
+> **Watch Point**: Click Gather to inspect the exact kernel lines.
+
+![KV Gather flow](./figs/gather.svg)
+
+## Reference Code
+
+<a id="ref-gather"></a>
+<details><summary><code>src/kv.cu:5-9</code> — Gather kernel</summary>
+
+\`\`\`cuda start=5
+__global__ void gather_kv() {
+  int row = table[idx];
+  out[tid] = cache[row];
+}
+\`\`\`
+</details>
+`, 'utf8');
+
+      // Cited exclusively through SVG data-ref -> must pass --strict with 0 warnings (no false unused #ref-gather)
+      const res = renderTarget(mdPath, null, { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0, `Expected 0 warnings when SVG cites #ref-gather, got: ${res.warnings.join('; ')}`);
+      const html = fs.readFileSync(path.join(dir, 'overview.html'), 'utf8');
+      assert.ok(checkInlineScripts(html) >= 2);
+      assert.match(html, /class="mp-focus"[^>]*data-ref="ref-gather"[^>]*data-ref-highlight="6-7"/);
+      assert.match(html, /stage-src-btn/);
+      assert.match(html, /parseHighlightSpec/);
+      assert.equal(/[\uAC00-\uD7A3]/.test(html), false, 'English HTML with SVG-ref coupling must contain zero Korean characters');
+
+      // Dead data-ref="ref-typo" must fail --strict
+      const badSvg = new SvgCanvas(400, 140, 'svg_ref_bad');
+      badSvg.focusGroup('bad', { step: 1, title: 'Bad', ref: 'ref-typo' }, () => {
+        badSvg.tensorSlab(40, 30, 100, 70, { label: 'Oops' });
+      });
+      fs.writeFileSync(path.join(dir, 'figs', 'bad.svg'), badSvg.render().svg, 'utf8');
+      fs.writeFileSync(mdPath, '# Bad SVG Ref\n\n![Broken](./figs/bad.svg)\n', 'utf8');
+      const badRes = renderTarget(mdPath, null, { quiet: true, strict: false });
+      assert.ok(
+        badRes.warnings.some(w => /unresolved data-ref="ref-typo"/.test(w)),
+        `Expected unresolved data-ref="ref-typo" warning, got: ${badRes.warnings.join('; ')}`
+      );
+      assert.throws(() => renderTarget(mdPath, null, { quiet: true, strict: true }), /Strict quality gate failed/);
+    });
+  });
+});
+
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
   it('exports all 3 bundles with zero link, SSOT, or syntax errors', () => {
     withTempDir('mousepad-export-', dir => {

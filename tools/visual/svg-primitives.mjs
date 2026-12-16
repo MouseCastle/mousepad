@@ -159,7 +159,15 @@ export class SvgCanvas {
       attrs.push(`data-focus-step="${escXml(opts.step)}"`);
     }
     if (opts.tip) attrs.push(`data-focus-tip="${escXml(opts.tip)}"`);
-    if (opts.label) attrs.push(`data-focus-label="${escXml(opts.label)}"`);
+    if (opts.label || opts.title) attrs.push(`data-focus-label="${escXml(opts.label || opts.title)}"`);
+    if (opts.ref) {
+      const cleanRef = String(opts.ref).trim().replace(/^#/, '');
+      if (cleanRef) attrs.push(`data-ref="${escXml(cleanRef)}"`);
+    }
+    if (opts.highlight !== undefined && opts.highlight !== null && String(opts.highlight).trim() !== '') {
+      const hl = Array.isArray(opts.highlight) ? opts.highlight.join(',') : String(opts.highlight).trim();
+      attrs.push(`data-ref-highlight="${escXml(hl)}"`);
+    }
     this.els.push(`<g ${attrs.join(' ')}>${body}</g>`);
   }
 

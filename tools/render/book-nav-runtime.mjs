@@ -77,7 +77,19 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
       expandMoreSuffix: ' 하위 장 펼치기 →',
       fuzzyOnly: '헷갈림만',
       fuzzyBadgePrefix: '헷갈림 ',
-      driftBadge: '⚠ 드리프트'
+      driftBadge: '⚠ 드리프트',
+      searchBtn: '검색',
+      searchPlaceholder: '챕터, 제목, 용어, 소스 파일, 예측 질문 검색…',
+      searchAll: '전체',
+      searchTerms: '용어',
+      searchSources: '소스 파일',
+      searchEmpty: '일치하는 항목이 없습니다.',
+      searchHint: '↑↓ 이동 · Enter 열기 · Esc 닫기',
+      searchKindChapter: '챕터',
+      searchKindHeading: '섹션',
+      searchKindTerm: '용어',
+      searchKindRef: '소스',
+      searchKindPredict: '예측'
     }, NAV.ui || {});
 
     function esc(s) {
@@ -429,8 +441,80 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
           background: var(--orange-fill); color: var(--orange);
           border: 1px solid rgba(194, 89, 10, 0.35);
         }
+        .bn-kbd {
+          font-family: var(--font-mono); font-size: 10.5px; padding: 1px 5px;
+          border-radius: 4px; border: 1px solid var(--border); background: var(--bg-soft); color: var(--muted);
+        }
+        .bn-search-overlay {
+          position: fixed; inset: 0; z-index: 155; display: none;
+          align-items: flex-start; justify-content: center; padding: min(10vh, 72px) 16px 24px;
+          background: rgba(15, 23, 42, 0.54); backdrop-filter: blur(3px);
+        }
+        .bn-search-overlay.open { display: flex; }
+        .bn-search-box {
+          width: min(680px, 100%); max-height: 74vh; display: flex; flex-direction: column;
+          background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px;
+          box-shadow: var(--shadow); overflow: hidden;
+        }
+        .bn-search-head {
+          display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+          border-bottom: 1px solid var(--hair); background: var(--bg-soft);
+        }
+        .bn-search-input {
+          flex: 1 1 auto; border: none; outline: none; background: transparent;
+          font: 500 14.5px/1.4 var(--font-sans); color: var(--ink);
+        }
+        .bn-search-input::placeholder { color: var(--muted); }
+        .bn-search-filters {
+          display: flex; align-items: center; gap: 6px; padding: 8px 14px;
+          border-bottom: 1px solid var(--hair); background: var(--bg-panel);
+        }
+        .bn-sf-btn {
+          appearance: none; border: 1px solid var(--border); background: var(--bg-soft); color: var(--sub);
+          font: 600 11.5px/1.2 var(--font-sans); padding: 4px 10px; border-radius: 999px; cursor: pointer;
+        }
+        .bn-sf-btn:hover { border-color: var(--blue); color: var(--blue); }
+        .bn-sf-btn.is-active { background: var(--blue-fill); border-color: var(--blue); color: var(--navy); }
+        .bn-search-list {
+          flex: 1 1 auto; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+        }
+        .bn-sr-item {
+          display: flex; align-items: center; justify-content: space-between; gap: 10px;
+          padding: 9px 11px; border-radius: 8px; text-decoration: none; color: var(--ink);
+          cursor: pointer; border: 1px solid transparent;
+        }
+        .bn-sr-item:hover, .bn-sr-item.is-selected {
+          background: var(--blue-fill); border-color: var(--blue);
+        }
+        .bn-sr-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        .bn-sr-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+        .bn-sr-kind {
+          font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
+          background: var(--bg-soft); color: var(--sub); border: 1px solid var(--hair); flex-shrink: 0;
+        }
+        .bn-sr-kind.is-term { background: var(--teal-fill); color: var(--teal); border-color: transparent; }
+        .bn-sr-kind.is-ref { background: var(--blue-fill); color: var(--blue); border-color: transparent; font-family: var(--font-mono); }
+        .bn-sr-kind.is-predict { background: var(--plum-fill); color: var(--plum); border-color: transparent; }
+        .bn-sr-title {
+          font-size: 13.2px; font-weight: 600; color: var(--navy);
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .bn-sr-sub {
+          font-size: 11.8px; color: var(--muted);
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .bn-sr-chap {
+          font-size: 11px; color: var(--muted); flex-shrink: 0; max-width: 150px;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .bn-search-empty { padding: 26px 14px; text-align: center; font-size: 13px; color: var(--muted); }
+        .bn-search-foot {
+          padding: 7px 14px; font-size: 11.5px; color: var(--muted);
+          border-top: 1px solid var(--hair); background: var(--bg-soft);
+          display: flex; justify-content: space-between; align-items: center;
+        }
         @media print {
-          .bn-topbar, .bn-resume, .bn-footer, .bn-overlay { display: none !important; }
+          .bn-topbar, .bn-resume, .bn-footer, .bn-overlay, .bn-search-overlay { display: none !important; }
         }
       \`;
       document.head.appendChild(stEl);
@@ -458,6 +542,9 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         '<div class="bn-topbar">' +
           '<nav class="bn-trail" aria-label="' + esc(U.trailAria) + '">' + trailHtml + '</nav>' +
           '<div class="bn-actions">' +
+            '<button type="button" class="bn-btn" id="bnOpenSearch" title="' + esc(U.searchBtn) + ' (Ctrl/⌘+K)">' +
+              '🔍 ' + esc(U.searchBtn) + ' <span class="bn-kbd">⌘K</span>' +
+            '</button>' +
             '<button type="button" class="bn-btn' + (isRead ? ' is-read' : '') + '" id="bnReadToggle">' +
               esc(isRead ? U.readDone : U.markRead) +
             '</button>' +
@@ -495,6 +582,9 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
       }
 
       bcSlot.innerHTML = html;
+
+      const searchBtn = document.getElementById('bnOpenSearch');
+      if (searchBtn) searchBtn.addEventListener('click', openSearchModal);
 
       const readBtn = document.getElementById('bnReadToggle');
       if (readBtn) readBtn.addEventListener('click', toggleCurrentRead);
@@ -986,6 +1076,201 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
     document.getElementById('bnZoomFit').addEventListener('click', fitTree);
     overlay.addEventListener('click', e => { if (e.target === overlay) closeTreeOverlay(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && overlay.classList.contains('open')) closeTreeOverlay(); });
+
+    // 5b. Offline file:///-Safe Book Omnibox (Ctrl/Cmd+K & /)
+    const searchOverlay = document.createElement('div');
+    searchOverlay.className = 'bn-search-overlay';
+    searchOverlay.setAttribute('role', 'dialog');
+    searchOverlay.setAttribute('aria-modal', 'true');
+    searchOverlay.setAttribute('aria-label', U.searchBtn);
+    searchOverlay.innerHTML =
+      '<div class="bn-search-box">' +
+        '<div class="bn-search-head">' +
+          '<span aria-hidden="true">🔍</span>' +
+          '<input type="search" class="bn-search-input" id="bnSearchInput" placeholder="' + esc(U.searchPlaceholder) + '" autocomplete="off"/>' +
+          '<button type="button" class="bn-btn" id="bnSearchClose">' + esc(U.close) + '</button>' +
+        '</div>' +
+        '<div class="bn-search-filters">' +
+          '<button type="button" class="bn-sf-btn is-active" data-sf="all">' + esc(U.searchAll) + '</button>' +
+          '<button type="button" class="bn-sf-btn" data-sf="term">' + esc(U.searchTerms) + '</button>' +
+          '<button type="button" class="bn-sf-btn" data-sf="ref">' + esc(U.searchSources) + '</button>' +
+        '</div>' +
+        '<div class="bn-search-list" id="bnSearchList"></div>' +
+        '<div class="bn-search-foot"><span>' + esc(U.searchHint) + '</span><span id="bnSearchCount"></span></div>' +
+      '</div>';
+    document.body.appendChild(searchOverlay);
+
+    const searchInput = document.getElementById('bnSearchInput');
+    const searchList = document.getElementById('bnSearchList');
+    const searchCount = document.getElementById('bnSearchCount');
+    let searchFilter = 'all';
+    let searchResults = [];
+    let searchIdx = 0;
+    let searchScriptInjected = false;
+
+    function getSearchItems() {
+      if (Array.isArray(window.__MOUSEPAD_SEARCH__)) return window.__MOUSEPAD_SEARCH__;
+      return NAV.nodes.map(n => ({
+        kind: 'chapter',
+        title: n.title,
+        relHtml: n.relHtml,
+        anchor: '',
+        sub: n.intent || n.contrast || '',
+        chapter: n.title,
+        extra: [n.kindLabel, n.intent, n.contrast].filter(Boolean).join(' ')
+      }));
+    }
+
+    function kindLabelOf(k) {
+      if (k === 'chapter') return U.searchKindChapter;
+      if (k === 'heading') return U.searchKindHeading;
+      if (k === 'term') return U.searchKindTerm;
+      if (k === 'ref') return U.searchKindRef;
+      if (k === 'predict') return U.searchKindPredict;
+      return k;
+    }
+
+    function renderSearchResults() {
+      const q = (searchInput.value || '').trim().toLowerCase();
+      const tokens = q ? q.split(/\\s+/).filter(Boolean) : [];
+      const raw = getSearchItems();
+      const scored = [];
+      for (let i = 0; i < raw.length; i++) {
+        const it = raw[i];
+        if (searchFilter !== 'all' && it.kind !== searchFilter) continue;
+        const tLow = String(it.title || '').toLowerCase();
+        const sLow = String(it.sub || '').toLowerCase();
+        const eLow = String(it.extra || '').toLowerCase();
+        const hay = tLow + ' ' + sLow + ' ' + eLow + ' ' + String(it.chapter || '').toLowerCase();
+        if (!tokens.length) {
+          scored.push({ it, score: it.kind === 'chapter' ? 10 : 1 });
+          continue;
+        }
+        let allHit = true;
+        for (let k = 0; k < tokens.length; k++) {
+          if (hay.indexOf(tokens[k]) === -1) { allHit = false; break; }
+        }
+        if (!allHit) continue;
+        let score = 15;
+        if (tLow === q) score += 60;
+        else if (tLow.indexOf(q) === 0) score += 40;
+        else if (tLow.indexOf(q) >= 0) score += 22;
+        else if (sLow.indexOf(q) >= 0) score += 10;
+        if (it.kind === 'chapter') score += 4;
+        scored.push({ it, score });
+      }
+      scored.sort((a, b) => b.score - a.score);
+      searchResults = scored.slice(0, 40).map(x => x.it);
+      searchIdx = Math.min(searchIdx, Math.max(0, searchResults.length - 1));
+      searchCount.textContent = searchResults.length ? String(searchResults.length) : '';
+      if (!searchResults.length) {
+        searchList.innerHTML = '<div class="bn-search-empty">' + esc(U.searchEmpty) + '</div>';
+        return;
+      }
+      searchList.innerHTML = searchResults.map((it, idx) => {
+        const href = rootPrefix + it.relHtml + (it.anchor ? '#' + it.anchor : '');
+        return '<a class="bn-sr-item' + (idx === searchIdx ? ' is-selected' : '') + '" data-sr-idx="' + idx + '" href="' + esc(href) + '">' +
+          '<div class="bn-sr-main">' +
+            '<div class="bn-sr-top">' +
+              '<span class="bn-sr-kind is-' + esc(it.kind) + '">' + esc(kindLabelOf(it.kind)) + '</span>' +
+              '<span class="bn-sr-title">' + esc(it.title) + '</span>' +
+            '</div>' +
+            (it.sub ? '<div class="bn-sr-sub">' + esc(it.sub) + '</div>' : '') +
+          '</div>' +
+          (it.chapter && it.kind !== 'chapter' ? '<span class="bn-sr-chap">' + esc(it.chapter) + '</span>' : '') +
+        '</a>';
+      }).join('');
+      searchList.querySelectorAll('.bn-sr-item').forEach(el => {
+        el.addEventListener('click', e => {
+          const idx = Number(el.dataset.srIdx);
+          const item = searchResults[idx];
+          if (item && item.relHtml === current.relHtml && item.anchor) {
+            closeSearchModal();
+            if (item.kind === 'ref') {
+              const chip = document.querySelector('.ref-chip[data-ref="' + item.anchor + '"]');
+              if (chip) { e.preventDefault(); chip.click(); }
+            }
+          }
+        });
+      });
+    }
+
+    function openSearchModal() {
+      if (!Array.isArray(window.__MOUSEPAD_SEARCH__) && !searchScriptInjected) {
+        searchScriptInjected = true;
+        const sc = document.createElement('script');
+        sc.src = rootPrefix + 'search-index.js';
+        sc.onload = renderSearchResults;
+        document.body.appendChild(sc);
+      }
+      searchOverlay.classList.add('open');
+      searchIdx = 0;
+      renderSearchResults();
+      setTimeout(() => { searchInput.focus(); searchInput.select(); }, 20);
+    }
+
+    function closeSearchModal() {
+      searchOverlay.classList.remove('open');
+    }
+
+    searchInput.addEventListener('input', () => { searchIdx = 0; renderSearchResults(); });
+    searchOverlay.querySelectorAll('.bn-sf-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        searchFilter = btn.dataset.sf || 'all';
+        searchOverlay.querySelectorAll('.bn-sf-btn').forEach(b => b.classList.toggle('is-active', b === btn));
+        searchIdx = 0;
+        renderSearchResults();
+        searchInput.focus();
+      });
+    });
+    document.getElementById('bnSearchClose').addEventListener('click', closeSearchModal);
+    searchOverlay.addEventListener('click', e => { if (e.target === searchOverlay) closeSearchModal(); });
+
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (searchOverlay.classList.contains('open')) closeSearchModal();
+        else openSearchModal();
+        return;
+      }
+      if (e.key === '/' && !searchOverlay.classList.contains('open') && !overlay.classList.contains('open')) {
+        const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+        if (tag !== 'input' && tag !== 'textarea' && tag !== 'select' && !(document.activeElement && document.activeElement.isContentEditable)) {
+          e.preventDefault();
+          openSearchModal();
+          return;
+        }
+      }
+      if (!searchOverlay.classList.contains('open')) return;
+      if (e.key === 'Escape') { e.preventDefault(); closeSearchModal(); return; }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (searchResults.length) {
+          searchIdx = (searchIdx + 1) % searchResults.length;
+          renderSearchResults();
+          const sel = searchList.querySelector('.bn-sr-item.is-selected');
+          if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (searchResults.length) {
+          searchIdx = (searchIdx - 1 + searchResults.length) % searchResults.length;
+          renderSearchResults();
+          const sel = searchList.querySelector('.bn-sr-item.is-selected');
+          if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
+        }
+      } else if (e.key === 'Enter' && searchResults[searchIdx]) {
+        e.preventDefault();
+        const item = searchResults[searchIdx];
+        const href = rootPrefix + item.relHtml + (item.anchor ? '#' + item.anchor : '');
+        closeSearchModal();
+        if (item.relHtml === current.relHtml && item.kind === 'ref') {
+          const chip = document.querySelector('.ref-chip[data-ref="' + item.anchor + '"]');
+          if (chip) { chip.click(); return; }
+        }
+        window.location.href = href;
+      }
+    });
 
     // 6. Scroll Progress Tracking & Resume Restore
     function currentScrollPct() {
