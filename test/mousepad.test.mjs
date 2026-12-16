@@ -1031,6 +1031,218 @@ describe('Canvas primitives & demos/*.html book-tree auto-indexing', () => {
   });
 });
 
+describe('Suite 10: ref-sync v2 (symbol/similarity relocation, rewrite guard, --changed impact, driftCount)', () => {
+  it('relocates simultaneously shifted + edited functions, blocks blind overwrite on rewrites, and reports --changed impact + nav driftCount', () => {
+    withTempDir('mousepad-refsync-v2-', dir => {
+      const repoDir = path.join(dir, 'repo');
+      const docsDir = path.join(dir, 'docs');
+      fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+      fs.mkdirSync(path.join(docsDir, 'arch'), { recursive: true });
+
+      // 10-line function originally at L10-L19, now shifted +8 lines to L18-L27 AND 1 internal line edited,
+      // plus a completely rewritten function at L30-L35
+      const repoLines = [
+        '// banner 1', '// banner 2', '// banner 3', '// banner 4', '// banner 5',
+        '// banner 6', '// banner 7', '// banner 8', '// banner 9', '// banner 10',
+        '// banner 11', '// banner 12', '// banner 13', '// banner 14', '// banner 15',
+        '// banner 16', '// banner 17',
+        'export function step(batch, scale) {',
+        '  const n = batch.length;',
+        '  let acc = 0;',
+        '  for (let i = 0; i < n; i++) {',
+        '    const v = batch[i] * scale;',
+        '    acc += v * 2;',
+        '  }',
+        '  const mean = acc / Math.max(1, n);',
+        '  return mean;',
+        '}',
+        '',
+        '',
+        'export function rewrittenPipeline(cfg) {',
+        '  const planner = createPlanner(cfg.graph);',
+        '  const plan = planner.compile(cfg.budget);',
+        '  return plan.dispatchAll();',
+        '}'
+      ];
+      fs.writeFileSync(path.join(repoDir, 'src', 'engine.mjs'), repoLines.join('\n') + '\n', 'utf8');
+
+      const origStepSnippet = [
+        'export function step(batch, scale) {',
+        '  const n = batch.length;',
+        '  let acc = 0;',
+        '  for (let i = 0; i < n; i++) {',
+        '    const v = batch[i] * scale;',
+        '    acc += v;',
+        '  }',
+        '  const mean = acc / Math.max(1, n);',
+        '  return mean;',
+        '}'
+      ].join('\n');
+
+      const origLegacySnippet = [
+        'export function oldLegacy(x) {',
+        '  if (x < 0) return 0;',
+        '  const y = x + 42;',
+        '  return y * y;',
+        '}'
+      ].join('\n');
+
+      fs.writeFileSync(path.join(docsDir, 'overview.md'), '# Engine Handbook\n\n- **Purpose**: Core runtime overview.\n\n## Intro\nOverview.\n', 'utf8');
+      const archMd = path.join(docsDir, 'arch', 'step.md');
+      fs.writeFileSync(archMd, `# Step Execution
+
+- **Parent**: [Engine Handbook](../overview.md)
+- **Intent**: Trace step kernel and legacy path.
+
+See [\`src/engine.mjs:10-19\`](#ref-step) and [Legacy](#ref-legacy).
+
+## Reference Code
+
+<a id="ref-step"></a>
+<details><summary><code>src/engine.mjs:10-19#step</code> — Main step loop</summary>
+
+\`\`\`js start=10 highlight=15
+${origStepSnippet}
+\`\`\`
+</details>
+
+<a id="ref-legacy"></a>
+<details><summary><code>src/engine.mjs:30-34</code> — Legacy helper</summary>
+
+\`\`\`js start=30
+${origLegacySnippet}
+\`\`\`
+</details>
+`, 'utf8');
+
+      // 1) Read-only check + --changed impact + nav.js driftCount
+      const checkRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, changed: 'src/engine.mjs' });
+      const archDoc = checkRes.docs.find(d => d.relKey === 'arch/step.md');
+      const byId = new Map(archDoc.refDrift.map(f => [f.id, f]));
+      assert.equal(byId.get('ref-step').kind, 'LINE_DRIFT');
+      assert.equal(byId.get('ref-step').movedTo, 18);
+      assert.equal(byId.get('ref-step').movedEnd, 27);
+      assert.equal(byId.get('ref-legacy').kind, 'SEMANTIC_REWRITE_REQUIRED');
+
+      assert.ok(checkRes.impact, 'Impact report should be returned when --changed is passed');
+      assert.equal(checkRes.impact.affectedDocs.length, 1);
+      assert.equal(checkRes.impact.affectedDocs[0].relKey, 'arch/step.md');
+      assert.ok(checkRes.impact.affectedDocs[0].refs.some(r => r.refId === 'ref-step'));
+
+      const archNode = checkRes.manifest.nodes.find(n => n.id === 'arch/step.html');
+      assert.equal(archNode.driftCount, 2, 'Manifest node should surface driftCount for Book Navigator');
+      const navJs = fs.readFileSync(path.join(docsDir, 'nav.js'), 'utf8');
+      new vm.Script(navJs);
+      assert.match(navJs, /bn-drift-pill/);
+
+      // 2) --sync-refs relocates #ref-step cleanly (preserving #step & shifting highlight + inline citation)
+      //    while blocking blind overwrite on #ref-legacy
+      const syncRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, syncRefs: true });
+      const archSync = syncRes.syncSummary.find(s => s.relKey === 'arch/step.md');
+      assert.equal(archSync.relocated, 1);
+      assert.equal(archSync.blocked, 1);
+      assert.ok(archSync.warnings.some(w => /sync blocked \(#ref-legacy\): source region rewritten/.test(w)));
+
+      const syncedMd = fs.readFileSync(archMd, 'utf8');
+      assert.match(syncedMd, /<code>src\/engine\.mjs:18-27#step<\/code>/, 'Relocated summary must update range and preserve #symbol');
+      assert.match(syncedMd, /```js start=18 highlight=23/, 'Relocated fence must shift start= and highlight=');
+      assert.match(syncedMd, /\[`src\/engine\.mjs:18-27`\]\(#ref-step\)/, 'Inline citation must shift with relocated ref');
+      assert.ok(syncedMd.includes('acc += v * 2;'), 'Relocated fence must refresh updated internal line');
+      assert.ok(syncedMd.includes(origLegacySnippet), 'Blocked rewrite must keep original fence intact without blind overwrite');
+      assert.equal(syncedMd.includes('rewrittenPipeline'), false, 'Blocked rewrite must not overwrite with unrelated rewritten code');
+    });
+  });
+});
+
+describe('Suite 11: Inherited Book-Wide #term-* Glossary & llms.txt v2', () => {
+  it('inherits ancestor #term-* definitions cleanly under --strict, flags conflicting duplicates, and emits llms.txt v2 reverse index & glossary', () => {
+    withTempDir('mousepad-glossary-inherit-', dir => {
+      fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'overview.md'), `# Inference Engine Guide
+
+- **Purpose**: Architecture of paged attention and KV cache management.
+
+## Spine
+
+See [Scheduler](#ref-sched).
+
+## Reference Code
+
+<a id="ref-sched"></a>
+<details><summary><code>src/sched.cpp:10-25</code> — Batch scheduler</summary>
+
+\`\`\`cpp start=10
+void schedule_batch() {}
+\`\`\`
+</details>
+
+## Glossary
+
+- <a id="term-kv-cache"></a>**KV Cache**: Key/Value activation blocks stored per layer to avoid recomputing past tokens.
+`, 'utf8');
+
+      fs.writeFileSync(path.join(dir, 'concepts', 'attention.md'), `# Attention Decoding
+
+- **Parent**: [Inference Engine Guide](../overview.md)
+- **Intent**: Trace decode-time memory reads from KV Cache.
+
+## Decode Loop
+
+During decode, each token reads the [KV Cache](#term-kv-cache) via [Attention Kernel](#ref-attn).
+
+## Reference Code
+
+<a id="ref-attn"></a>
+<details><summary><code>src/attn.cu:40-62</code> — Paged attention kernel</summary>
+
+\`\`\`cuda start=40
+__global__ void paged_attn() {}
+\`\`\`
+</details>
+`, 'utf8');
+
+      // 1) Ancestor term inheritance passes --strict with zero warnings (neither unresolved on child nor unused on parent)
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0, `Expected 0 warnings with inherited term, got: ${res.warnings.join('; ')}`);
+
+      const childHtml = fs.readFileSync(path.join(dir, 'concepts', 'attention.html'), 'utf8');
+      assert.ok(checkInlineScripts(childHtml) >= 2);
+      assert.match(childHtml, /class="term-btn" data-term="term-kv-cache"/, 'Inherited term link must upgrade to interactive .term-btn');
+      assert.match(childHtml, /"inheritedFrom":\{"relHtml":"overview\.html","href":"\.\.\/overview\.html","title":"Inference Engine Guide"\}/);
+      assert.match(childHtml, /Defined in: /);
+      assert.equal(/[\uAC00-\uD7A3]/.test(childHtml), false, 'English HTML with inherited glossary must contain zero Korean characters');
+
+      // 2) llms.txt v2 includes Covers:, Source-to-Chapter Reverse Index, and Canonical Glossary
+      const llmsTxt = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.match(llmsTxt, /Covers: `src\/sched\.cpp:10-25`/);
+      assert.match(llmsTxt, /Covers: `src\/attn\.cu:40-62`/);
+      assert.match(llmsTxt, /## Source-to-Chapter Reverse Index/);
+      assert.match(llmsTxt, /- `src\/attn\.cu` -> \[Attention Decoding\]\(\.\/concepts\/attention\.md#ref-attn\)/);
+      assert.match(llmsTxt, /- `src\/sched\.cpp` -> \[Inference Engine Guide\]\(\.\/overview\.md#ref-sched\)/);
+      assert.match(llmsTxt, /## Canonical Glossary/);
+      assert.match(llmsTxt, /- \*\*KV Cache\*\* \(\[Inference Engine Guide\]\(\.\/overview\.md#term-kv-cache\)\): Key\/Value activation blocks/);
+
+      // 3) Conflicting duplicate definition in another chapter triggers a warning
+      fs.writeFileSync(path.join(dir, 'concepts', 'conflict.md'), `# Conflicting Chapter
+
+- **Parent**: [Inference Engine Guide](../overview.md)
+- **Intent**: Test duplicate glossary conflict detection.
+
+See [KV Cache](#term-kv-cache).
+
+## Glossary
+
+- <a id="term-kv-cache"></a>**KV Cache**: A completely different conflicting definition.
+`, 'utf8');
+      const confRes = renderTarget(dir, null, { quiet: true, strict: false });
+      assert.ok(
+        confRes.warnings.some(w => /duplicate conflicting #term-kv-cache/.test(w)),
+        `Expected duplicate conflicting #term-kv-cache warning, got: ${confRes.warnings.join('; ')}`
+      );
+    });
+  });
+});
+
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
   it('exports all 3 bundles with zero link, SSOT, or syntax errors', () => {
     withTempDir('mousepad-export-', dir => {

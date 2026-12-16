@@ -10,12 +10,13 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import { pathToFileURL } from 'url';
 import { parseDocument } from './md-parser.mjs';
 import { renderHtmlPage } from './html-template.mjs';
 import { buildBookNavScript } from './book-nav-runtime.mjs';
 import { getUiStrings } from './ui-locale.mjs';
-import { verifyRefsAgainstRepo, syncRefsInFile } from './ref-sync.mjs';
+import { verifyRefsAgainstRepo, syncRefsInFile, buildImpactReport, parseFileLoc } from './ref-sync.mjs';
 
 const GROUP_ORDER = ['Overview', 'Architecture', 'Guide', 'Concepts', 'Demos'];
 const GROUP_LABELS = {
@@ -213,6 +214,8 @@ export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null
       intent: d.intent || '',
       devLoop: d.devLoop || '',
       contrast: d.contrast || '',
+      driftCount: (d.refDrift || []).length,
+      covers: (d.refOrder || []).map(id => d.refs && d.refs[id] && d.refs[id].fileLoc).filter(Boolean).slice(0, 6),
       children: [],
       num: '',
       depth: 0,
@@ -306,8 +309,117 @@ export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null
   };
 }
 
-export function buildLlmsTxt(manifest, rootDir) {
+function resolveBookGlossaryInheritance(docs) {
+  const normDef = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const docByRelHtml = new Map(docs.map(d => [d.relHtml, d]));
+  const termRegistry = new Map();
+
+  for (const doc of docs) {
+    for (const [termId, entry] of Object.entries(doc.terms || {})) {
+      if (entry.inheritedFrom) continue;
+      if (!termRegistry.has(termId)) termRegistry.set(termId, []);
+      termRegistry.get(termId).push({ doc, entry });
+    }
+  }
+
+  // Flag conflicting duplicate definitions across chapters
+  for (const [termId, defs] of termRegistry.entries()) {
+    if (defs.length < 2) continue;
+    const canonical = defs[0];
+    const baseNorm = normDef(canonical.entry.def);
+    for (let k = 1; k < defs.length; k++) {
+      const other = defs[k];
+      if (normDef(other.entry.def) !== baseNorm) {
+        other.doc.warnings.push(`duplicate conflicting #${termId} (already defined in ${canonical.doc.relKey}); inherit from parent instead`);
+      }
+    }
+  }
+
+  const inheritedUsedOnDoc = new Map();
+  const escRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  for (const doc of docs) {
+    const pending = (doc.diagnostics && doc.diagnostics.unresolvedTerms) ? doc.diagnostics.unresolvedTerms.slice() : [];
+    if (!pending.length) continue;
+
+    // Build ancestor doc chain via parentRelHtml
+    const ancestors = [];
+    const seenAnc = new Set([doc.relHtml]);
+    let curParent = doc.parentRelHtml;
+    while (curParent && !seenAnc.has(curParent)) {
+      seenAnc.add(curParent);
+      const pDoc = docByRelHtml.get(curParent);
+      if (!pDoc) break;
+      ancestors.push(pDoc);
+      curParent = pDoc.parentRelHtml;
+    }
+
+    const resolvedIds = new Set();
+    for (const termId of pending) {
+      let sourceDoc = null;
+      for (const anc of ancestors) {
+        if (anc.terms && anc.terms[termId] && !anc.terms[termId].inheritedFrom) {
+          sourceDoc = anc;
+          break;
+        }
+      }
+      if (!sourceDoc) {
+        const reg = termRegistry.get(termId) || [];
+        if (reg.length === 1 && reg[0].doc !== doc) {
+          sourceDoc = reg[0].doc;
+        }
+      }
+      if (!sourceDoc) continue;
+
+      const srcEntry = sourceDoc.terms[termId];
+      doc.terms[termId] = {
+        id: termId,
+        term: srcEntry.term,
+        def: srcEntry.def,
+        defHtml: srcEntry.defHtml,
+        inheritedFrom: {
+          relHtml: sourceDoc.relHtml,
+          href: `${doc.rootPrefix}${sourceDoc.relHtml}`,
+          title: sourceDoc.title
+        }
+      };
+
+      const linkRe = new RegExp(`<a href="#${escRe(termId)}" data-pending-term="${escRe(termId)}">([\\s\\S]*?)<\\/a>`, 'g');
+      doc.mainHtml = doc.mainHtml.replace(linkRe, (_, inner) => `<button type="button" class="term-btn" data-term="${termId}">${inner}</button>`);
+
+      resolvedIds.add(termId);
+      if (!inheritedUsedOnDoc.has(sourceDoc)) inheritedUsedOnDoc.set(sourceDoc, new Set());
+      inheritedUsedOnDoc.get(sourceDoc).add(termId);
+    }
+
+    if (resolvedIds.size > 0) {
+      doc.diagnostics.unresolvedTerms = doc.diagnostics.unresolvedTerms.filter(id => !resolvedIds.has(id));
+      doc.warnings = doc.warnings.filter(w => {
+        for (const id of resolvedIds) {
+          if (w.startsWith(`unresolved #${id} `)) return false;
+        }
+        return true;
+      });
+    }
+  }
+
+  // Clear unused #term-* warnings on source chapters when inherited by child chapters
+  for (const [srcDoc, usedSet] of inheritedUsedOnDoc.entries()) {
+    if (srcDoc.diagnostics && srcDoc.diagnostics.unusedTerms) {
+      srcDoc.diagnostics.unusedTerms = srcDoc.diagnostics.unusedTerms.filter(id => !usedSet.has(id));
+    }
+    srcDoc.warnings = (srcDoc.warnings || []).filter(w => {
+      for (const id of usedSet) {
+        if (w.startsWith(`unused #${id} `)) return false;
+      }
+      return true;
+    });
+  }
+}
+
+export function buildLlmsTxt(manifest, rootDir, docs = []) {
   const nodeMap = new Map(manifest.nodes.map(n => [n.id, n]));
+  const docByRelHtml = new Map((docs || []).map(d => [d.relHtml, d]));
   const ordered = (manifest.linearOrder || manifest.nodes.map(n => n.id))
     .map(id => nodeMap.get(id))
     .filter(Boolean);
@@ -333,12 +445,56 @@ export function buildLlmsTxt(manifest, rootDir) {
     if (n.contrast) {
       lines.push(`${indent}  - Contrast: ${n.contrast}`);
     }
+    if (n.covers && n.covers.length) {
+      lines.push(`${indent}  - Covers: ${n.covers.map(c => `\`${c}\``).join(', ')}`);
+    }
   }
+
+  // Source-to-Chapter Reverse Index
+  const revIndex = new Map();
+  for (const n of ordered) {
+    const doc = docByRelHtml.get(n.id);
+    if (!doc || !doc.refOrder || !doc.refOrder.length) continue;
+    for (const refId of doc.refOrder) {
+      const ref = doc.refs && doc.refs[refId];
+      if (!ref) continue;
+      const loc = parseFileLoc(ref.fileLoc);
+      if (!loc) continue;
+      const fileKey = loc.relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+      if (!revIndex.has(fileKey)) revIndex.set(fileKey, []);
+      const target = `[${doc.title}](./${doc.relKey}#${refId})`;
+      if (!revIndex.get(fileKey).includes(target)) revIndex.get(fileKey).push(target);
+    }
+  }
+  if (revIndex.size > 0) {
+    lines.push('', '## Source-to-Chapter Reverse Index', '');
+    for (const fileKey of [...revIndex.keys()].sort()) {
+      lines.push(`- \`${fileKey}\` -> ${revIndex.get(fileKey).join(', ')}`);
+    }
+  }
+
+  // Canonical Glossary (non-inherited book-wide terms)
+  const glossaryRows = [];
+  const seenTerms = new Set();
+  for (const n of ordered) {
+    const doc = docByRelHtml.get(n.id);
+    if (!doc || !doc.terms) continue;
+    for (const [termId, t] of Object.entries(doc.terms)) {
+      if (t.inheritedFrom || seenTerms.has(termId)) continue;
+      seenTerms.add(termId);
+      const oneLine = String(t.def || '').replace(/\s+/g, ' ').trim();
+      glossaryRows.push(`- **${t.term}** ([${doc.title}](./${doc.relKey}#${termId})): ${oneLine}`);
+    }
+  }
+  if (glossaryRows.length > 0) {
+    lines.push('', '## Canonical Glossary', '', ...glossaryRows);
+  }
+
   lines.push('');
   return lines.join('\n');
 }
 
-export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, lang = null, strict = false, repo = null, syncRefs = false } = {}) {
+export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, lang = null, strict = false, repo = null, syncRefs = false, changed = null, gitDiff = null } = {}) {
   const absTarget = path.resolve(targetPath);
   if (!fs.existsSync(absTarget)) {
     throw new Error(`Input path not found: ${absTarget}`);
@@ -392,6 +548,9 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, la
   const allBookNodes = [...docs, ...demoNodes];
 
   const multiPage = allBookNodes.length > 1;
+  if (multiPage && docs.length > 1) {
+    resolveBookGlossaryInheritance(docs);
+  }
   const indexDoc = multiPage ? (docs.find(d => d.relKey.toLowerCase() === 'index.md') || null) : null;
   let manifest = null;
 
@@ -403,9 +562,36 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, la
     if (!quiet) console.log(`Generated shared navigator ${navPath} (${(navSource.length / 1024).toFixed(2)} KB)`);
 
     const llmsPath = path.join(rootDir, 'llms.txt');
-    const llmsTxt = buildLlmsTxt(manifest, rootDir);
+    const llmsTxt = buildLlmsTxt(manifest, rootDir, docs);
     fs.writeFileSync(llmsPath, llmsTxt, 'utf8');
     if (!quiet) console.log(`Generated agent index ${llmsPath} (${(llmsTxt.length / 1024).toFixed(2)} KB)`);
+  }
+
+  // Optional Code-Change Impact Report (--changed <csv> / --git-diff [rev])
+  const changedList = [];
+  if (changed) {
+    const parts = Array.isArray(changed) ? changed : String(changed).split(',');
+    for (const p of parts) {
+      const t = String(p || '').trim();
+      if (t) changedList.push(t);
+    }
+  }
+  if (gitDiff) {
+    if (!absRepo) {
+      throw new Error('--git-diff requires --repo <path>');
+    }
+    const rev = typeof gitDiff === 'string' && gitDiff !== 'true' ? gitDiff : 'HEAD~1';
+    const out = execFileSync('git', ['-C', absRepo, 'diff', '--name-only', rev], { encoding: 'utf8' });
+    for (const ln of out.split(/\r?\n/)) {
+      if (ln.trim()) changedList.push(ln.trim());
+    }
+  }
+  const impact = changedList.length ? buildImpactReport(docs, changedList) : null;
+  if (impact && !quiet) {
+    console.log(`Handbook Impact Report (${impact.changedFiles.length} changed file(s) -> ${impact.affectedDocs.length} affected chapter(s)):`);
+    for (const d of impact.affectedDocs) {
+      console.log(`  - ${d.relKey} (${d.title}): ${d.refs.map(r => `#${r.refId} (${r.fileLoc})`).join(', ')}`);
+    }
   }
 
   const allWarnings = [];
@@ -434,7 +620,7 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, la
     throw new Error(`Strict quality gate failed with ${allWarnings.length} warning(s):\n${allWarnings.map(w => `  - ${w}`).join('\n')}`);
   }
 
-  return { rootDir, docs, demos: demoNodes, multiPage, manifest, warnings: allWarnings, syncSummary };
+  return { rootDir, docs, demos: demoNodes, multiPage, manifest, warnings: allWarnings, syncSummary, impact };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
@@ -443,6 +629,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   let strict = false;
   let repo = null;
   let syncRefs = false;
+  let changed = null;
+  let gitDiff = null;
   const positional = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--lang' && args[i + 1]) {
@@ -453,6 +641,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       repo = args[++i];
     } else if (args[i].startsWith('--repo=')) {
       repo = args[i].slice('--repo='.length);
+    } else if (args[i] === '--changed' && args[i + 1]) {
+      changed = args[++i];
+    } else if (args[i].startsWith('--changed=')) {
+      changed = args[i].slice('--changed='.length);
+    } else if (args[i] === '--git-diff') {
+      const nxt = args[i + 1];
+      if (nxt && !nxt.startsWith('--')) gitDiff = args[++i];
+      else gitDiff = true;
+    } else if (args[i].startsWith('--git-diff=')) {
+      gitDiff = args[i].slice('--git-diff='.length) || true;
     } else if (args[i] === '--sync-refs') {
       syncRefs = true;
     } else if (args[i] === '--strict') {
@@ -462,11 +660,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     }
   }
   if (!positional[0]) {
-    console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict] [--repo <path>] [--sync-refs]');
+    console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict] [--repo <path>] [--sync-refs] [--changed <csv>] [--git-diff [rev]]');
     process.exit(1);
   }
   try {
-    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict, repo, syncRefs });
+    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict, repo, syncRefs, changed, gitDiff });
   } catch (err) {
     console.error(err.message);
     process.exit(1);

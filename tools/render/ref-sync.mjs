@@ -36,32 +36,239 @@ export function inferLangFromPath(relPath) {
 }
 
 /**
- * Parse `path/to/file.ext:12-30`, `path/to/file.ext:L12-L30`, `path/to/file.ext:12`, or `path/to/file.ext`.
+ * Parse `path/to/file.ext:12-30#MyClass::step`, `path/to/file.ext:L12-L30`,
+ * `path/to/file.ext:12`, `path/to/file.ext#step`, or `path/to/file.ext`.
  */
 export function parseFileLoc(fileLoc, fallbackStart = null, fallbackLineCount = 0) {
   const s = String(fileLoc || '').trim();
-  const m = s.match(/^(.+?):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/);
+  const hashIdx = s.indexOf('#');
+  const locPart = hashIdx >= 0 ? s.slice(0, hashIdx).trim() : s;
+  const symbol = hashIdx >= 0 ? (s.slice(hashIdx + 1).trim() || null) : null;
+
+  const m = locPart.match(/^(.+?):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/);
   if (m) {
     const relPath = m[1].trim();
     const startLine = parseInt(m[2], 10);
     const endLine = m[3] ? parseInt(m[3], 10) : (fallbackLineCount > 1 ? startLine + fallbackLineCount - 1 : startLine);
-    return { relPath, startLine, endLine, explicitEnd: Boolean(m[3]), hasLineSpec: true };
+    return { relPath, startLine, endLine, explicitEnd: Boolean(m[3]), hasLineSpec: true, symbol };
   }
-  if (/[\\/.]/.test(s)) {
+  if (/[\\/.]/.test(locPart)) {
     const hasStart = Number.isFinite(fallbackStart) && fallbackStart > 0 && fallbackLineCount > 0;
     return {
-      relPath: s,
+      relPath: locPart,
       startLine: hasStart ? fallbackStart : null,
       endLine: hasStart ? fallbackStart + fallbackLineCount - 1 : null,
       explicitEnd: false,
-      hasLineSpec: hasStart
+      hasLineSpec: hasStart,
+      symbol
     };
   }
   return null;
 }
 
+function formatFileLoc(relPath, startLine, endLine, symbol = null) {
+  const base = startLine === endLine ? `${relPath}:${startLine}` : `${relPath}:${startLine}-${endLine}`;
+  return symbol ? `${base}#${symbol}` : base;
+}
+
 function normLine(ln) {
   return String(ln || '').replace(/\r$/, '').replace(/[ \t]+$/, '');
+}
+
+function normTrim(ln) {
+  return String(ln || '').trim().replace(/\s+/g, ' ');
+}
+
+function isTrivialLine(trimmed) {
+  return !trimmed || /^[\{\}\(\)\[\];,]+$/.test(trimmed) || /^else\s*\{?$/.test(trimmed);
+}
+
+function multisetDice(listA, listB) {
+  if (!listA.length && !listB.length) return 1;
+  if (!listA.length || !listB.length) return 0;
+  const freq = new Map();
+  for (const s of listA) freq.set(s, (freq.get(s) || 0) + 1);
+  let overlap = 0;
+  for (const s of listB) {
+    const c = freq.get(s) || 0;
+    if (c > 0) {
+      overlap++;
+      freq.set(s, c - 1);
+    }
+  }
+  return (2 * overlap) / (listA.length + listB.length);
+}
+
+/**
+ * Normalized trimmed non-empty line Dice overlap in [0, 1].
+ * For 5+ line blocks, weights substantial (non-brace) lines 70% so lone `}` cannot inflate rewrites.
+ */
+export function lineSimilarity(aLines, bLines) {
+  const aAll = aLines.map(normTrim).filter(Boolean);
+  const bAll = bLines.map(normTrim).filter(Boolean);
+  if (!aAll.length || !bAll.length) return 0;
+  const allScore = multisetDice(aAll, bAll);
+  if (Math.max(aAll.length, bAll.length) < 5) return allScore;
+  const aSubst = aAll.filter(l => !isTrivialLine(l));
+  const bSubst = bAll.filter(l => !isTrivialLine(l));
+  if (!aSubst.length || !bSubst.length) return allScore;
+  return 0.7 * multisetDice(aSubst, bSubst) + 0.3 * allScore;
+}
+
+const CTRL_KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'else', 'try', 'do', 'new', 'delete', 'sizeof']);
+
+function extractSignatureHint(lines) {
+  for (const raw of lines.slice(0, 6)) {
+    const t = normTrim(raw);
+    if (!t || /^(\/\/|\/\*|\*|#|--|"""|''')/.test(t)) continue;
+    let m;
+    if ((m = t.match(/^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|class|interface|type)\s+([A-Za-z_$][\w$]*)/))) {
+      return m[1];
+    }
+    if ((m = t.match(/^(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)/))) {
+      return m[1];
+    }
+    if ((m = t.match(/^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:fn|struct|enum|trait|impl)\s+([A-Za-z_]\w*)/))) {
+      return m[1];
+    }
+    if ((m = t.match(/^func\s+(?:\([^)]+\)\s*)?([A-Za-z_]\w*)/))) {
+      return m[1];
+    }
+    if ((m = t.match(/(?:^|\s)([A-Za-z_]\w*(?:::[A-Za-z_~]\w*)?)\s*\([^;]*\)\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?(?:final\s*)?(?:->\s*[^{]+)?\{?$/))) {
+      const name = m[1];
+      const tail = name.split('::').pop();
+      if (!CTRL_KEYWORDS.has(tail)) return name;
+    }
+    break;
+  }
+  return null;
+}
+
+function escapeRe(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function findEnclosingBlock(srcLines, startIdx) {
+  const n = srcLines.length;
+  // Detect brace-delimited block on startIdx or within next 2 lines
+  let braceLine = -1;
+  for (let k = startIdx; k < Math.min(n, startIdx + 3); k++) {
+    if (srcLines[k].includes('{')) { braceLine = k; break; }
+  }
+  if (braceLine >= 0) {
+    let depth = 0;
+    let opened = false;
+    for (let k = braceLine; k < n; k++) {
+      const ln = srcLines[k];
+      for (let c = 0; c < ln.length; c++) {
+        if (ln[c] === '{') { depth++; opened = true; }
+        else if (ln[c] === '}') { depth--; }
+      }
+      if (opened && depth <= 0) {
+        return { start: startIdx + 1, end: k + 1 };
+      }
+    }
+    return { start: startIdx + 1, end: Math.min(n, startIdx + 40) };
+  }
+  // Detect Python / indent-delimited block
+  if (/:\s*(?:#.*)?$/.test(srcLines[startIdx])) {
+    const baseIndent = (srcLines[startIdx].match(/^(\s*)/) || ['', ''])[1].length;
+    let endIdx = startIdx;
+    for (let k = startIdx + 1; k < n; k++) {
+      const ln = srcLines[k];
+      if (!ln.trim()) continue;
+      const ind = (ln.match(/^(\s*)/) || ['', ''])[1].length;
+      if (ind <= baseIndent) break;
+      endIdx = k;
+    }
+    return { start: startIdx + 1, end: endIdx + 1 };
+  }
+  return { start: startIdx + 1, end: startIdx + 1 };
+}
+
+/**
+ * Locate definition blocks matching `symbol` (e.g. `MyClass::step` or `step`) in `srcLines`.
+ */
+function findSymbolBlocks(srcLines, symbol) {
+  if (!symbol) return [];
+  const fullEsc = escapeRe(symbol);
+  const shortSym = symbol.includes('::') ? symbol.split('::').pop() : (symbol.includes('.') ? symbol.split('.').pop() : symbol);
+  const shortEsc = escapeRe(shortSym);
+  const fullRe = new RegExp(`(?:^|[^\\w:])${fullEsc}(?:\\s*\\(|\\s*[:{<]|\\s+extends\\b|\\s+implements\\b|\\s*=\\s*(?:async\\s*)?(?:\\(|function\\b))`);
+  const defRe = new RegExp(`(?:function|class|def|fn|struct|enum|trait|impl|func|interface|type)\\s+${shortEsc}\\b|(?:^|[^\\w.])${shortEsc}\\s*\\([^;]*\\)\\s*(?:const\\s*)?(?:noexcept\\s*)?(?:override\\s*)?\\{?\\s*$`);
+
+  const exactHits = [];
+  const shortHits = [];
+  for (let i = 0; i < srcLines.length; i++) {
+    const ln = srcLines[i];
+    const tr = ln.trim();
+    if (!tr || /^(\/\/|\/\*|\*|#|--)/.test(tr)) continue;
+    if (fullRe.test(ln)) exactHits.push(i);
+    else if (shortSym !== symbol && defRe.test(ln)) shortHits.push(i);
+    else if (shortSym === symbol && defRe.test(ln)) exactHits.push(i);
+  }
+  const indices = exactHits.length ? exactHits : shortHits;
+  return indices.map(idx => findEnclosingBlock(srcLines, idx));
+}
+
+function findBestWindow(srcLines, existingLines, origStart = 1, explicitSymbol = null) {
+  const L = existingLines.length;
+  if (!srcLines.length) return null;
+
+  const candidates = [];
+  const seen = new Set();
+  const pushCand = (start, end, matchedBy) => {
+    if (start < 1 || end < start || end > srcLines.length) return;
+    const key = `${start}:${end}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const sim = L > 0 ? lineSimilarity(existingLines, srcLines.slice(start - 1, end)) : 1;
+    candidates.push({ start, end, similarity: sim, matchedBy });
+  };
+
+  // Step A: Explicit #symbol or inferred signature header
+  const sym = explicitSymbol || extractSignatureHint(existingLines);
+  if (sym) {
+    const blocks = findSymbolBlocks(srcLines, sym);
+    for (const blk of blocks) {
+      pushCand(blk.start, blk.end, 'symbol');
+      if (L > 0 && blk.start + L - 1 <= srcLines.length) {
+        pushCand(blk.start, blk.start + L - 1, 'symbol');
+      }
+    }
+  }
+
+  // Step B: Sliding-window scan across srcLines (base length L + ±20% resize on promising starts)
+  if (L > 0 && L <= srcLines.length) {
+    const baseHits = [];
+    for (let i = 0; i <= srcLines.length - L; i++) {
+      const sim = lineSimilarity(existingLines, srcLines.slice(i, i + L));
+      if (sim >= 0.35) {
+        baseHits.push({ start: i + 1, end: i + L, sim });
+        pushCand(i + 1, i + L, 'window');
+      }
+    }
+    if (L >= 5 && baseHits.length) {
+      baseHits.sort((a, b) => b.sim - a.sim);
+      const minLen = Math.max(2, Math.floor(L * 0.8));
+      const maxLen = Math.ceil(L * 1.2);
+      for (const h of baseHits.slice(0, 5)) {
+        for (let len = minLen; len <= maxLen; len++) {
+          if (len === L) continue;
+          pushCand(h.start, h.start + len - 1, 'window');
+        }
+      }
+    }
+  }
+
+  if (!candidates.length) return null;
+  const anchor = Number.isFinite(origStart) && origStart > 0 ? origStart : 1;
+  candidates.sort((a, b) => {
+    if (Math.abs(b.similarity - a.similarity) > 0.02) return b.similarity - a.similarity;
+    if (a.matchedBy !== b.matchedBy) return a.matchedBy === 'symbol' ? -1 : 1;
+    return Math.abs(a.start - anchor) - Math.abs(b.start - anchor);
+  });
+  return candidates[0];
 }
 
 function slicesEqual(aLines, bLines) {
@@ -131,15 +338,33 @@ export function verifyRefsAgainstRepo(doc, repoDir) {
       continue;
     }
 
-    if (!loc.hasLineSpec) continue;
+    if (!loc.hasLineSpec) {
+      if (loc.symbol) {
+        const blocks = findSymbolBlocks(srcLines, loc.symbol);
+        if (!blocks.length) {
+          const msg = `ref drift (#${id}): SEMANTIC_REWRITE_REQUIRED ${loc.relPath}#${loc.symbol} (symbol not found)`;
+          warnings.push(msg);
+          findings.push({ id, kind: 'SEMANTIC_REWRITE_REQUIRED', relPath: loc.relPath, symbol: loc.symbol, similarity: 0, message: msg });
+        } else if (!docLines.length || docLines.every(l => !l.trim())) {
+          const blk = blocks[0];
+          const msg = `ref drift (#${id}): EMPTY_SNIPPET ${loc.relPath}:${blk.start}-${blk.end}#${loc.symbol} (run with --sync-refs to populate)`;
+          warnings.push(msg);
+          findings.push({ id, kind: 'EMPTY_SNIPPET', relPath: loc.relPath, startLine: blk.start, endLine: blk.end, symbol: loc.symbol, message: msg });
+        }
+      }
+      continue;
+    }
 
     const { startLine, endLine } = loc;
     if (startLine < 1 || endLine < startLine || endLine > srcLines.length) {
       const moved = docLines.length ? findSnippetMatches(srcLines, docLines) : [];
-      const hint = moved.length === 1 ? ` (snippet found at L${moved[0]}-L${moved[0] + docLines.length - 1})` : '';
+      const bestWin = (!moved.length && docLines.length) ? findBestWindow(srcLines, docLines, startLine, loc.symbol) : null;
+      const hintStart = moved.length === 1 ? moved[0] : (bestWin && bestWin.similarity >= 0.55 ? bestWin.start : null);
+      const hintEnd = moved.length === 1 ? moved[0] + docLines.length - 1 : (bestWin && bestWin.similarity >= 0.55 ? bestWin.end : null);
+      const hint = hintStart ? ` (snippet found at L${hintStart}-L${hintEnd})` : '';
       const msg = `ref drift (#${id}): OUT_OF_RANGE ${loc.relPath}:${startLine}-${endLine} (file has ${srcLines.length} lines)${hint}`;
       warnings.push(msg);
-      findings.push({ id, kind: 'OUT_OF_RANGE', relPath: loc.relPath, startLine, endLine, movedTo: moved[0] || null, message: msg });
+      findings.push({ id, kind: 'OUT_OF_RANGE', relPath: loc.relPath, startLine, endLine, movedTo: hintStart, movedEnd: hintEnd, message: msg });
       continue;
     }
 
@@ -158,11 +383,25 @@ export function verifyRefsAgainstRepo(doc, repoDir) {
         const movedEnd = best + docLines.length - 1;
         const msg = `ref drift (#${id}): LINE_DRIFT ${loc.relPath}:${startLine}-${endLine} (moved to L${best}-L${movedEnd})`;
         warnings.push(msg);
-        findings.push({ id, kind: 'LINE_DRIFT', relPath: loc.relPath, startLine, endLine, movedTo: best, movedEnd, message: msg });
+        findings.push({ id, kind: 'LINE_DRIFT', relPath: loc.relPath, startLine, endLine, movedTo: best, movedEnd, similarity: 1, message: msg });
       } else {
-        const msg = `ref drift (#${id}): CONTENT_DRIFT ${loc.relPath}:${startLine}-${endLine} (source modified)`;
-        warnings.push(msg);
-        findings.push({ id, kind: 'CONTENT_DRIFT', relPath: loc.relPath, startLine, endLine, message: msg });
+        const curSim = lineSimilarity(docLines, expectedLines);
+        const best = findBestWindow(srcLines, docLines, startLine, loc.symbol);
+        const bestSim = best ? best.similarity : 0;
+        if (best && bestSim >= 0.55 && (best.start !== startLine || best.end !== endLine) && (bestSim > curSim + 0.05 || best.matchedBy === 'symbol')) {
+          const msg = `ref drift (#${id}): LINE_DRIFT ${loc.relPath}:${startLine}-${endLine} (relocated to L${best.start}-L${best.end}, similarity ${Math.round(bestSim * 100)}%)`;
+          warnings.push(msg);
+          findings.push({ id, kind: 'LINE_DRIFT', relPath: loc.relPath, startLine, endLine, movedTo: best.start, movedEnd: best.end, similarity: bestSim, message: msg });
+        } else if (Math.max(curSim, bestSim) < 0.55) {
+          const sim = Math.max(curSim, bestSim);
+          const msg = `ref drift (#${id}): SEMANTIC_REWRITE_REQUIRED ${loc.relPath}:${startLine}-${endLine} (similarity ${Math.round(sim * 100)}% — review prose & citation manually)`;
+          warnings.push(msg);
+          findings.push({ id, kind: 'SEMANTIC_REWRITE_REQUIRED', relPath: loc.relPath, startLine, endLine, similarity: sim, message: msg });
+        } else {
+          const msg = `ref drift (#${id}): CONTENT_DRIFT ${loc.relPath}:${startLine}-${endLine} (source modified, similarity ${Math.round(curSim * 100)}%)`;
+          warnings.push(msg);
+          findings.push({ id, kind: 'CONTENT_DRIFT', relPath: loc.relPath, startLine, endLine, similarity: curSim, message: msg });
+        }
       }
     }
   }
@@ -221,6 +460,8 @@ export function syncRefsInFile(mdPath, repoDir) {
   let hydrated = 0;
   let shifted = 0;
   let refreshed = 0;
+  let relocated = 0;
+  let blocked = 0;
   const warnings = [];
   const shiftedRefs = new Map();
 
@@ -239,7 +480,7 @@ export function syncRefsInFile(mdPath, repoDir) {
     const fallbackStart = fenceStartM ? parseInt(fenceStartM[1], 10) : null;
 
     const loc = parseFileLoc(rawFileLoc, fallbackStart, existingLines.length);
-    if (!loc || !loc.hasLineSpec) return full;
+    if (!loc || (!loc.hasLineSpec && !loc.symbol)) return full;
 
     const srcLines = readRepoLines(absRepo, loc.relPath, cache);
     if (!srcLines) {
@@ -252,20 +493,69 @@ export function syncRefsInFile(mdPath, repoDir) {
     let targetEnd = loc.endLine;
     let delta = 0;
     let mode = null;
+    let updateSummaryLoc = false;
 
-    if (!isEmpty) {
+    // Symbol-only locator (e.g. `src/foo.cpp#MyClass::step`)
+    if (!loc.hasLineSpec && loc.symbol) {
+      const blocks = findSymbolBlocks(srcLines, loc.symbol);
+      if (!blocks.length) {
+        blocked++;
+        warnings.push(`sync blocked (#${id}): source region rewritten (similarity 0% — symbol "${loc.symbol}" not found) — review prose & citation manually`);
+        return full;
+      }
+      targetStart = blocks[0].start;
+      targetEnd = blocks[0].end;
+      updateSummaryLoc = true;
+      mode = isEmpty ? 'hydrated' : 'relocated';
+    } else if (!isEmpty) {
       const inRange = targetStart >= 1 && targetEnd >= targetStart && targetEnd <= srcLines.length;
       const curSlice = inRange ? srcLines.slice(targetStart - 1, targetEnd) : null;
       if (curSlice && slicesEqual(existingLines, curSlice)) {
         return full; // Already exact match!
       }
-      // Check if the exact snippet simply shifted up/down due to edits elsewhere in the file
+      // 1) Exact shifted match
       const moved = findSnippetMatches(srcLines, existingLines);
       if (moved.length === 1) {
         delta = moved[0] - targetStart;
         targetStart = moved[0];
         targetEnd = targetStart + existingLines.length - 1;
         mode = 'shifted';
+        updateSummaryLoc = true;
+      } else {
+        // 2) Symbol anchor + sliding-window line similarity
+        const curSim = curSlice ? lineSimilarity(existingLines, curSlice) : 0;
+        const best = findBestWindow(srcLines, existingLines, targetStart, loc.symbol);
+        const bestSim = best ? best.similarity : 0;
+        if (best && bestSim >= 0.55) {
+          const shouldMove = (best.start !== targetStart || best.end !== targetEnd)
+            && (!curSlice || bestSim > curSim + 0.05 || best.matchedBy === 'symbol');
+          if (shouldMove) {
+            delta = best.start - targetStart;
+            targetStart = best.start;
+            targetEnd = best.end;
+            mode = 'relocated';
+            updateSummaryLoc = true;
+          } else if (curSlice && curSim >= 0.55) {
+            mode = 'refreshed';
+          } else {
+            delta = best.start - targetStart;
+            targetStart = best.start;
+            targetEnd = best.end;
+            mode = 'relocated';
+            updateSummaryLoc = true;
+          }
+        } else if (curSlice && curSim >= 0.55) {
+          mode = 'refreshed';
+        } else if (!inRange) {
+          warnings.push(`sync skipped (#${id}): OUT_OF_RANGE ${loc.relPath}:${targetStart}-${targetEnd} (file has ${srcLines.length} lines)`);
+          return full;
+        } else {
+          // Safety guard: do NOT blindly overwrite heavily rewritten/disappeared region
+          const pct = Math.round(Math.max(curSim, bestSim) * 100);
+          blocked++;
+          warnings.push(`sync blocked (#${id}): source region rewritten (similarity ${pct}%) — review prose & citation manually`);
+          return full;
+        }
       }
     }
 
@@ -277,18 +567,18 @@ export function syncRefsInFile(mdPath, repoDir) {
     const newSlice = srcLines.slice(targetStart - 1, targetEnd).join('\n');
     if (!mode) mode = isEmpty ? 'hydrated' : 'refreshed';
 
-    // Update <summary><code>file:start-end</code></summary> if shifted (callback avoids $ special patterns)
+    // Update <summary><code>file:start-end[#symbol]</code></summary> if shifted/relocated (callback avoids $ special patterns)
     let newSummary = summaryHtml;
-    if (mode === 'shifted') {
-      const newLocStr = targetStart === targetEnd
-        ? `${loc.relPath}:${targetStart}`
-        : `${loc.relPath}:${targetStart}-${targetEnd}`;
+    if (updateSummaryLoc) {
+      const newLocStr = formatFileLoc(loc.relPath, targetStart, targetEnd, loc.symbol);
       newSummary = summaryHtml.replace(/<code>[^<]+<\/code>/, () => `<code>${newLocStr}</code>`);
-      shiftedRefs.set(id, {
-        origStart: loc.startLine,
-        origEnd: loc.endLine,
-        delta
-      });
+      if (loc.hasLineSpec && delta) {
+        shiftedRefs.set(id, {
+          origStart: loc.startLine,
+          origEnd: loc.endLine,
+          delta
+        });
+      }
     }
 
     let newInner;
@@ -303,6 +593,7 @@ export function syncRefsInFile(mdPath, repoDir) {
 
     if (mode === 'hydrated') hydrated++;
     else if (mode === 'shifted') shifted++;
+    else if (mode === 'relocated') { shifted++; relocated++; }
     else refreshed++;
 
     return `${pOpen}${newSummary}${pMid}${newInner}${pClose}`;
@@ -342,5 +633,49 @@ export function syncRefsInFile(mdPath, repoDir) {
   if (changed) {
     fs.writeFileSync(mdPath, eol === '\r\n' ? updated.replace(/\n/g, '\r\n') : updated, 'utf8');
   }
-  return { changed, hydrated, shifted, refreshed, warnings };
+  return { changed, hydrated, shifted, refreshed, relocated, blocked, warnings };
+}
+
+function normRelPath(p) {
+  return String(p || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+/**
+ * Map changed repo-relative source files to citing handbook chapters & #ref-* anchors.
+ */
+export function buildImpactReport(docs, changedFiles) {
+  const normChanged = [...new Set((changedFiles || []).map(normRelPath).filter(Boolean))];
+  const changedSet = new Set(normChanged);
+  const byFile = {};
+  for (const f of normChanged) byFile[f] = [];
+  const docMap = new Map();
+
+  for (const doc of (docs || [])) {
+    for (const refId of (doc.refOrder || [])) {
+      const ref = doc.refs && doc.refs[refId];
+      if (!ref) continue;
+      const loc = parseFileLoc(ref.fileLoc);
+      if (!loc) continue;
+      const np = normRelPath(loc.relPath);
+      if (!changedSet.has(np)) continue;
+      const hit = {
+        relKey: doc.relKey,
+        title: doc.title,
+        refId,
+        fileLoc: ref.fileLoc,
+        relPath: np
+      };
+      byFile[np].push(hit);
+      if (!docMap.has(doc.relKey)) {
+        docMap.set(doc.relKey, { relKey: doc.relKey, title: doc.title, refs: [] });
+      }
+      docMap.get(doc.relKey).refs.push({ refId, fileLoc: ref.fileLoc, relPath: np });
+    }
+  }
+
+  return {
+    changedFiles: normChanged,
+    affectedDocs: Array.from(docMap.values()),
+    byFile
+  };
 }

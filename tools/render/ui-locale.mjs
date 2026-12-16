@@ -67,6 +67,7 @@ const UI_STRINGS = {
     lightboxAria: '도식 전체 화면 보기',
     appendixRefs: '참조 코드 부록',
     appendixGlossary: '용어 정리',
+    termDefinedIn: '정의 출처: ',
     detachedTitlePrefix: '연결 문서',
     detachedTitleSuffix: '— 전체 문서 폴더와 함께 열면 이동할 수 있습니다.',
     detachedToastPrefix: '단독 파일 모드입니다. 연결 문서(',
@@ -116,7 +117,8 @@ const UI_STRINGS = {
       currentTag: ' · 현재',
       expandMoreSuffix: ' 하위 장 펼치기 →',
       fuzzyOnly: '헷갈림만',
-      fuzzyBadgePrefix: '헷갈림 '
+      fuzzyBadgePrefix: '헷갈림 ',
+      driftBadge: '⚠ 드리프트'
     }
   },
   en: {
@@ -169,6 +171,7 @@ const UI_STRINGS = {
     lightboxAria: 'Fullscreen diagram viewer',
     appendixRefs: 'Code Reference Appendix',
     appendixGlossary: 'Glossary',
+    termDefinedIn: 'Defined in: ',
     detachedTitlePrefix: 'Linked doc',
     detachedTitleSuffix: '— open alongside the full handbook folder to navigate.',
     detachedToastPrefix: 'Standalone file mode. Open linked doc (',
@@ -218,7 +221,8 @@ const UI_STRINGS = {
       currentTag: ' · Current',
       expandMoreSuffix: ' more chapters →',
       fuzzyOnly: 'Fuzzy only',
-      fuzzyBadgePrefix: 'Fuzzy '
+      fuzzyBadgePrefix: 'Fuzzy ',
+      driftBadge: '⚠ drift'
     }
   }
 };

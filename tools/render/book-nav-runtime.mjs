@@ -76,7 +76,8 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
       currentTag: ' · 현재',
       expandMoreSuffix: ' 하위 장 펼치기 →',
       fuzzyOnly: '헷갈림만',
-      fuzzyBadgePrefix: '헷갈림 '
+      fuzzyBadgePrefix: '헷갈림 ',
+      driftBadge: '⚠ 드리프트'
     }, NAV.ui || {});
 
     function esc(s) {
@@ -422,6 +423,12 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         }
         .bn-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
         .bn-legend span { display: inline-flex; align-items: center; gap: 4px; }
+        .bn-drift-pill {
+          display: inline-flex; align-items: center; gap: 3px;
+          font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 99px;
+          background: var(--orange-fill); color: var(--orange);
+          border: 1px solid rgba(194, 89, 10, 0.35);
+        }
         @media print {
           .bn-topbar, .bn-resume, .bn-footer, .bn-overlay { display: none !important; }
         }
@@ -843,6 +850,10 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         const fuzzyPill = fCount > 0
           ? '<span class="bn-fuzzy-dot" title="' + esc(U.fuzzyBadgePrefix + fCount) + '">● ' + fCount + '</span>'
           : '';
+        const dCount = Number(node.driftCount || 0);
+        const driftPill = dCount > 0
+          ? '<span class="bn-drift-pill" title="' + esc(U.driftBadge + ' (' + dCount + ')') + '">' + esc(U.driftBadge) + '</span>'
+          : '';
         const dimCls = (fuzzyOnly && fCount === 0) ? ' is-dimmed' : '';
         html +=
           '<div class="bn-node' + (isCur ? ' is-current' : (isAnc ? ' is-ancestor' : '')) + dimCls + '" ' +
@@ -854,6 +865,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
                 '<span class="bn-num">' + esc(node.num || '') + (isCur ? esc(U.currentTag) : '') + '</span>' +
                 kindPill +
                 fuzzyPill +
+                driftPill +
               '</span>' +
               '<span class="bn-st is-' + st + '">' + statusGlyph(st) + ' ' + statusLabel(st) + '</span>' +
             '</div>' +

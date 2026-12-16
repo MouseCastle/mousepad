@@ -952,6 +952,9 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   .term-popover.open { display: block; }
   .term-popover-title { font-weight: 700; color: var(--navy); margin-bottom: 4px; }
   .term-popover-body { color: var(--sub); }
+  .tp-origin { margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--hair); font-size: 11.5px; }
+  .tp-origin a { color: var(--teal); text-decoration: none; font-weight: 600; }
+  .tp-origin a:hover { text-decoration: underline; }
 
   .print-appendix { display: none; }
 
@@ -1428,23 +1431,37 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
   const pop = document.getElementById('termPopover');
   const tpTitle = document.getElementById('tpTitle');
   const tpBody = document.getElementById('tpBody');
+  let popHideTimer = null;
   function showTerm(btn) {
     const t = TERMS[btn.dataset.term];
     if (!t) return;
+    if (popHideTimer) { clearTimeout(popHideTimer); popHideTimer = null; }
     tpTitle.textContent = t.term;
-    tpBody.innerHTML = t.defHtml || esc(t.def);
+    const originHtml = t.inheritedFrom && t.inheritedFrom.href
+      ? '<div class="tp-origin"><a href="' + esc(t.inheritedFrom.href) + '">↗ ' + esc(UI.termDefinedIn || 'Defined in: ') + esc(t.inheritedFrom.title || '') + '</a></div>'
+      : '';
+    tpBody.innerHTML = (t.defHtml || esc(t.def)) + originHtml;
     pop.classList.add('open');
     const rect = btn.getBoundingClientRect();
     pop.style.top = Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 8) + 'px';
     pop.style.left = Math.min(window.innerWidth - pop.offsetWidth - 12, Math.max(12, rect.left)) + 'px';
   }
-  function hideTerm() { pop.classList.remove('open'); }
+  function scheduleHideTerm() {
+    if (popHideTimer) clearTimeout(popHideTimer);
+    popHideTimer = setTimeout(() => { pop.classList.remove('open'); popHideTimer = null; }, 140);
+  }
+  function hideTerm() {
+    if (popHideTimer) { clearTimeout(popHideTimer); popHideTimer = null; }
+    pop.classList.remove('open');
+  }
+  pop.addEventListener('mouseenter', () => { if (popHideTimer) { clearTimeout(popHideTimer); popHideTimer = null; } });
+  pop.addEventListener('mouseleave', scheduleHideTerm);
   document.querySelectorAll('.term-btn').forEach(btn => {
     btn.addEventListener('mouseenter', () => showTerm(btn));
-    btn.addEventListener('mouseleave', hideTerm);
+    btn.addEventListener('mouseleave', scheduleHideTerm);
     btn.addEventListener('click', e => { e.stopPropagation(); showTerm(btn); });
   });
-  document.addEventListener('click', hideTerm);
+  document.addEventListener('click', e => { if (!e.target.closest('#termPopover')) hideTerm(); });
 
   const declPop = document.getElementById('declPopover');
   const dpCode = document.getElementById('dpCode');

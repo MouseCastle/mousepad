@@ -413,6 +413,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
           return `<button type="button" class="term-btn" data-term="${escHtml(termId)}">${label}</button>`;
         }
         unresolvedTerms.push(termId);
+        return `<a href="#${escHtml(termId)}" data-pending-term="${escHtml(termId)}">${label}</a>`;
       }
       const isExternal = /^https?:\/\//.test(target);
       let href = target;
@@ -753,6 +754,11 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
       ${r.note ? `<p class="ref-note">${renderInline(r.note)}</p>` : ''}
     </section>`
   ).join('\n');
+
+  // Pre-render inline HTML for glossary definitions (used in popovers & inherited terms)
+  for (const t of Object.values(terms)) {
+    t.defHtml = renderInline(t.def);
+  }
 
   const printTermsHtml = Object.values(terms)
     .map(t => `<li><strong>${escHtml(t.term)}</strong>: ${renderInline(t.def)}</li>`)
