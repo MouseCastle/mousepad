@@ -9,7 +9,7 @@ English | [한국어](./README.ko.md)
 A rules-first documentation and visualization toolset for **Codex, Claude Code, Antigravity, and Gemini CLI**—combining 3-pillar authoring rules, composable chapter patterns, Korean/English copy-editing, semantic non-box SVG primitives, HiDPI interactive `<canvas>` helpers, and a zero-dependency offline HTML renderer. Follows the same SSOT, Progressive Disclosure, and Skill/Plugin packaging architecture as [`mousepeek`](https://github.com/MouseCastle/mousepeek).
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MouseCastle/MouseCastle/main/assets/mousepad-demo.gif?v=dab7d44" alt="mousepad Live Doc handbook and interactive dataflow simulator walkthrough" width="840"/>
+  <img src="https://raw.githubusercontent.com/MouseCastle/MouseCastle/main/assets/mousepad-demo.gif?v=828eb44" alt="mousepad v0.3.0 Live Doc handbook, SVG-to-source coupling, Ctrl/Cmd+K Omnibox, and interactive dataflow simulator walkthrough" width="840"/>
 </p>
 
 ## Hello World
