@@ -19,9 +19,10 @@ const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.jso
 export const SKILL_META = {
   name: 'mousepad',
   description:
-    'General-purpose knowledge authoring, incremental learning books, structured conceptual/math/science/history/engineering ' +
-    'explanations, optional software walkthroughs, and offline visualization toolset. Use when authoring Korean or English ' +
-    'knowledge snapshots, educational guides, explanatory SVG diagrams, or offline interactive HTML visual reports.'
+    'Create clear explanations, illustrated learning materials, educational guides, and interconnected documents ' +
+    'on any subject. Use when developing first-principles explanations, step-by-step tutorials, visual explanations ' +
+    'of mathematical or scientific relationships, SVG diagrams, interactive Canvas simulations, or follow-up learning ' +
+    'materials that extend existing documents. Supports Korean and English authoring, Markdown, and standalone offline HTML.'
 };
 
 export const PLUGIN_META = {
@@ -29,9 +30,8 @@ export const PLUGIN_META = {
   displayName: 'mousepad',
   version: PKG_VERSION,
   description:
-    'General-purpose knowledge authoring, incremental learning, and visualization toolset: 3-pillar writing rules ' +
-    '(general study, engineering/math/science, optional software), composable chapter patterns, Korean/English copy-editing, ' +
-    'and zero-dependency Canvas, SVG, and offline HTML tools.',
+    'General-purpose knowledge authoring and visualization for AI agents. Create illustrated explanations, ' +
+    'connected learning materials, SVG diagrams, and interactive offline HTML simulations across diverse subjects.',
   author: {
     name: 'MouseCastle',
     url: 'https://github.com/MouseCastle'

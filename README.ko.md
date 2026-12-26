@@ -2,12 +2,12 @@
 
 [![CI](https://github.com/MouseCastle/mousepad/actions/workflows/ci.yml/badge.svg)](https://github.com/MouseCastle/mousepad/actions/workflows/ci.yml)
 
-**AI 에이전트와 독자를 위한 범용 지식 저작 · 증분형 학습 서적 · 무의존성 시각화 툴셋.**
+**복잡한 개념을 직관적인 설명으로 바꾸세요.**
 
 [English](./README.md) | 한국어
 
-Codex, Claude Code, Antigravity, Gemini CLI에서 개념·수학·과학·역사·공학 및 선택적 소프트웨어 주제까지 일관된 논리 빌드업과 시각화 품질로 **독립 완결형 지식 스냅샷(Authored Knowledge Snapshot)** 문서를 작성하기 위한 툴셋입니다.  
-3대 축 작성 규칙, 조합형 챕터 패턴, 한/영 윤문 규칙, 의미 인코딩 SVG 프리미티브, HiDPI `<canvas>` 헬퍼, 오프라인 HTML/증분 서적 렌더러를 외부 의존성 0개로 제공합니다. [`mousepeek`](https://github.com/MouseCastle/mousepeek)(코드 탐색 툴셋)와 같은 영문 SSOT · 점진적 공개 · Skill/Plugin 패키징 구조를 따릅니다.
+MousePad는 사람과 AI 에이전트(**Codex, Claude Code, Antigravity, Gemini CLI**)를 위한 범용 지식 저작 툴셋입니다. 수학·과학·역사·공학 및 다양한 주제에 걸쳐 독립 완결형 지식 스냅샷(Authored Knowledge Snapshot), 서로 연결된 학습 자료, 조합형 SVG 다이어그램, 인터랙티브 Canvas 시뮬레이션을 작성하고, 설명 방식을 스스로 통제하면서 외부 의존성 없이 Markdown과 독립 실행형 오프라인 HTML을 생성할 수 있습니다.  
+[`mousepeek`](https://github.com/MouseCastle/mousepeek)과 같은 영문 SSOT · 점진적 공개 · Skill/Plugin 패키징 구조를 따릅니다.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/MouseCastle/MouseCastle/main/assets/mousepad-demo.gif?v=828eb44" alt="mousepad 오프라인 핸드북, 인터랙티브 SVG 연동, Ctrl/Cmd+K 검색, 시뮬레이터 데모" width="840"/>
@@ -75,6 +75,12 @@ node tools/render/md-to-html.mjs path/to/overview.md --lang en
 | **Codex / 표준 에이전트** | [`AGENTS.md`](./AGENTS.md) | 영문 단일 진실 공급원(SSOT) · 실행 프로토콜 및 분류 라우터 |
 | **Claude Code** | [`CLAUDE.md`](./CLAUDE.md) | Claude Code 전용 진입점 (`@AGENTS.md` 참조) |
 | **Antigravity / Gemini CLI** | [`GEMINI.md`](./GEMINI.md) | 중복 로딩 방지를 위한 경량 어댑터 |
+
+## 관련 프로젝트
+
+- [`mousepeek`](https://github.com/MouseCastle/mousepeek) — Tree-sitter AST 기반 경량 코드 인텔리전스 및 탐색 도구 (CLI + MCP)
+- [`mouselens`](https://github.com/MouseCastle/mouselens) — C/C++, CUDA, Python 대상 IDE 인라인 CPU/GPU 성능 시각화 렌즈 (VS Code / Cursor + CLI)
+- [`mousetrap`](https://github.com/MouseCastle/mousetrap) — 컴파일러·어셈블리·PTX·Roofline·프로파일러 증거 기반 CPU/GPU 병목 진단 및 최적화 검증 엔진 (CLI + MCP)
 
 ## 라이선스
 

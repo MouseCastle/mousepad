@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/MouseCastle/mousepad/actions/workflows/ci.yml/badge.svg)](https://github.com/MouseCastle/mousepad/actions/workflows/ci.yml)
 
-**General-purpose knowledge authoring, incremental learning books, and zero-dependency visual explainers for AI agents and human readers.**
+**Turn complex ideas into intuitive explanations.**
 
 English | [한국어](./README.ko.md)
 
-A rules-first knowledge authoring and visualization toolset for **Codex, Claude Code, Antigravity, and Gemini CLI**—helping turn unfamiliar conceptual, mathematical, scientific, historical, engineering, and optional software subjects into coherent, independently readable **authored knowledge snapshots**. Combines 3-pillar authoring rules, composable chapter patterns, Korean/English copy-editing, semantic non-box SVG primitives, HiDPI interactive `<canvas>` helpers, and a zero-dependency offline HTML renderer. Follows the same SSOT, Progressive Disclosure, and Skill/Plugin packaging architecture as [`mousepeek`](https://github.com/MouseCastle/mousepeek).
+MousePad is a general-purpose knowledge authoring toolkit for humans and AI agents (**Codex, Claude Code, Antigravity, and Gemini CLI**). Create independently readable explanations (**authored knowledge snapshots**), connected learning materials, composable SVG diagrams, and interactive Canvas simulations across mathematics, science, history, engineering, and other subjects. Generate Markdown and standalone offline HTML with zero external dependencies while retaining control over how knowledge is explained. Follows the same SSOT, Progressive Disclosure, and Skill/Plugin packaging architecture as [`mousepeek`](https://github.com/MouseCastle/mousepeek).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/MouseCastle/MouseCastle/main/assets/mousepad-demo.gif?v=828eb44" alt="mousepad offline handbook, interactive SVG coupling, Ctrl/Cmd+K Omnibox, and interactive simulator walkthrough" width="840"/>
@@ -73,6 +73,12 @@ node tools/render/md-to-html.mjs path/to/overview.md --lang en
 | **Codex / Generic Agents** | [`AGENTS.md`](./AGENTS.md) | Frozen Single Source of Truth (SSOT) & task router |
 | **Claude Code** | [`CLAUDE.md`](./CLAUDE.md) | Claude Code entrypoint (`@AGENTS.md`) |
 | **Antigravity / Gemini CLI** | [`GEMINI.md`](./GEMINI.md) | Thin adapter preventing duplicate context loading |
+
+## Related Projects
+
+- [`mousepeek`](https://github.com/MouseCastle/mousepeek) — Lightweight code intelligence and Tree-sitter AST navigation (CLI + MCP) for exploring codebases, retrieving symbols, and verifying changes.
+- [`mouselens`](https://github.com/MouseCastle/mouselens) — Inline CPU and GPU performance visualization (VS Code / Cursor + CLI) showing how C/C++, CUDA, and Python code maps to SIMD lanes, cache access, GPU warps, and profiler overlays.
+- [`mousetrap`](https://github.com/MouseCastle/mousetrap) — Evidence-driven CPU and GPU performance analysis engine (CLI + MCP) for diagnosing bottlenecks and validating optimizations.
 
 ## License
 
