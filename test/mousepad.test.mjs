@@ -1684,9 +1684,133 @@ Reduced friction scales braking distance inversely with $\\mu$.
       const llms = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
       assert.match(llms, /Read any full `\.md` chapter directly/);
       assert.match(llms, /Figures: \[Braking Geometry\]\(\.\/figs\/braking\.svg\)/);
-      assert.match(llms, /Conclusion: Doubling initial speed \$v_0\$ quadruples braking distance/);
+      assert.match(llms, /Conclusion: \[Key Conclusion\]\(\.\/overview\.md#key-conclusion\)/);
+      assert.equal(llms.includes('Conclusion: Doubling initial speed'), false, 'Must not truncate section-based conclusion to its first line');
       assert.match(llms, /Conclusion: Linear reaction distance dominates at low speeds/);
       assert.match(llms, /Related: \[Extension Notes\]\(\.\/extra\.md\)/);
+    });
+  });
+
+  it('MPAD-01: preserves explicit single-line conclusion metadata and links section-based conclusions (ko/en, multi-line, math, both, absent) without first-line truncation', () => {
+    withTempDir('mousepad-mpad01-', dir => {
+      fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
+      const files = {
+        'overview.md': `# Braking Overview
+
+- **Intent**: Compare braking distance models across assumptions.
+
+## Roadmap
+
+Core chapters follow below.
+`,
+        'concepts/en-explicit.md': `# Explicit English Metadata
+
+- **Parent**: [Overview](../overview.md)
+- **Conclusion**: Braking distance scales as $d = v_{avg} * T = v_0^2 / (2a)$ for $a > 0$.
+
+## Model
+
+Body text.
+`,
+        'concepts/ko-explicit.md': `# 한국어 명시 결론
+
+- **상위 문서**: [개요](../overview.md)
+- **핵심 결론**: 감속도가 일정할 때 제동 거리는 $d = v_{avg} * T$로 속력의 제곱에 비례한다.
+
+## 유도
+
+본문입니다.
+`,
+        'concepts/en-section.md': `# Multi-Line English Conclusion
+
+- **Parent**: [Overview](../overview.md)
+
+## Derivation
+
+Base equation.
+
+## Conclusion
+
+Doubling the initial velocity quadruples the braking distance.
+This relationship assumes constant deceleration and excludes
+reaction time ($t_r = 0$).
+`,
+        'concepts/ko-section.md': `# 한국어 다중 행 결론
+
+- **상위 문서**: [개요](../overview.md)
+
+## 유도 과정
+
+기본 수식.
+
+## 결론
+
+속력이 두 배이면 제동 거리는 네 배다.
+단, 감속도가 같고 반응 시간은 제외한 경우에만 성립한다.
+`,
+        'concepts/both-forms.md': `# Both Metadata and Section
+
+- **Parent**: [Overview](../overview.md)
+- **Takeaway**: Optimal quantity $q^*$ balances price and volume effects under $A * B > 0$.
+
+## Analysis
+
+Detail.
+
+## Conclusion
+
+Full multi-paragraph conclusion with edge cases and exceptions.
+Second line qualification must remain in the document.
+`,
+        'concepts/no-conclusion.md': `# No Conclusion Chapter
+
+- **Parent**: [Overview](../overview.md)
+
+## Notes
+
+Ordinary exploration without a formal conclusion.
+`
+      };
+
+      for (const [rel, content] of Object.entries(files)) {
+        fs.writeFileSync(path.join(dir, rel), content, 'utf8');
+      }
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true, lang: 'en' });
+      assert.equal(res.warnings.length, 0);
+
+      // Original Markdown files must remain byte-for-byte unchanged
+      for (const [rel, content] of Object.entries(files)) {
+        assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), content, `${rel} must remain unchanged`);
+      }
+
+      const llms = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      const enSecHtml = fs.readFileSync(path.join(dir, 'concepts/en-section.html'), 'utf8');
+      const koSecHtml = fs.readFileSync(path.join(dir, 'concepts/ko-section.html'), 'utf8');
+      const bothHtml = fs.readFileSync(path.join(dir, 'concepts/both-forms.html'), 'utf8');
+
+      // 1 & 5. Explicit English single-line metadata with math preserved
+      assert.ok(llms.includes('Conclusion: Braking distance scales as $d = v_{avg} * T = v_0^2 / (2a)$ for $a > 0$.'));
+      // 2 & 5. Explicit Korean single-line metadata with math preserved
+      assert.ok(llms.includes('Conclusion: 감속도가 일정할 때 제동 거리는 $d = v_{avg} * T$로 속력의 제곱에 비례한다.'));
+      // 3. Multi-line English conclusion section -> direct anchor link matching HTML <h2 id="conclusion">
+      assert.ok(llms.includes('Conclusion: [Conclusion](./concepts/en-section.md#conclusion)'));
+      assert.equal(llms.includes('Doubling the initial velocity quadruples'), false);
+      assert.match(enSecHtml, /<h2 id="conclusion">/);
+      // 4. Multi-line Korean conclusion section -> direct anchor link matching HTML <h2 id="결론">
+      assert.ok(llms.includes('Conclusion: [결론](./concepts/ko-section.md#결론)'));
+      assert.equal(llms.includes('속력이 두 배이면 제동 거리는 네 배다.'), false);
+      assert.match(koSecHtml, /<h2 id="결론">/);
+      // 6. Both explicit metadata and conclusion section -> single Conclusion metadata line + section discoverable in Sections
+      assert.ok(llms.includes('Conclusion: Optimal quantity $q^*$ balances price and volume effects under $A * B > 0$.'));
+      assert.ok(llms.includes('[Conclusion](./concepts/both-forms.md#conclusion)'));
+      assert.equal(llms.includes('Conclusion: [Conclusion](./concepts/both-forms.md#conclusion)'), false, 'Must not emit duplicate Conclusion line when explicit metadata exists');
+      assert.match(bothHtml, /<h2 id="conclusion">/);
+      // 7. Document without conclusion -> no Conclusion line emitted under its block
+      const noConclIdx = llms.indexOf('[No Conclusion Chapter](./concepts/no-conclusion.md)');
+      assert.ok(noConclIdx !== -1);
+      const afterNoConcl = llms.slice(noConclIdx, llms.indexOf('\n- ', noConclIdx + 1) === -1 ? llms.length : llms.indexOf('\n- ', noConclIdx + 1));
+      assert.equal(afterNoConcl.includes('- Conclusion:'), false, 'Chapter without conclusion must not emit Conclusion line');
     });
   });
 

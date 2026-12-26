@@ -155,12 +155,7 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   }
   if (!conclusion) {
     const clBullet = headerSlice.match(/^[-*]\s*\*\*(?:핵심\s*결론|결론|요약|Conclusion|Takeaway)\*\*\s*:\s*(.+)$/mi);
-    if (clBullet) {
-      conclusion = cleanMetadataText(clBullet[1]);
-    } else {
-      const clSec = rawMd.match(/^##\s+(?:Key\s+Conclusions?|Conclusions?|Takeaways?|핵심\s*결론|결론)\s*\n+((?:[-*]\s+.+|[^\n#>]+))/mi);
-      if (clSec) conclusion = cleanMetadataText(clSec[1].replace(/^[-*]\s+/, ''));
-    }
+    if (clBullet) conclusion = cleanMetadataText(clBullet[1]);
   }
   if (!openQuestion) {
     const oqBullet = rawMd.match(/^[-*]\s*\*\*(?:열린\s*질문|다음\s*질문|Open\s*Question)\*\*\s*:\s*(.+)$/mi);

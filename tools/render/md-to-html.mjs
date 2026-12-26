@@ -432,6 +432,7 @@ export function buildLlmsTxt(manifest, rootDir, docs = []) {
     ''
   );
   const SKIP_SECTION_RE = /^(?:glossary|reference\s+code|open\s+questions?|next\s+steps?|follow[\s-]?up|용어\s*정리|참조\s*코드|열린\s*질문|다음\s*질문|후속\s*탐구)$/i;
+  const CONCLUSION_SECTION_RE = /^(?:\d+(?:\.\d+)*\.?\s+)?(?:key\s+conclusions?|conclusions?|takeaways?|핵심\s*결론|결론)$/i;
   for (const n of ordered) {
     const doc = docByRelHtml.get(n.id);
     const indent = '  '.repeat(n.depth || 0);
@@ -439,13 +440,15 @@ export function buildLlmsTxt(manifest, rootDir, docs = []) {
     const kindTag = n.kindLabel ? `[${n.kindLabel}] ` : '';
     const desc = n.intent ? `: ${n.intent}` : '';
     lines.push(`${indent}- ${numPrefix}${kindTag}[${n.title}](./${n.relMd})${desc}`);
-    if (doc && Array.isArray(doc.toc)) {
-      const h2Links = doc.toc
-        .filter(h => h.level === 2 && !SKIP_SECTION_RE.test(String(h.text || '').trim()))
-        .map(h => `[${h.text}](./${n.relMd}#${h.id})`);
-      if (h2Links.length) {
-        lines.push(`${indent}  - Sections: ${h2Links.join(' · ')}`);
-      }
+    const h2Items = (doc && Array.isArray(doc.toc))
+      ? doc.toc.filter(h => h.level === 2 && !SKIP_SECTION_RE.test(String(h.text || '').trim()))
+      : [];
+    const conclusionHeading = (!doc || !doc.conclusion)
+      ? h2Items.find(h => CONCLUSION_SECTION_RE.test(String(h.text || '').trim()))
+      : null;
+    if (h2Items.length) {
+      const h2Links = h2Items.map(h => `[${h.text}](./${n.relMd}#${h.id})`);
+      lines.push(`${indent}  - Sections: ${h2Links.join(' · ')}`);
     }
     if (doc && doc.notation) {
       lines.push(`${indent}  - Notation: ${doc.notation}`);
@@ -455,6 +458,8 @@ export function buildLlmsTxt(manifest, rootDir, docs = []) {
     }
     if (doc && doc.conclusion) {
       lines.push(`${indent}  - Conclusion: ${doc.conclusion}`);
+    } else if (conclusionHeading) {
+      lines.push(`${indent}  - Conclusion: [${conclusionHeading.text}](./${n.relMd}#${conclusionHeading.id})`);
     }
     if (doc && Array.isArray(doc.figures) && doc.figures.length) {
       lines.push(`${indent}  - Figures: ${doc.figures.map(f => `[${f.alt}](./${f.relPath})`).join(' · ')}`);

@@ -1,20 +1,24 @@
-# Interactive Visualization / Diagram Checklist Skeleton
+# Visualization & Interactive Explorer Reference Skeleton
 
-Use `tools/visual/svg-primitives.mjs` for static explanatory SVGs (`./figs/*.svg`) and `tools/visual/canvas-primitives.js` for standalone dynamic `<canvas>` simulators (`demos/<topic>.html`).
+Use `tools/visual/svg-primitives.mjs` for static explanatory SVGs (`./figs/*.svg`) and `tools/visual/canvas-primitives.js` for standalone interactive `<canvas>` explorers (`demos/<topic>.html`). The author chooses the simplest composition that fits the explanation—a single static diagram, a single slider paired with a plot, or multiple coordinated views are all equally valid.
 
-## Required Structure (Standalone `<canvas>` HTML)
-1. **Header**: Direct subject title + Light/Dark theme toggle + return link (`../overview.html` if hybrid).
-2. **Watch Point (`above` the stage)**: 1–2 concise sentences explaining what change/contrast to observe.
-3. **Single Primary Stage Anchor** (no Box-in-Box nesting):
-   - Scenario / parameter selector bar
-   - HiDPI `<canvas>` synced to CSS theme variables via `readPalette()`, `prepHiDPI()`, and `createPlotFrame()`
-   - Reader-driven controls wired with `bindControls()` and `createPlayback()` (`◀ Prev`, `Play / Pause`, `Step`, `Reset`)
-4. **Compact Takeaway Strip**: 2–3 color-keyed takeaways (Blue/Teal vs Orange, never green vs red alone).
-5. **Offline `file:///` Inline Pattern**: Browser `file:///` blocks ES module imports across files; inline `canvas-primitives.js` cleanly inside `<script>` when generating `demos/<topic>.html`:
-   ```js
-   const runtime = fs.readFileSync('tools/visual/canvas-primitives.js', 'utf8').replace(/^export\s+/gm, '');
-   ```
+## Mechanical Requirements
+- **Offline execution (`file:///`)**: Do not load external CDNs (`<script src="http...">`, `<link href="http...">`, `@import url(...)`). Because browsers block local ES module imports over `file:///`, inline `canvas-primitives.js` cleanly inside `<script>` when generating `demos/<topic>.html`:
+  ```js
+  const runtime = fs.readFileSync('tools/visual/canvas-primitives.js', 'utf8').replace(/^export\s+/gm, '');
+  ```
+- **Theme & interactive initialization (standalone `<canvas>` HTML)**: Sync Light/Dark theme state via `bindMousepadTheme()` (or `data-theme` / `mousepad-theme`), initialize HiDPI rendering via `prepHiDPI()`, and include functional interactive controls (`<input>`, `<button>`, or `<select>`) when embedding an interactive `<canvas>`.
+- **Valid references & SVG layout lint**: Verify all relative links/assets resolve and inspect `c.render().warnings` (`warnings.length === 0`) before embedding static SVGs.
 
-## Required Verification (Static SVG)
-- Encode ≥2 visual channels (avoid bordered text-in-boxes).
-- Inspect `c.render().warnings` and resolve every warning (`warnings.length === 0`) before embedding.
+## Recommended Practices
+- Keep labels readable, spacing uncluttered, and visual relationships legible on their own.
+- Use colorblind-safe luminance contrast (Blue/Teal/Plum vs Orange/Amber) paired with labels or dash/shape cues rather than green vs red alone.
+- Encode relationships across multiple visual channels (position, slope, area, vector length/direction, alignment) when doing so improves clarity over plain text-in-boxes.
+- Visually inspect rendered SVG/HTML/Canvas output (including Dark Mode) whenever a browser or screenshot tool is available.
+
+## Optional Composition Patterns
+Mix and omit freely according to the subject:
+- **Orientation cue**: A short `> **Watch Point**:` *(or `> **관전 포인트**:`)* callout above a figure or interactive stage.
+- **Interactive controls**: Parameter sliders or selectors (`bindControls()`), or playback/step controls (`createPlayback()` — `Play / Pause`, `Step`, `Reset`, `◀ Prev` / `Next ▶`).
+- **Coordinated layouts**: Single-stage focus, side-by-side / vertically stacked plots (`layoutRow()`, `layoutCol()`, `linkValue()`, `linkZoom()`, or multiple `createPlotFrame()` panels on one HiDPI canvas).
+- **Navigation & summary**: A return link (`../overview.html`) when linked from a multi-chapter book, or a compact color-keyed takeaway strip beneath an interactive stage.
