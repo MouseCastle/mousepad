@@ -275,13 +275,19 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
     const title = summaryHtml.replace(/<[^>]+>/g, '').replace(fileLoc, '').replace(/^\s*[—–-]\s*/, '').trim();
 
     const fenceMatch = innerBody.match(/```([^\n]*)\n([\s\S]*?)```/);
-    let lang = 'text', startLine = 1, highlights = [], code = '';
+    let lang = 'text', startLine = 1, hasExplicitStart = false, highlights = [], code = '';
     if (fenceMatch) {
       const tokens = fenceMatch[1].trim().split(/\s+/);
       lang = tokens[0] || 'text';
       for (const tk of tokens.slice(1)) {
         const [k, v] = tk.split('=');
-        if (k === 'start' && v) startLine = parseInt(v, 10) || 1;
+        if (k === 'start' && v) {
+          const parsedStart = parseInt(v, 10);
+          if (Number.isFinite(parsedStart) && parsedStart > 0) {
+            startLine = parsedStart;
+            hasExplicitStart = true;
+          }
+        }
         if (k === 'highlight' && v) {
           highlights = v.split(',').flatMap(part => {
             if (part.includes('-')) {
@@ -302,7 +308,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
       .trim();
 
     refs[id] = {
-      id, fileLoc, title, lang, startLine, highlights, code, note,
+      id, fileLoc, title, lang, startLine, hasExplicitStart, highlights, code, note,
       htmlLines: code.split('\n').map(ln => highlightLine(ln, lang)),
       maxCols: Math.max(0, ...code.split('\n').map(ln => ln.length))
     };

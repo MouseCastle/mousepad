@@ -1226,6 +1226,116 @@ def helper():
       assert.deepEqual(singleSpaceRes.impact.affectedDocs.map(d => d.relKey), ['space.md']);
     });
   });
+
+  it('MD-1: prefers unique overload match, blocks empty or multi-match ambiguous symbol refs, and stays idempotent across two runs', () => {
+    withTempDir('mousepad-md1-overload-', dir => {
+      const repoDir = path.join(dir, 'repo');
+      const docsDir = path.join(dir, 'docs');
+      fs.mkdirSync(repoDir, { recursive: true });
+      fs.mkdirSync(docsDir, { recursive: true });
+
+      fs.writeFileSync(path.join(repoDir, 'main.cpp'), [
+        'int step(int x) {',
+        '  return x + 1;',
+        '}',
+        '',
+        'double step(double x) {',
+        '  return x * 2.5;',
+        '}',
+        '',
+        'void dup() {',
+        '  return;',
+        '}',
+        '',
+        'void dup() {',
+        '  return;',
+        '}'
+      ].join('\n') + '\n', 'utf8');
+
+      // Case 1: Unique match on the second (double) overload must NOT be overwritten by int step
+      const uniqueMd = path.join(docsDir, 'unique.md');
+      fs.writeFileSync(uniqueMd, `# Double Step
+
+Uses [double step](#ref-step).
+
+## Reference Code
+
+<a id="ref-step"></a>
+<details><summary><code>main.cpp#step</code> — double overload</summary>
+
+\`\`\`cpp
+double step(double x) {
+  return x * 2.5;
+}
+\`\`\`
+</details>
+`, 'utf8');
+
+      const r1 = renderTarget(uniqueMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(r1.warnings.length, 0);
+      const afterRun1 = fs.readFileSync(uniqueMd, 'utf8');
+      assert.match(afterRun1, /<code>main\.cpp:5-7#step<\/code>/);
+      assert.match(afterRun1, /double step\(double x\)/);
+      assert.doesNotMatch(afterRun1, /int step\(int x\)/);
+
+      // Second run must be 100% idempotent
+      const r2 = renderTarget(uniqueMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(r2.warnings.length, 0);
+      assert.equal(r2.syncSummary[0].changed, false);
+      assert.equal(fs.readFileSync(uniqueMd, 'utf8'), afterRun1);
+
+      // Case 2: Empty symbol-only ref with multiple overloads must preserve original markdown and fail --strict
+      const emptyAmbigMd = path.join(docsDir, 'empty-ambig.md');
+      const origEmptyAmbig = `# Empty Ambiguous
+
+See [step](#ref-empty-step).
+
+## Reference Code
+
+<a id="ref-empty-step"></a>
+<details><summary><code>main.cpp#step</code> — unspecified overload</summary>
+
+\`\`\`cpp
+\`\`\`
+</details>
+`;
+      fs.writeFileSync(emptyAmbigMd, origEmptyAmbig, 'utf8');
+      const e1 = renderTarget(emptyAmbigMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
+      assert.equal(e1.syncSummary[0].blocked, 1);
+      assert.equal(e1.syncSummary[0].changed, false);
+      assert.equal(fs.readFileSync(emptyAmbigMd, 'utf8'), origEmptyAmbig);
+      assert.ok(e1.warnings.some(w => /AMBIGUOUS_SYMBOL/.test(w)));
+      assert.throws(() => renderTarget(emptyAmbigMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      assert.equal(fs.readFileSync(emptyAmbigMd, 'utf8'), origEmptyAmbig, 'Second run must leave ambiguous markdown untouched');
+
+      // Case 3: Duplicate identical definitions matching existing snippet must preserve original and block
+      const multiExactMd = path.join(docsDir, 'multi-exact.md');
+      const origMultiExact = `# Duplicate Exact
+
+See [dup](#ref-dup).
+
+## Reference Code
+
+<a id="ref-dup"></a>
+<details><summary><code>main.cpp#dup</code> — duplicate symbol</summary>
+
+\`\`\`cpp
+void dup() {
+  return;
+}
+\`\`\`
+</details>
+`;
+      fs.writeFileSync(multiExactMd, origMultiExact, 'utf8');
+      const m1 = renderTarget(multiExactMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
+      assert.equal(m1.syncSummary[0].blocked, 1);
+      assert.equal(m1.syncSummary[0].changed, false);
+      assert.equal(fs.readFileSync(multiExactMd, 'utf8'), origMultiExact);
+      assert.ok(m1.warnings.some(w => /AMBIGUOUS_SYMBOL/.test(w)));
+      assert.throws(() => renderTarget(multiExactMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      assert.equal(fs.readFileSync(multiExactMd, 'utf8'), origMultiExact);
+    });
+  });
 });
 
 describe('Suite 11: Inherited Book-Wide #term-* Glossary & llms.txt v2', () => {

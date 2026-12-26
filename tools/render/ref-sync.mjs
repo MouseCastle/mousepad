@@ -314,6 +314,55 @@ function readRepoLines(repoDir, relPath, cache) {
   return lines;
 }
 
+function formatCandidateSpans(blocks) {
+  return blocks.map(b => `L${b.start}-${b.end}`).join(', ');
+}
+
+function resolveSymbolOnlyBlock(srcLines, blocks, existingLines) {
+  if (!blocks.length) return { status: 'missing' };
+  const isEmpty = !existingLines.length || existingLines.every(l => !l.trim());
+
+  if (blocks.length === 1) {
+    const blk = blocks[0];
+    if (isEmpty) return { status: 'matched', block: blk, exact: false };
+    const blkLines = srcLines.slice(blk.start - 1, blk.end);
+    if (slicesEqual(existingLines, blkLines)) {
+      return { status: 'matched', block: blk, exact: true };
+    }
+    const sim = lineSimilarity(existingLines, blkLines);
+    if (sim >= 0.55) {
+      return { status: 'matched', block: blk, exact: false, similarity: sim };
+    }
+    return { status: 'rewritten', block: blk, similarity: sim };
+  }
+
+  // Multiple definitions share the same symbol name (e.g. overloads): never pick blocks[0] blindly
+  if (isEmpty) {
+    return { status: 'ambiguous', reason: 'empty', candidates: blocks };
+  }
+
+  const exactMatches = blocks.filter(blk => slicesEqual(existingLines, srcLines.slice(blk.start - 1, blk.end)));
+  if (exactMatches.length === 1) {
+    return { status: 'matched', block: exactMatches[0], exact: true };
+  }
+  if (exactMatches.length > 1) {
+    return { status: 'ambiguous', reason: 'multiple-exact', candidates: exactMatches };
+  }
+
+  const scored = blocks
+    .map(blk => ({ blk, sim: lineSimilarity(existingLines, srcLines.slice(blk.start - 1, blk.end)) }))
+    .filter(x => x.sim >= 0.55)
+    .sort((a, b) => b.sim - a.sim);
+
+  if (scored.length === 1) {
+    return { status: 'matched', block: scored[0].blk, exact: false, similarity: scored[0].sim };
+  }
+  if (scored.length > 1) {
+    return { status: 'ambiguous', reason: 'multiple-similar', candidates: scored.map(x => x.blk) };
+  }
+  return { status: 'ambiguous', reason: 'no-match', candidates: blocks };
+}
+
 /**
  * Verify all #ref-* blocks in a parsed document against `repoDir` (read-only).
  * Returns `{ warnings, findings }`.
@@ -328,7 +377,8 @@ export function verifyRefsAgainstRepo(doc, repoDir) {
     const ref = doc.refs[id];
     if (!ref) continue;
     const docLines = ref.code ? ref.code.split('\n') : [];
-    const loc = parseFileLoc(ref.fileLoc, ref.startLine, docLines.length);
+    const fallbackStart = ref.hasExplicitStart === false ? null : ref.startLine;
+    const loc = parseFileLoc(ref.fileLoc, fallbackStart, docLines.length);
     if (!loc) continue;
 
     const srcLines = readRepoLines(absRepo, loc.relPath, cache);
@@ -342,15 +392,33 @@ export function verifyRefsAgainstRepo(doc, repoDir) {
     if (!loc.hasLineSpec) {
       if (loc.symbol) {
         const blocks = findSymbolBlocks(srcLines, loc.symbol);
-        if (!blocks.length) {
+        const isEmpty = !docLines.length || docLines.every(l => !l.trim());
+        const resolved = resolveSymbolOnlyBlock(srcLines, blocks, docLines);
+        if (resolved.status === 'missing') {
           const msg = `ref drift (#${id}): SEMANTIC_REWRITE_REQUIRED ${loc.relPath}#${loc.symbol} (symbol not found)`;
           warnings.push(msg);
           findings.push({ id, kind: 'SEMANTIC_REWRITE_REQUIRED', relPath: loc.relPath, symbol: loc.symbol, similarity: 0, message: msg });
-        } else if (!docLines.length || docLines.every(l => !l.trim())) {
-          const blk = blocks[0];
+        } else if (resolved.status === 'ambiguous') {
+          const spans = formatCandidateSpans(resolved.candidates);
+          const msg = `ref drift (#${id}): AMBIGUOUS_SYMBOL ${loc.relPath}#${loc.symbol} (${resolved.candidates.length} candidates: ${spans}) — specify line range manually`;
+          warnings.push(msg);
+          findings.push({ id, kind: 'AMBIGUOUS_SYMBOL', relPath: loc.relPath, symbol: loc.symbol, candidates: resolved.candidates, reason: resolved.reason, message: msg });
+        } else if (resolved.status === 'rewritten') {
+          const pct = Math.round(resolved.similarity * 100);
+          const msg = `ref drift (#${id}): SEMANTIC_REWRITE_REQUIRED ${loc.relPath}#${loc.symbol} (similarity ${pct}% — review prose & citation manually)`;
+          warnings.push(msg);
+          findings.push({ id, kind: 'SEMANTIC_REWRITE_REQUIRED', relPath: loc.relPath, symbol: loc.symbol, similarity: resolved.similarity, message: msg });
+        } else if (isEmpty) {
+          const blk = resolved.block;
           const msg = `ref drift (#${id}): EMPTY_SNIPPET ${loc.relPath}:${blk.start}-${blk.end}#${loc.symbol} (run with --sync-refs to populate)`;
           warnings.push(msg);
           findings.push({ id, kind: 'EMPTY_SNIPPET', relPath: loc.relPath, startLine: blk.start, endLine: blk.end, symbol: loc.symbol, message: msg });
+        } else if (!resolved.exact) {
+          const blk = resolved.block;
+          const pct = Math.round((resolved.similarity || 0) * 100);
+          const msg = `ref drift (#${id}): CONTENT_DRIFT ${loc.relPath}:${blk.start}-${blk.end}#${loc.symbol} (source modified, similarity ${pct}%)`;
+          warnings.push(msg);
+          findings.push({ id, kind: 'CONTENT_DRIFT', relPath: loc.relPath, startLine: blk.start, endLine: blk.end, symbol: loc.symbol, similarity: resolved.similarity, message: msg });
         }
       }
       continue;
@@ -499,13 +567,26 @@ export function syncRefsInFile(mdPath, repoDir) {
     // Symbol-only locator (e.g. `src/foo.cpp#MyClass::step`)
     if (!loc.hasLineSpec && loc.symbol) {
       const blocks = findSymbolBlocks(srcLines, loc.symbol);
-      if (!blocks.length) {
+      const resolved = resolveSymbolOnlyBlock(srcLines, blocks, existingLines);
+      if (resolved.status === 'missing') {
         blocked++;
         warnings.push(`sync blocked (#${id}): source region rewritten (similarity 0% — symbol "${loc.symbol}" not found) — review prose & citation manually`);
         return full;
       }
-      targetStart = blocks[0].start;
-      targetEnd = blocks[0].end;
+      if (resolved.status === 'ambiguous') {
+        blocked++;
+        const spans = formatCandidateSpans(resolved.candidates);
+        warnings.push(`sync blocked (#${id}): AMBIGUOUS_SYMBOL ${loc.relPath}#${loc.symbol} (${resolved.candidates.length} candidates: ${spans}) — review prose & specify line range manually`);
+        return full;
+      }
+      if (resolved.status === 'rewritten') {
+        blocked++;
+        const pct = Math.round(resolved.similarity * 100);
+        warnings.push(`sync blocked (#${id}): source region rewritten (similarity ${pct}%) — review prose & citation manually`);
+        return full;
+      }
+      targetStart = resolved.block.start;
+      targetEnd = resolved.block.end;
       updateSummaryLoc = true;
       mode = isEmpty ? 'hydrated' : 'relocated';
     } else if (!isEmpty) {
