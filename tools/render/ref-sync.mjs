@@ -40,14 +40,15 @@ export function inferLangFromPath(relPath) {
  * `path/to/file.ext:12`, `path/to/file.ext#step`, or `path/to/file.ext`.
  */
 export function parseFileLoc(fileLoc, fallbackStart = null, fallbackLineCount = 0) {
-  const s = String(fileLoc || '').trim();
+  const s = String(fileLoc || '');
+  if (!s.trim()) return null;
   const hashIdx = s.indexOf('#');
-  const locPart = hashIdx >= 0 ? s.slice(0, hashIdx).trim() : s;
+  const locPart = hashIdx >= 0 ? s.slice(0, hashIdx) : s;
   const symbol = hashIdx >= 0 ? (s.slice(hashIdx + 1).trim() || null) : null;
 
-  const m = locPart.match(/^(.+?):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/);
+  const m = locPart.match(/^(.+?):L?(\d+)(?:\s*[-–]\s*L?(\d+))?\s*$/);
   if (m) {
-    const relPath = m[1].trim();
+    const relPath = m[1];
     const startLine = parseInt(m[2], 10);
     const endLine = m[3] ? parseInt(m[3], 10) : (fallbackLineCount > 1 ? startLine + fallbackLineCount - 1 : startLine);
     return { relPath, startLine, endLine, explicitEnd: Boolean(m[3]), hasLineSpec: true, symbol };
@@ -470,7 +471,7 @@ export function syncRefsInFile(mdPath, repoDir) {
   let updated = raw.replace(refBlockRe, (full, pOpen, id, summaryHtml, pMid, innerBody, pClose) => {
     const locMatch = summaryHtml.match(/<code>([^<]+)<\/code>/);
     if (!locMatch) return full;
-    const rawFileLoc = locMatch[1].trim();
+    const rawFileLoc = locMatch[1];
 
     const fenceRe = /(```)([^\n]*)\n([\s\S]*?)(```)/;
     const fm = innerBody.match(fenceRe);
@@ -637,7 +638,7 @@ export function syncRefsInFile(mdPath, repoDir) {
 }
 
 function normRelPath(p) {
-  return String(p || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  return String(p || '').replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
 /**

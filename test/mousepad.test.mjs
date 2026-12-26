@@ -1152,6 +1152,80 @@ ${origLegacySnippet}
       assert.equal(syncedMd.includes('rewrittenPipeline'), false, 'Blocked rewrite must not overwrite with unrelated rewritten code');
     });
   });
+
+  it('MD-2: matches --git-diff and --changed identically on Korean and leading/trailing-space paths under core.quotePath=true', () => {
+    withTempDir('mousepad-md2-gitz-', dir => {
+      const repoDir = path.join(dir, 'repo');
+      const docsDir = path.join(dir, 'docs');
+      fs.mkdirSync(repoDir, { recursive: true });
+      fs.mkdirSync(docsDir, { recursive: true });
+
+      const git = (...args) => execFileSync('git', ['-C', repoDir, ...args], { encoding: 'utf8' });
+      git('init', '-q');
+      git('config', 'user.email', 'test@example.com');
+      git('config', 'user.name', 'Test');
+      git('config', 'core.quotePath', 'true');
+
+      const unicodeRel = '비동기.py';
+      const leadSpaceRel = ' leading.py';
+      fs.writeFileSync(path.join(repoDir, unicodeRel), 'def run():\n    return 1\n', 'utf8');
+      fs.writeFileSync(path.join(repoDir, leadSpaceRel), 'def helper():\n    return 2\n', 'utf8');
+      git('add', '.');
+      git('commit', '-q', '-m', 'init');
+
+      // Modify both files in working tree
+      fs.writeFileSync(path.join(repoDir, unicodeRel), 'def run():\n    return 42\n', 'utf8');
+      fs.writeFileSync(path.join(repoDir, leadSpaceRel), 'def helper():\n    return 99\n', 'utf8');
+
+      fs.writeFileSync(path.join(docsDir, 'overview.md'), '# Index\n\n- **Purpose**: Test.\n\n## Intro\nSee [Async](./async.md) and [Space](./space.md).\n', 'utf8');
+      fs.writeFileSync(path.join(docsDir, 'async.md'), `# Async Chapter
+
+- **Parent**: [Index](./overview.md)
+
+See [run](#ref-run).
+
+## Reference Code
+
+<a id="ref-run"></a>
+<details><summary><code>${unicodeRel}:1-2</code> — Korean path ref</summary>
+
+\`\`\`python start=1
+def run():
+    return 42
+\`\`\`
+</details>
+`, 'utf8');
+      fs.writeFileSync(path.join(docsDir, 'space.md'), `# Leading Space Chapter
+
+- **Parent**: [Index](./overview.md)
+
+See [helper](#ref-helper).
+
+## Reference Code
+
+<a id="ref-helper"></a>
+<details><summary><code>${leadSpaceRel}:1-2</code> — Leading space ref</summary>
+
+\`\`\`python start=1
+def helper():
+    return 99
+\`\`\`
+</details>
+`, 'utf8');
+
+      const diffRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, gitDiff: 'HEAD' });
+      const changedRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, changed: [unicodeRel, leadSpaceRel] });
+      const singleUnicodeRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, changed: unicodeRel });
+      const singleSpaceRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, changed: leadSpaceRel });
+
+      const diffDocs = diffRes.impact.affectedDocs.map(d => d.relKey).sort();
+      const changedDocs = changedRes.impact.affectedDocs.map(d => d.relKey).sort();
+      assert.deepEqual(diffDocs, ['async.md', 'space.md']);
+      assert.deepEqual(diffDocs, changedDocs);
+      assert.deepEqual(singleUnicodeRes.impact.affectedDocs.map(d => d.relKey), ['async.md']);
+      assert.deepEqual(singleSpaceRes.impact.affectedDocs.map(d => d.relKey), ['space.md']);
+    });
+  });
 });
 
 describe('Suite 11: Inherited Book-Wide #term-* Glossary & llms.txt v2', () => {

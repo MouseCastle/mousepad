@@ -271,7 +271,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   while ((rm = refRegex.exec(rawMd)) !== null) {
     const [, id, summaryHtml, innerBody] = rm;
     const locMatch = summaryHtml.match(/<code>([^<]+)<\/code>/);
-    const fileLoc = locMatch ? locMatch[1].trim() : id;
+    const fileLoc = locMatch && locMatch[1].trim() ? locMatch[1] : id;
     const title = summaryHtml.replace(/<[^>]+>/g, '').replace(fileLoc, '').replace(/^\s*[—–-]\s*/, '').trim();
 
     const fenceMatch = innerBody.match(/```([^\n]*)\n([\s\S]*?)```/);

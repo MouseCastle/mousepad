@@ -654,10 +654,27 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, la
   // Optional Code-Change Impact Report (--changed <csv> / --git-diff [rev])
   const changedList = [];
   if (changed) {
-    const parts = Array.isArray(changed) ? changed : String(changed).split(',');
-    for (const p of parts) {
-      const t = String(p || '').trim();
-      if (t) changedList.push(t);
+    if (Array.isArray(changed)) {
+      for (const p of changed) {
+        const s = String(p ?? '');
+        if (s) changedList.push(s);
+      }
+    } else {
+      const rawChanged = String(changed);
+      if (!rawChanged.includes(',')) {
+        if (rawChanged) changedList.push(rawChanged);
+      } else {
+        for (const p of rawChanged.split(',')) {
+          if (!p) continue;
+          const trimmed = p.trim();
+          if (!trimmed) continue;
+          if (p !== trimmed && absRepo && fs.existsSync(path.resolve(absRepo, p))) {
+            changedList.push(p);
+          } else {
+            changedList.push(p === trimmed || !absRepo ? (p !== trimmed && !fs.existsSync(path.resolve(rootDir, trimmed)) ? trimmed : p) : trimmed);
+          }
+        }
+      }
     }
   }
   if (gitDiff) {
@@ -665,9 +682,14 @@ export function renderTarget(targetPath, outHtmlPath = null, { quiet = false, la
       throw new Error('--git-diff requires --repo <path>');
     }
     const rev = typeof gitDiff === 'string' && gitDiff !== 'true' ? gitDiff : 'HEAD~1';
-    const out = execFileSync('git', ['-C', absRepo, 'diff', '--name-only', rev], { encoding: 'utf8' });
-    for (const ln of out.split(/\r?\n/)) {
-      if (ln.trim()) changedList.push(ln.trim());
+    const out = execFileSync('git', ['-C', absRepo, 'diff', '--name-only', '-z', rev], { encoding: 'utf8' });
+    if (out.length > 0) {
+      if (!out.endsWith('\0')) {
+        throw new Error(`git diff --name-only -z ${rev} returned malformed output (missing NUL terminator)`);
+      }
+      for (const entry of out.slice(0, -1).split('\0')) {
+        if (entry) changedList.push(entry);
+      }
     }
   }
   const impact = changedList.length ? buildImpactReport(docs, changedList) : null;
@@ -726,9 +748,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     } else if (args[i].startsWith('--repo=')) {
       repo = args[i].slice('--repo='.length);
     } else if (args[i] === '--changed' && args[i + 1]) {
-      changed = args[++i];
+      const val = args[++i];
+      changed = changed === null ? val : (Array.isArray(changed) ? [...changed, val] : [changed, val]);
     } else if (args[i].startsWith('--changed=')) {
-      changed = args[i].slice('--changed='.length);
+      const val = args[i].slice('--changed='.length);
+      changed = changed === null ? val : (Array.isArray(changed) ? [...changed, val] : [changed, val]);
     } else if (args[i] === '--git-diff') {
       const nxt = args[i + 1];
       if (nxt && !nxt.startsWith('--')) gitDiff = args[++i];
