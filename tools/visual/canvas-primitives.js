@@ -397,3 +397,279 @@ export function bindTermPopover(popoverEl, termsMap, selector = '.term') {
   window.addEventListener('scroll', hide, { passive: true });
   return { show, hide };
 }
+
+/**
+ * Calibrated 2D Cartesian coordinate frame on Canvas matching SvgCanvas.axisFrame semantics.
+ * Draws optional dashed grid, ticks, zero-origin axes, and axis labels, and returns
+ * `{ plotBox, map, mapX, mapY, unmap, drawCurve, drawVector, drawPoint }` for interactive explorers.
+ */
+export function createPlotFrame(ctx, x, y, w, h, {
+  xDomain = [0, 10], yDomain = [0, 10], xTicks = 5, yTicks = 5,
+  xLabel = '', yLabel = '', grid = true, originAxes = 'auto',
+  pad = { l: 52, r: 18, t: 16, b: 38 }, palette
+} = {}) {
+  const p = palette || readPalette();
+  const pl = pad.l ?? 52, pr = pad.r ?? 18, pt = pad.t ?? 16, pb = pad.b ?? 38;
+  const px = x + pl, py = y + pt;
+  const pw = Math.max(40, w - pl - pr);
+  const ph = Math.max(40, h - pt - pb);
+  const [x0, x1] = xDomain;
+  const [y0, y1] = yDomain;
+
+  const mapX = vx => px + ((vx - x0) / ((x1 - x0) || 1)) * pw;
+  const mapY = vy => py + ph - ((vy - y0) / ((y1 - y0) || 1)) * ph;
+  const map = (vx, vy) => [mapX(vx), mapY(vy)];
+  const unmap = (sx, sy) => [
+    x0 + ((sx - px) / pw) * (x1 - x0),
+    y0 + ((py + ph - sy) / ph) * (y1 - y0)
+  ];
+
+  const fmt = v => (Math.abs(v - Math.round(v)) < 1e-6 ? String(Math.round(v)) : String(+v.toFixed(1)));
+  const ticksOf = (spec, a, b) => Array.isArray(spec)
+    ? spec
+    : Array.from({ length: Math.max(2, spec) + 1 }, (_, i) => a + ((b - a) * i) / Math.max(2, spec));
+
+  ctx.save();
+  ctx.fillStyle = p.surface;
+  ctx.fillRect(px, py, pw, ph);
+
+  ctx.font = '500 11px ui-monospace, monospace';
+  for (const tv of ticksOf(xTicks, x0, x1)) {
+    const gx = mapX(tv);
+    if (grid) {
+      ctx.save();
+      ctx.strokeStyle = p.hair;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(gx, py); ctx.lineTo(gx, py + ph); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = p.muted;
+    ctx.textAlign = 'center';
+    ctx.fillText(fmt(tv), gx, py + ph + 15);
+  }
+  for (const tv of ticksOf(yTicks, y0, y1)) {
+    const gy = mapY(tv);
+    if (grid) {
+      ctx.save();
+      ctx.strokeStyle = p.hair;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + pw, gy); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = p.muted;
+    ctx.textAlign = 'right';
+    ctx.fillText(fmt(tv), px - 7, gy + 3.5);
+  }
+
+  const showOrigin = originAxes === true || (originAxes === 'auto' && ((x0 < 0 && x1 > 0) || (y0 < 0 && y1 > 0)));
+  if (showOrigin) {
+    ctx.strokeStyle = p.border;
+    ctx.lineWidth = 1.2;
+    if (x0 < 0 && x1 > 0) {
+      const zx = mapX(0);
+      ctx.beginPath(); ctx.moveTo(zx, py); ctx.lineTo(zx, py + ph); ctx.stroke();
+    }
+    if (y0 < 0 && y1 > 0) {
+      const zy = mapY(0);
+      ctx.beginPath(); ctx.moveTo(px, zy); ctx.lineTo(px + pw, zy); ctx.stroke();
+    }
+  }
+
+  ctx.strokeStyle = p.soft;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(px, py); ctx.lineTo(px, py + ph); ctx.lineTo(px + pw, py + ph);
+  ctx.stroke();
+
+  if (xLabel) {
+    ctx.fillStyle = p.soft;
+    ctx.font = '600 11.5px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(xLabel, px + pw / 2, py + ph + 32);
+  }
+  if (yLabel) {
+    ctx.save();
+    ctx.translate(x + 13, py + ph / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = p.soft;
+    ctx.font = '600 11.5px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(yLabel, 0, 0);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  const drawCurve = (pts, { color = p.primary, lineWidth = 2.4, dashed = false, clip = true } = {}) => {
+    if (!pts || pts.length < 2) return;
+    ctx.save();
+    if (clip) { ctx.beginPath(); ctx.rect(px, py, pw, ph); ctx.clip(); }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    if (dashed) ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    pts.forEach(([vx, vy], i) => {
+      const [sx, sy] = map(vx, vy);
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    });
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  const drawVector = (xA, yA, xB, yB, { color = p.navy, lineWidth = 2.1, dashed = false, label = '', labelDx = 6, labelDy = -4, labelAlign = 'left' } = {}) => {
+    const [sx1, sy1] = map(xA, yA);
+    const [sx2, sy2] = map(xB, yB);
+    drawPolylineArrow(ctx, [[sx1, sy1], [sx2, sy2]], color, { lineWidth, dashed });
+    if (label) {
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.font = '600 11.5px ui-monospace, monospace';
+      ctx.textAlign = labelAlign;
+      ctx.fillText(label, sx2 + labelDx, sy2 + labelDy);
+      ctx.restore();
+    }
+  };
+
+  const drawPoint = (vx, vy, { r = 6, color = p.warn, ring = true, label = '' } = {}) => {
+    const [sx, sy] = map(vx, vy);
+    ctx.save();
+    if (ring) {
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath(); ctx.arc(sx, sy, r + 5, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+    if (label) {
+      ctx.fillStyle = p.fg;
+      ctx.font = '600 11.5px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, sx, sy - r - 8);
+    }
+    ctx.restore();
+  };
+
+  return { plotBox: new Box(px, py, pw, ph), map, mapX, mapY, unmap, drawCurve, drawVector, drawPoint };
+}
+
+/**
+ * Declaratively bind parameter inputs (`range`, `number`, `checkbox`, `select`) and optional
+ * readout elements into a reactive `state` object. Calls `onChange(state, key)` on user input.
+ * specs: `{ key: { el, out?, format?, parse? } }`
+ */
+export function bindControls(specs, onChange) {
+  const state = {};
+  const readOne = (key, cfg) => {
+    const el = cfg.el;
+    if (!el) return;
+    const raw = el.type === 'checkbox'
+      ? Boolean(el.checked)
+      : (cfg.parse ? cfg.parse(el.value) : (el.type === 'range' || el.type === 'number' ? Number(el.value) : el.value));
+    state[key] = raw;
+    if (cfg.out) {
+      cfg.out.textContent = cfg.format ? cfg.format(raw, state) : String(raw);
+    }
+  };
+  const syncAll = () => {
+    for (const [k, cfg] of Object.entries(specs || {})) readOne(k, cfg);
+    return state;
+  };
+  for (const [key, cfg] of Object.entries(specs || {})) {
+    readOne(key, cfg);
+    if (!cfg.el) continue;
+    const evt = (cfg.el.type === 'checkbox' || cfg.el.tagName === 'SELECT') ? 'change' : 'input';
+    cfg.el.addEventListener(evt, () => {
+      readOne(key, cfg);
+      if (typeof onChange === 'function') onChange(state, key);
+    });
+  }
+  return {
+    state,
+    read: syncAll,
+    set(key, val) {
+      const cfg = specs && specs[key];
+      if (!cfg || !cfg.el) return;
+      if (cfg.el.type === 'checkbox') cfg.el.checked = Boolean(val);
+      else cfg.el.value = String(val);
+      readOne(key, cfg);
+      if (typeof onChange === 'function') onChange(state, key);
+    }
+  };
+}
+
+/**
+ * Lightweight Play / Pause / Step / Reset playback controller for educational animations.
+ * Keeps the author in full control of mathematical/explanatory state (`onFrame(t, dt)`).
+ */
+export function createPlayback({
+  playBtn = null, resetBtn = null, stepBtn = null,
+  getDuration = () => 1, stepSize = 0.1, loop = false,
+  onFrame = null, onStateChange = null
+} = {}) {
+  let playing = false;
+  let t = 0;
+  let lastTs = 0;
+
+  const syncPlayLabel = () => {
+    if (playBtn) playBtn.textContent = playing ? '⏸ Pause' : '▶ Play';
+  };
+  const notify = () => {
+    syncPlayLabel();
+    if (typeof onStateChange === 'function') onStateChange({ playing, t });
+  };
+  const setTime = nextT => {
+    const dur = Math.max(1e-6, Number(getDuration()) || 1);
+    t = Math.max(0, Math.min(dur, nextT));
+    if (typeof onFrame === 'function') onFrame(t, 0);
+    notify();
+  };
+  const reset = () => { playing = false; setTime(0); };
+  const toggle = () => {
+    const dur = Math.max(1e-6, Number(getDuration()) || 1);
+    if (!playing && t >= dur - 1e-6) t = 0;
+    playing = !playing;
+    lastTs = 0;
+    notify();
+  };
+  const step = () => {
+    playing = false;
+    const dur = Math.max(1e-6, Number(getDuration()) || 1);
+    setTime(t + stepSize >= dur ? dur : t + stepSize);
+  };
+
+  if (playBtn) playBtn.addEventListener('click', toggle);
+  if (resetBtn) resetBtn.addEventListener('click', reset);
+  if (stepBtn) stepBtn.addEventListener('click', step);
+  syncPlayLabel();
+
+  function tick(ts) {
+    if (playing) {
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min((ts - lastTs) / 1000, 0.05);
+      lastTs = ts;
+      const dur = Math.max(1e-6, Number(getDuration()) || 1);
+      t += dt;
+      if (t >= dur) {
+        if (loop) { t = 0; }
+        else { t = dur; playing = false; notify(); }
+      }
+      if (typeof onFrame === 'function') onFrame(t, dt);
+    } else {
+      lastTs = 0;
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(tick);
+  }
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(tick);
+
+  return {
+    get t() { return t; },
+    get playing() { return playing; },
+    play() { if (!playing) toggle(); },
+    pause() { if (playing) toggle(); },
+    toggle,
+    step,
+    reset,
+    setTime
+  };
+}
+

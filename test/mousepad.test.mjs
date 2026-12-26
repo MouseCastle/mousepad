@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatLangLabel, highlightLine } from '../tools/render/highlight.mjs';
@@ -636,172 +636,6 @@ const x = 1;
   });
 });
 
-describe('Tier 3 #ref-* repo drift verifier & --sync-refs auto-hydration', () => {
-  it('detects MISSING_FILE, OUT_OF_RANGE, EMPTY_SNIPPET, LINE_DRIFT, and CONTENT_DRIFT without mutating markdown', () => {
-    withTempDir('mousepad-ref-drift-', dir => {
-      const repoDir = path.join(dir, 'repo');
-      const docsDir = path.join(dir, 'docs');
-      fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
-      fs.mkdirSync(docsDir, { recursive: true });
-
-      fs.writeFileSync(path.join(repoDir, 'src', 'engine.mjs'), [
-        '// banner 1',
-        '// banner 2',
-        '// banner 3',
-        '// banner 4',
-        'export function run(x) {',
-        '  return x * 2;',
-        '}',
-        'export function stop() {',
-        '  return false;',
-        '}'
-      ].join('\n') + '\n', 'utf8');
-
-      const mdPath = path.join(docsDir, 'overview.md');
-      const origMd = `# Engine Drift Test
-
-See [Empty](#ref-empty), [Moved](#ref-moved), [Changed](#ref-changed), [Missing](#ref-missing), and [OOR](#ref-oor).
-
-## Reference Code
-
-<a id="ref-empty"></a>
-<details><summary><code>src/engine.mjs:5-7</code> — Empty fence</summary>
-
-\`\`\`js start=5
-\`\`\`
-</details>
-
-<a id="ref-moved"></a>
-<details><summary><code>src/engine.mjs:1-3</code> — Shifted function</summary>
-
-\`\`\`js start=1 highlight=2
-export function run(x) {
-  return x * 2;
-}
-\`\`\`
-</details>
-
-<a id="ref-changed"></a>
-<details><summary><code>src/engine.mjs:8-10</code> — Edited function</summary>
-
-\`\`\`js start=8
-export function stop() {
-  return true;
-}
-\`\`\`
-</details>
-
-<a id="ref-missing"></a>
-<details><summary><code>src/ghost.mjs:1-2</code> — Deleted file</summary>
-
-\`\`\`js start=1
-const gone = 1;
-\`\`\`
-</details>
-
-<a id="ref-oor"></a>
-<details><summary><code>src/engine.mjs:90-95</code> — Out of range</summary>
-
-\`\`\`js start=90
-const far = 1;
-\`\`\`
-</details>
-`;
-      fs.writeFileSync(mdPath, origMd, 'utf8');
-
-      const res = renderTarget(mdPath, null, { quiet: true, repo: repoDir });
-      const kinds = new Map(res.docs[0].refDrift.map(f => [f.id, f]));
-      assert.equal(kinds.get('ref-empty').kind, 'EMPTY_SNIPPET');
-      assert.equal(kinds.get('ref-moved').kind, 'LINE_DRIFT');
-      assert.equal(kinds.get('ref-moved').movedTo, 5);
-      assert.equal(kinds.get('ref-changed').kind, 'CONTENT_DRIFT');
-      assert.equal(kinds.get('ref-missing').kind, 'MISSING_FILE');
-      assert.equal(kinds.get('ref-oor').kind, 'OUT_OF_RANGE');
-      assert.equal(fs.readFileSync(mdPath, 'utf8'), origMd, 'Read-only --repo check must not modify markdown');
-      assert.throws(() => renderTarget(mdPath, null, { quiet: true, repo: repoDir, strict: true }), /Strict quality gate failed/);
-    });
-  });
-
-  it('hydrates empty fences, tracks shifted lines + highlights, refreshes edited snippets, and passes --strict after --sync-refs', () => {
-    withTempDir('mousepad-ref-sync-', dir => {
-      const repoDir = path.join(dir, 'repo');
-      const docsDir = path.join(dir, 'docs');
-      fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
-      fs.mkdirSync(docsDir, { recursive: true });
-
-      const dollarLine = '  return String(x).replace(/(a)/g, "$1-$&-$$-$`-$\\x27");';
-      fs.writeFileSync(path.join(repoDir, 'src', 'engine.mjs'), [
-        '// inserted line 1',
-        '// inserted line 2',
-        '// inserted line 3',
-        '// inserted line 4',
-        'export function run(x) {',
-        dollarLine,
-        '}',
-        'export function stop() {',
-        '  return false;',
-        '}'
-      ].join('\n') + '\n', 'utf8');
-
-      const mdPath = path.join(docsDir, 'overview.md');
-      fs.writeFileSync(mdPath, `# Engine Sync Test
-
-See [Empty](#ref-empty), [\`src/engine.mjs:1-3\`](#ref-moved), [\`src/engine.mjs:2\`](#ref-moved), [Phase 2 (L1-L3)](#ref-moved), and [Changed](#ref-changed).
-
-## Reference Code
-
-<a id="ref-empty"></a>
-<details><summary><code>src/engine.mjs:5-7</code> — Empty fence</summary>
-
-\`\`\`
-\`\`\`
-</details>
-
-<a id="ref-moved"></a>
-<details><summary><code>src/engine.mjs:1-3</code> — Shifted function</summary>
-
-\`\`\`js start=1 highlight=2
-export function run(x) {
-${dollarLine}
-}
-\`\`\`
-</details>
-
-<a id="ref-changed"></a>
-<details><summary><code>src/engine.mjs:8-10</code> — Edited function</summary>
-
-\`\`\`js start=8
-export function stop() {
-  return true;
-}
-\`\`\`
-</details>
-`, 'utf8');
-
-      const res = renderTarget(mdPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(res.warnings.length, 0, `Expected 0 warnings after --sync-refs, got: ${res.warnings.join('; ')}`);
-      assert.equal(res.syncSummary[0].hydrated, 1);
-      assert.equal(res.syncSummary[0].shifted, 1);
-      assert.equal(res.syncSummary[0].refreshed, 1);
-
-      const syncedMd = fs.readFileSync(mdPath, 'utf8');
-      const expectedRunCode = `export function run(x) {\n${dollarLine}\n}`;
-      assert.ok(syncedMd.includes(expectedRunCode), 'Hydrated snippet must preserve $1/$&/$$/$` literally without regex replacement corruption');
-      assert.match(syncedMd, /\[`src\/engine\.mjs:5-7`\]\(#ref-moved\)/, 'Inline range label must shift with ref');
-      assert.match(syncedMd, /\[`src\/engine\.mjs:6`\]\(#ref-moved\)/, 'Inline single-line label must shift with ref');
-      assert.match(syncedMd, /\[Phase 2 \(L5-L7\)\]\(#ref-moved\)/, 'Inline L-range must shift while leaving Phase 2 untouched');
-      assert.match(syncedMd, /<code>src\/engine\.mjs:5-7<\/code> — Shifted function/);
-      assert.match(syncedMd, /```js start=5 highlight=6\nexport function run\(x\) \{/);
-      assert.match(syncedMd, /return false;/);
-
-      // Rendered HTML popups also contain freshly synced code verbatim
-      assert.equal(res.docs[0].refs['ref-empty'].code, expectedRunCode);
-      assert.deepEqual(res.docs[0].refs['ref-moved'].highlights, [6]);
-      assert.equal(res.docs[0].refs['ref-changed'].code, 'export function stop() {\n  return false;\n}');
-    });
-  });
-});
-
 describe('Active retention layer (Predict cards, 3-track prompts, Contrast meta, Review handoff)', () => {
   it('promotes Predict <details>, distinguishes Track 3 verify cards, indexes Contrast in llms.txt, and stays 100% English on English docs', () => {
     withTempDir('mousepad-retain-en-', dir => {
@@ -1031,652 +865,342 @@ describe('Canvas primitives & demos/*.html book-tree auto-indexing', () => {
   });
 });
 
-describe('Suite 10: ref-sync v2 (symbol/similarity relocation, rewrite guard, --changed impact, driftCount)', () => {
-  it('relocates simultaneously shifted + edited functions, blocks blind overwrite on rewrites, and reports --changed impact + nav driftCount', () => {
-    withTempDir('mousepad-refsync-v2-', dir => {
-      const repoDir = path.join(dir, 'repo');
+describe('Suite 10: Authored Knowledge Snapshot Preservation, Incremental Learning & General-Purpose Coverage', () => {
+  it('preserves authored snapshots across source mutation/move/rename/deletion/repo removal while keeping internal strict validation and rejecting removed sync options', () => {
+    withTempDir('mousepad-snapshot-', dir => {
+      const repoDir = path.join(dir, 'external-repo');
       const docsDir = path.join(dir, 'docs');
       fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
-      fs.mkdirSync(path.join(docsDir, 'arch'), { recursive: true });
-
-      // 10-line function originally at L10-L19, now shifted +8 lines to L18-L27 AND 1 internal line edited,
-      // plus a completely rewritten function at L30-L35
-      const repoLines = [
-        '// banner 1', '// banner 2', '// banner 3', '// banner 4', '// banner 5',
-        '// banner 6', '// banner 7', '// banner 8', '// banner 9', '// banner 10',
-        '// banner 11', '// banner 12', '// banner 13', '// banner 14', '// banner 15',
-        '// banner 16', '// banner 17',
-        'export function step(batch, scale) {',
-        '  const n = batch.length;',
-        '  let acc = 0;',
-        '  for (let i = 0; i < n; i++) {',
-        '    const v = batch[i] * scale;',
-        '    acc += v * 2;',
-        '  }',
-        '  const mean = acc / Math.max(1, n);',
-        '  return mean;',
-        '}',
-        '',
-        '',
-        'export function rewrittenPipeline(cfg) {',
-        '  const planner = createPlanner(cfg.graph);',
-        '  const plan = planner.compile(cfg.budget);',
-        '  return plan.dispatchAll();',
-        '}'
-      ];
-      fs.writeFileSync(path.join(repoDir, 'src', 'engine.mjs'), repoLines.join('\n') + '\n', 'utf8');
-
-      const origStepSnippet = [
-        'export function step(batch, scale) {',
-        '  const n = batch.length;',
-        '  let acc = 0;',
-        '  for (let i = 0; i < n; i++) {',
-        '    const v = batch[i] * scale;',
-        '    acc += v;',
-        '  }',
-        '  const mean = acc / Math.max(1, n);',
-        '  return mean;',
-        '}'
-      ].join('\n');
-
-      const origLegacySnippet = [
-        'export function oldLegacy(x) {',
-        '  if (x < 0) return 0;',
-        '  const y = x + 42;',
-        '  return y * y;',
-        '}'
-      ].join('\n');
-
-      fs.writeFileSync(path.join(docsDir, 'overview.md'), '# Engine Handbook\n\n- **Purpose**: Core runtime overview.\n\n## Intro\nOverview.\n', 'utf8');
-      const archMd = path.join(docsDir, 'arch', 'step.md');
-      fs.writeFileSync(archMd, `# Step Execution
-
-- **Parent**: [Engine Handbook](../overview.md)
-- **Intent**: Trace step kernel and legacy path.
-
-See [\`src/engine.mjs:10-19\`](#ref-step) and [Legacy](#ref-legacy).
-
-## Reference Code
-
-<a id="ref-step"></a>
-<details><summary><code>src/engine.mjs:10-19#step</code> — Main step loop</summary>
-
-\`\`\`js start=10 highlight=15
-${origStepSnippet}
-\`\`\`
-</details>
-
-<a id="ref-legacy"></a>
-<details><summary><code>src/engine.mjs:30-34</code> — Legacy helper</summary>
-
-\`\`\`js start=30
-${origLegacySnippet}
-\`\`\`
-</details>
-`, 'utf8');
-
-      // 1) Read-only check + --changed impact + nav.js driftCount
-      const checkRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, changed: 'src/engine.mjs' });
-      const archDoc = checkRes.docs.find(d => d.relKey === 'arch/step.md');
-      const byId = new Map(archDoc.refDrift.map(f => [f.id, f]));
-      assert.equal(byId.get('ref-step').kind, 'LINE_DRIFT');
-      assert.equal(byId.get('ref-step').movedTo, 18);
-      assert.equal(byId.get('ref-step').movedEnd, 27);
-      assert.equal(byId.get('ref-legacy').kind, 'SEMANTIC_REWRITE_REQUIRED');
-
-      assert.ok(checkRes.impact, 'Impact report should be returned when --changed is passed');
-      assert.equal(checkRes.impact.affectedDocs.length, 1);
-      assert.equal(checkRes.impact.affectedDocs[0].relKey, 'arch/step.md');
-      assert.ok(checkRes.impact.affectedDocs[0].refs.some(r => r.refId === 'ref-step'));
-
-      const archNode = checkRes.manifest.nodes.find(n => n.id === 'arch/step.html');
-      assert.equal(archNode.driftCount, 2, 'Manifest node should surface driftCount for Book Navigator');
-      const navJs = fs.readFileSync(path.join(docsDir, 'nav.js'), 'utf8');
-      new vm.Script(navJs);
-      assert.match(navJs, /bn-drift-pill/);
-
-      // 2) --sync-refs relocates #ref-step cleanly (preserving #step & shifting highlight + inline citation)
-      //    while blocking blind overwrite on #ref-legacy
-      const syncRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, syncRefs: true });
-      const archSync = syncRes.syncSummary.find(s => s.relKey === 'arch/step.md');
-      assert.equal(archSync.relocated, 1);
-      assert.equal(archSync.blocked, 1);
-      assert.ok(archSync.warnings.some(w => /sync blocked \(#ref-legacy\): source region rewritten/.test(w)));
-
-      const syncedMd = fs.readFileSync(archMd, 'utf8');
-      assert.match(syncedMd, /<code>src\/engine\.mjs:18-27#step<\/code>/, 'Relocated summary must update range and preserve #symbol');
-      assert.match(syncedMd, /```js start=18 highlight=23/, 'Relocated fence must shift start= and highlight=');
-      assert.match(syncedMd, /\[`src\/engine\.mjs:18-27`\]\(#ref-step\)/, 'Inline citation must shift with relocated ref');
-      assert.ok(syncedMd.includes('acc += v * 2;'), 'Relocated fence must refresh updated internal line');
-      assert.ok(syncedMd.includes(origLegacySnippet), 'Blocked rewrite must keep original fence intact without blind overwrite');
-      assert.equal(syncedMd.includes('rewrittenPipeline'), false, 'Blocked rewrite must not overwrite with unrelated rewritten code');
-    });
-  });
-
-  it('MD-2: matches --git-diff and --changed identically on Korean and leading/trailing-space paths under core.quotePath=true', () => {
-    withTempDir('mousepad-md2-gitz-', dir => {
-      const repoDir = path.join(dir, 'repo');
-      const docsDir = path.join(dir, 'docs');
-      fs.mkdirSync(repoDir, { recursive: true });
       fs.mkdirSync(docsDir, { recursive: true });
 
-      const git = (...args) => execFileSync('git', ['-C', repoDir, ...args], { encoding: 'utf8' });
-      git('init', '-q');
-      git('config', 'user.email', 'test@example.com');
-      git('config', 'user.name', 'Test');
-      git('config', 'core.quotePath', 'true');
-
-      const unicodeRel = '비동기.py';
-      const leadSpaceRel = ' leading.py';
-      fs.writeFileSync(path.join(repoDir, unicodeRel), 'def run():\n    return 1\n', 'utf8');
-      fs.writeFileSync(path.join(repoDir, leadSpaceRel), 'def helper():\n    return 2\n', 'utf8');
-      git('add', '.');
-      git('commit', '-q', '-m', 'init');
-
-      // Modify both files in working tree
-      fs.writeFileSync(path.join(repoDir, unicodeRel), 'def run():\n    return 42\n', 'utf8');
-      fs.writeFileSync(path.join(repoDir, leadSpaceRel), 'def helper():\n    return 99\n', 'utf8');
-
-      fs.writeFileSync(path.join(docsDir, 'overview.md'), '# Index\n\n- **Purpose**: Test.\n\n## Intro\nSee [Async](./async.md) and [Space](./space.md).\n', 'utf8');
-      fs.writeFileSync(path.join(docsDir, 'async.md'), `# Async Chapter
-
-- **Parent**: [Index](./overview.md)
-
-See [run](#ref-run).
-
-## Reference Code
-
-<a id="ref-run"></a>
-<details><summary><code>${unicodeRel}:1-2</code> — Korean path ref</summary>
-
-\`\`\`python start=1
-def run():
-    return 42
-\`\`\`
-</details>
-`, 'utf8');
-      fs.writeFileSync(path.join(docsDir, 'space.md'), `# Leading Space Chapter
-
-- **Parent**: [Index](./overview.md)
-
-See [helper](#ref-helper).
-
-## Reference Code
-
-<a id="ref-helper"></a>
-<details><summary><code>${leadSpaceRel}:1-2</code> — Leading space ref</summary>
-
-\`\`\`python start=1
-def helper():
-    return 99
-\`\`\`
-</details>
-`, 'utf8');
-
-      const diffRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, gitDiff: 'HEAD' });
-      const changedRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, changed: [unicodeRel, leadSpaceRel] });
-      const singleUnicodeRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, changed: unicodeRel });
-      const singleSpaceRes = renderTarget(docsDir, null, { quiet: true, repo: repoDir, changed: leadSpaceRel });
-
-      const diffDocs = diffRes.impact.affectedDocs.map(d => d.relKey).sort();
-      const changedDocs = changedRes.impact.affectedDocs.map(d => d.relKey).sort();
-      assert.deepEqual(diffDocs, ['async.md', 'space.md']);
-      assert.deepEqual(diffDocs, changedDocs);
-      assert.deepEqual(singleUnicodeRes.impact.affectedDocs.map(d => d.relKey), ['async.md']);
-      assert.deepEqual(singleSpaceRes.impact.affectedDocs.map(d => d.relKey), ['space.md']);
-    });
-  });
-
-  it('MD-1: prefers unique overload match, blocks empty or multi-match ambiguous symbol refs, and stays idempotent across two runs', () => {
-    withTempDir('mousepad-md1-overload-', dir => {
-      const repoDir = path.join(dir, 'repo');
-      const docsDir = path.join(dir, 'docs');
-      fs.mkdirSync(repoDir, { recursive: true });
-      fs.mkdirSync(docsDir, { recursive: true });
-
-      fs.writeFileSync(path.join(repoDir, 'main.cpp'), [
-        'int step(int x) {',
-        '  return x + 1;',
-        '}',
-        '',
-        'double step(double x) {',
-        '  return x * 2.5;',
-        '}',
-        '',
-        'void dup() {',
-        '  return;',
-        '}',
-        '',
-        'void dup() {',
-        '  return;',
+      const srcFile = path.join(repoDir, 'src', 'queue.cpp');
+      fs.writeFileSync(srcFile, [
+        'int dequeue(Ring& q) {',
+        '    if (q.empty()) return -1;',
+        '    int val = q.buf[q.head];',
+        '    q.head = (q.head + 1) % q.cap;',
+        '    return val;',
         '}'
       ].join('\n') + '\n', 'utf8');
 
-      // Case 1: Unique match on the second (double) overload must NOT be overwritten by int step
-      const uniqueMd = path.join(docsDir, 'unique.md');
-      fs.writeFileSync(uniqueMd, `# Double Step
+      const docPath = path.join(docsDir, 'overview.md');
+      const origMd = `# Bounded Ring Queue Snapshot
 
-Uses [double step](#ref-step).
+- **Purpose**: Explain the head/tail wrap-around invariant of a bounded queue (captured snapshot from v1.0).
+
+## Core Invariant
+
+The consumer advances \`head\` modulo capacity only after reading the slot; see [\`src/queue.cpp:1-6\`](#ref-dequeue) for the captured historical excerpt and [Wrap-Around](#term-wrap) for the modular arithmetic rule.
 
 ## Reference Code
 
-<a id="ref-step"></a>
-<details><summary><code>main.cpp#step</code> — double overload</summary>
+<a id="ref-dequeue"></a>
+<details><summary><code>src/queue.cpp:1-6</code> — Historical dequeue snapshot (v1.0)</summary>
 
-\`\`\`cpp
-double step(double x) {
-  return x * 2.5;
+\`\`\`cpp start=1 highlight=4
+int dequeue(Ring& q) {
+    if (q.empty()) return -1;
+    int val = q.buf[q.head];
+    q.head = (q.head + 1) % q.cap;
+    return val;
 }
 \`\`\`
 </details>
-`, 'utf8');
 
-      const r1 = renderTarget(uniqueMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(r1.warnings.length, 0);
-      const afterRun1 = fs.readFileSync(uniqueMd, 'utf8');
-      assert.match(afterRun1, /<code>main\.cpp:5-7#step<\/code>/);
-      assert.match(afterRun1, /double step\(double x\)/);
-      assert.doesNotMatch(afterRun1, /int step\(int x\)/);
+## Glossary
 
-      // Second run must be 100% idempotent
-      const r2 = renderTarget(uniqueMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(r2.warnings.length, 0);
-      assert.equal(r2.syncSummary[0].changed, false);
-      assert.equal(fs.readFileSync(uniqueMd, 'utf8'), afterRun1);
-
-      // Case 2: Empty symbol-only ref with multiple overloads must preserve original markdown and fail --strict
-      const emptyAmbigMd = path.join(docsDir, 'empty-ambig.md');
-      const origEmptyAmbig = `# Empty Ambiguous
-
-See [step](#ref-empty-step).
-
-## Reference Code
-
-<a id="ref-empty-step"></a>
-<details><summary><code>main.cpp#step</code> — unspecified overload</summary>
-
-\`\`\`cpp
-\`\`\`
-</details>
+- <a id="term-wrap"></a>**Wrap-Around**: Returning an index to 0 when it reaches the buffer capacity \`cap\`.
 `;
-      fs.writeFileSync(emptyAmbigMd, origEmptyAmbig, 'utf8');
-      const e1 = renderTarget(emptyAmbigMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
-      assert.equal(e1.syncSummary[0].blocked, 1);
-      assert.equal(e1.syncSummary[0].changed, false);
-      assert.equal(fs.readFileSync(emptyAmbigMd, 'utf8'), origEmptyAmbig);
-      assert.ok(e1.warnings.some(w => /AMBIGUOUS_SYMBOL/.test(w)));
-      assert.throws(() => renderTarget(emptyAmbigMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
-      assert.equal(fs.readFileSync(emptyAmbigMd, 'utf8'), origEmptyAmbig, 'Second run must leave ambiguous markdown untouched');
+      fs.writeFileSync(docPath, origMd, 'utf8');
 
-      // Case 3: Duplicate identical definitions matching existing snippet must preserve original and block
-      const multiExactMd = path.join(docsDir, 'multi-exact.md');
-      const origMultiExact = `# Duplicate Exact
+      const assertSnapshotIntact = (stage) => {
+        const res = renderTarget(docPath, null, { quiet: true, strict: true });
+        assert.equal(res.warnings.length, 0, `${stage}: expected 0 internal warnings`);
+        assert.equal(fs.readFileSync(docPath, 'utf8'), origMd, `${stage}: authored markdown and excerpt must remain unchanged`);
+        const html = fs.readFileSync(path.join(docsDir, 'overview.html'), 'utf8');
+        assert.ok(checkInlineScripts(html) >= 2);
+        assert.ok(html.includes('q.head = (q.head + 1) % q.cap;'), `${stage}: rendered HTML must preserve captured excerpt`);
+        assert.ok(html.includes('src/queue.cpp:1-6'), `${stage}: rendered HTML must preserve historical citation label`);
+      };
 
-See [dup](#ref-dup).
+      // 1) Initial render with external repo present
+      assertSnapshotIntact('initial');
 
-## Reference Code
+      // 2) Modify the original source file
+      fs.writeFileSync(srcFile, 'int dequeue(Ring& q) {\n    return q.pop_front();\n}\n', 'utf8');
+      assertSnapshotIntact('after source edit');
 
-<a id="ref-dup"></a>
-<details><summary><code>main.cpp#dup</code> — duplicate symbol</summary>
+      // 3) Move and rename the original function
+      fs.writeFileSync(srcFile, '// header\n// moved\nint pop_item(Ring& q) {\n    return q.pop_front();\n}\n', 'utf8');
+      assertSnapshotIntact('after move and rename');
 
-\`\`\`cpp
-void dup() {
-  return;
-}
-\`\`\`
-</details>
-`;
-      fs.writeFileSync(multiExactMd, origMultiExact, 'utf8');
-      const m1 = renderTarget(multiExactMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
-      assert.equal(m1.syncSummary[0].blocked, 1);
-      assert.equal(m1.syncSummary[0].changed, false);
-      assert.equal(fs.readFileSync(multiExactMd, 'utf8'), origMultiExact);
-      assert.ok(m1.warnings.some(w => /AMBIGUOUS_SYMBOL/.test(w)));
-      assert.throws(() => renderTarget(multiExactMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
-      assert.equal(fs.readFileSync(multiExactMd, 'utf8'), origMultiExact);
-    });
-  });
+      // 4) Delete the original source file
+      fs.rmSync(srcFile, { force: true });
+      assertSnapshotIntact('after source file deletion');
 
-  it('MD-03: blocks cross-overload relocation when cited overload is deleted despite shared body lines, while still syncing legitimate moves/body edits and partial excerpts', () => {
-    withTempDir('mousepad-md03-overload-del-', dir => {
-      const repoDir = path.join(dir, 'repo');
-      const docsDir = path.join(dir, 'docs');
-      fs.mkdirSync(repoDir, { recursive: true });
-      fs.mkdirSync(docsDir, { recursive: true });
+      // 5) Remove access to the entire external repository
+      fs.rmSync(repoDir, { recursive: true, force: true });
+      assertSnapshotIntact('after entire repo removal');
 
-      const sharedBody = '    int y = 1;\n    y += 3;\n    y *= 2;\n';
-      const intOverload = `int step(int x) {\n${sharedBody}    return x + 1;\n}\n`;
-      const doubleOverload = `double step(double x) {\n${sharedBody}    return x + 2.0;\n}\n`;
-
-      const cppPath = path.join(repoDir, 'main.cpp');
-      fs.writeFileSync(cppPath, `${intOverload}\n${doubleOverload}`, 'utf8');
-
-      const docPath = path.join(docsDir, 'doc.md');
-      fs.writeFileSync(docPath, `# Example
-
-See [step](#ref-step).
-
-## Reference Code
-
-<a id="ref-step"></a>
-<details><summary><code>main.cpp#step</code> — double step</summary>
-
-\`\`\`cpp
-double step(double x) {
-    int y = 1;
-    y += 3;
-    y *= 2;
-    return x + 2.0;
-}
-\`\`\`
-</details>
-`, 'utf8');
-
-      // Step 1: First sync anchors cleanly to main.cpp:8-13#step
-      const run1 = renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(run1.warnings.length, 0);
-      const anchoredMd = fs.readFileSync(docPath, 'utf8');
-      assert.match(anchoredMd, /<code>main\.cpp:8-13#step<\/code>/);
-      assert.match(anchoredMd, /double step\(double x\)/);
-
-      // Step 2: Delete double overload (leaving only int step with 3 shared body lines!)
-      fs.writeFileSync(cppPath, intOverload, 'utf8');
-      const run2NonStrict = renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
-      assert.equal(run2NonStrict.syncSummary[0].blocked, 1);
-      assert.equal(run2NonStrict.syncSummary[0].changed, false);
-      assert.equal(fs.readFileSync(docPath, 'utf8'), anchoredMd, 'Deleted overload must preserve original markdown untouched');
-      assert.doesNotMatch(fs.readFileSync(docPath, 'utf8'), /int step\(int x\)/);
-      assert.throws(() => renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
-      assert.equal(fs.readFileSync(docPath, 'utf8'), anchoredMd, 'Repeated sync must remain idempotent with zero corruption');
-
-      // Step 3: Even if file has >=13 lines (in-range) with int overload replaced at 8-13, incompatible signature is STILL blocked
-      fs.writeFileSync(cppPath, `// filler 1\n// filler 2\n// filler 3\n// filler 4\n// filler 5\n// filler 6\n// filler 7\n${intOverload}`, 'utf8');
-      assert.throws(() => renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
-      assert.equal(fs.readFileSync(docPath, 'utf8'), anchoredMd);
-
-      // Step 4: Legitimate move + body edit of the SAME double step signature MUST sync cleanly and stay idempotent
-      const movedEditedDouble = `double step(double x) {\n    int y = 1;\n    y += 3;\n    y *= 4;\n    return x + 2.0;\n}\n`;
-      fs.writeFileSync(cppPath, `// moved down 1\n// moved down 2\n${intOverload}\n${movedEditedDouble}`, 'utf8');
-      const run4 = renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(run4.warnings.length, 0);
-      const afterMoveMd = fs.readFileSync(docPath, 'utf8');
-      assert.match(afterMoveMd, /<code>main\.cpp:10-15#step<\/code>/);
-      assert.match(afterMoveMd, /y \*= 4;/);
-      const run4Repeat = renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(run4Repeat.syncSummary[0].changed, false);
-      assert.equal(fs.readFileSync(docPath, 'utf8'), afterMoveMd);
-
-      // Step 5: Partial code excerpt (non-complete definition) keeps sliding-window relocation intact
-      const partialMd = path.join(docsDir, 'partial.md');
-      fs.writeFileSync(partialMd, `# Partial
-
-See [loop body](#ref-part).
-
-## Reference Code
-
-<a id="ref-part"></a>
-<details><summary><code>main.cpp:2-4</code> — arithmetic core</summary>
-
-\`\`\`cpp start=2
-    int y = 1;
-    y += 3;
-    y *= 2;
-\`\`\`
-</details>
-`, 'utf8');
-      const pRes = renderTarget(partialMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(pRes.warnings.length, 0);
-      assert.match(fs.readFileSync(partialMd, 'utf8'), /<code>main\.cpp:4-6<\/code>/);
-    });
-  });
-
-  it('MD-04: establishes bounded multiline declaration identity across overloads, qualifiers, formatting, moves/edits, and incomplete/ambiguous cases', () => {
-    withTempDir('mousepad-md04-multiline-', dir => {
-      const repoDir = path.join(dir, 'repo');
-      const docsDir = path.join(dir, 'docs');
-      fs.mkdirSync(repoDir, { recursive: true });
-      fs.mkdirSync(docsDir, { recursive: true });
-
-      const mkDoc = (loc, code, label = 'double step') => `# Example
-
-See [step](#ref-step).
-
-## Reference Code
-
-<a id="ref-step"></a>
-<details><summary><code>${loc}</code> — ${label}</summary>
-
-\`\`\`cpp
-${code.trimEnd()}
-\`\`\`
-</details>
-`;
-
-      // 1) Deleted multiline overload with a highly similar remaining body (+ 6) Repeated sync after block)
-      const intMulti = [
-        'double step(',
-        '    int x) {',
-        '    int y = 1;',
-        '    y += 3;',
-        '    y *= 2;',
-        '    return x + y;',
-        '}'
-      ].join('\n');
-      const dblMulti = [
-        'double step(',
-        '    double x) {',
-        '    int y = 1;',
-        '    y += 3;',
-        '    y *= 2;',
-        '    return x + y;',
-        '}'
-      ].join('\n');
-      const cpp1 = path.join(repoDir, 'main.cpp');
-      const doc1 = path.join(docsDir, 'case1.md');
-      fs.writeFileSync(cpp1, `${intMulti}\n\n${dblMulti}\n`, 'utf8');
-      fs.writeFileSync(doc1, mkDoc('main.cpp#step', dblMulti), 'utf8');
-
-      const r1 = renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(r1.warnings.length, 0);
-      const anchored1 = fs.readFileSync(doc1, 'utf8');
-      assert.match(anchored1, /<code>main\.cpp:9-15#step<\/code>/);
-      assert.match(anchored1, /double x\) \{/);
-
-      // Delete second overload -> must block, preserve markdown, and fail --strict
-      fs.writeFileSync(cpp1, `${intMulti}\n`, 'utf8');
-      const r1Blocked = renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
-      assert.equal(r1Blocked.syncSummary[0].blocked, 1);
-      assert.equal(r1Blocked.syncSummary[0].changed, false);
-      assert.equal(fs.readFileSync(doc1, 'utf8'), anchored1);
-      assert.doesNotMatch(fs.readFileSync(doc1, 'utf8'), /int x\) \{/);
-      assert.throws(() => renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
-
-      // 6) Repeated synchronization after a blocked relocation must stay idempotent and keep failing --strict
-      for (let repeat = 0; repeat < 2; repeat++) {
-        const rep = renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
-        assert.equal(rep.syncSummary[0].blocked, 1);
-        assert.equal(rep.syncSummary[0].changed, false);
-        assert.equal(fs.readFileSync(doc1, 'utf8'), anchored1);
-        assert.throws(() => renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      // 6) Obsolete external-sync options must be rejected explicitly (programmatic & CLI), never silently ignored
+      for (const [optName, optVal] of [['repo', '.'], ['syncRefs', true], ['changed', 'src/queue.cpp'], ['gitDiff', 'HEAD']]) {
+        assert.throws(
+          () => renderTarget(docPath, null, { quiet: true, [optName]: optVal }),
+          /was removed: MousePad documents are standalone authored knowledge snapshots/
+        );
+      }
+      const cli = path.join(REPO_ROOT, 'tools', 'render', 'md-to-html.mjs');
+      for (const badArgs of [['--repo', '.'], ['--sync-refs'], ['--changed', 'a.cpp'], ['--git-diff', 'HEAD'], ['--unknown-flag']]) {
+        const proc = spawnSync(process.execPath, [cli, docPath, ...badArgs], { encoding: 'utf8' });
+        assert.notEqual(proc.status, 0, `CLI must reject ${badArgs.join(' ')}`);
+        assert.match(proc.stderr, /was removed|Unknown option/);
       }
 
-      // Also verify in-range replacement with incompatible multiline overload is blocked
-      fs.writeFileSync(cpp1, `${'// pad\n'.repeat(8)}${intMulti}\n`, 'utf8');
-      assert.throws(() => renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
-      assert.equal(fs.readFileSync(doc1, 'utf8'), anchored1);
+      // 7) Internal document integrity validation remains active under --strict
+      const brokenMd = path.join(docsDir, 'broken.md');
+      fs.writeFileSync(brokenMd, '# Broken Internal Links\n\nSee [Missing Ref](#ref-missing) and [Dead Doc](./missing.md).\n', 'utf8');
+      assert.throws(() => renderTarget(brokenMd, null, { quiet: true, strict: true }), /Strict quality gate failed/);
+    });
+  });
 
-      // 2) Equivalent single-line and multiline declarations (including nested default-arg `{1, 2}` and short body)
-      const cpp2 = path.join(repoDir, 'equiv.cpp');
-      const doc2 = path.join(docsDir, 'case2.md');
-      const singleLineFn = [
-        'double scale(std::vector<int> cfg = {1, 2}, double x = 0.0) const {',
-        '    return x + cfg.size();',
-        '}'
-      ].join('\n');
-      const multiLineFn = [
-        'double scale(',
-        '    std::vector<int> cfg = {',
-        '        1,',
-        '        2',
-        '    },',
-        '    double x = 0.0',
-        ') const {',
-        '    return x + cfg.size();',
-        '}'
-      ].join('\n');
-      fs.writeFileSync(cpp2, `// header\n\n${multiLineFn}\n`, 'utf8');
-      fs.writeFileSync(doc2, mkDoc('equiv.cpp:1-3#scale', singleLineFn, 'scale'), 'utf8');
-      const r2 = renderTarget(doc2, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+  it('supports incremental learning by appending a new chapter without mutating existing chapters while updating navigation and glossary inheritance', () => {
+    withTempDir('mousepad-incremental-', dir => {
+      fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
+
+      const overviewPath = path.join(dir, 'overview.md');
+      const ch1Path = path.join(dir, 'concepts', 'bayes-rule.md');
+      const overviewOrig = `# Probability & Belief Updating
+
+- **Purpose**: Build intuition for updating beliefs when new evidence arrives.
+
+## Starting Point
+
+Whenever new evidence arrives, we update our [Prior](#term-prior) into a [Posterior](#term-posterior).
+
+## Glossary
+
+- <a id="term-prior"></a>**Prior**: Initial probability assigned to a hypothesis before observing new evidence.
+- <a id="term-posterior"></a>**Posterior**: Revised probability of a hypothesis after conditioning on observed evidence.
+`;
+      const ch1Orig = `# Bayes' Rule Derivation
+
+- **Parent**: [Probability & Belief Updating](../overview.md)
+- **Intent**: Derive how likelihood ratios transform a prior into a posterior.
+
+## Conditional Form
+
+$$P(H \\mid E) = \\frac{P(E \\mid H) P(H)}{P(E)}$$
+
+Notice how the [Prior](#term-prior) scales by the likelihood to yield the [Posterior](#term-posterior).
+`;
+      fs.writeFileSync(overviewPath, overviewOrig, 'utf8');
+      fs.writeFileSync(ch1Path, ch1Orig, 'utf8');
+
+      const r1 = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(r1.warnings.length, 0);
+      assert.equal(r1.manifest.nodes.length, 2);
+
+      // Append a new chapter building on previously established glossary concepts
+      const ch2Path = path.join(dir, 'concepts', 'monty-hall.md');
+      fs.writeFileSync(ch2Path, `# Monty Hall Through Bayes' Rule
+
+- **Parent**: [Bayes' Rule Derivation](./bayes-rule.md)
+- **Intent**: Apply belief updating to explain why switching doors doubles the win probability.
+- **Contrast**: Equal Door Intuition (1/2) vs Constrained Host Reveal (2/3)
+
+## Why Switching Wins
+
+Starting from a uniform [Prior](#term-prior) of $1/3$, the host's constrained reveal shifts the [Posterior](#term-posterior) onto the remaining unopened door ($2/3$). See [Bayes' Rule](./bayes-rule.md) for the exact ratio.
+`, 'utf8');
+
+      const r2 = renderTarget(dir, null, { quiet: true, strict: true });
       assert.equal(r2.warnings.length, 0);
-      assert.match(fs.readFileSync(doc2, 'utf8'), /<code>equiv\.cpp:3-11#scale<\/code>/);
-      assert.match(fs.readFileSync(doc2, 'utf8'), /double x = 0\.0/);
+      assert.equal(r2.manifest.nodes.length, 3);
 
-      // Reverse direction: multiline doc -> reformatted single-line source
-      fs.writeFileSync(cpp2, `${singleLineFn}\n`, 'utf8');
-      const r2Rev = renderTarget(doc2, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(r2Rev.warnings.length, 0);
-      assert.match(fs.readFileSync(doc2, 'utf8'), /<code>equiv\.cpp:1-3#scale<\/code>/);
+      // Existing chapters must remain untouched byte-for-byte
+      assert.equal(fs.readFileSync(overviewPath, 'utf8'), overviewOrig);
+      assert.equal(fs.readFileSync(ch1Path, 'utf8'), ch1Orig);
 
-      // 3) Declaration with qualifiers split across lines (compatible sync + incompatible qualifier rejection)
-      const cpp3 = path.join(repoDir, 'qual.cpp');
-      const doc3 = path.join(docsDir, 'case3.md');
-      const qualSingle = [
-        'static inline double eval(const double& x) const noexcept {',
-        '    int y = 1;',
-        '    y += 3;',
-        '    y *= 2;',
-        '    return x + y;',
-        '}'
-      ].join('\n');
-      const qualSplit = [
-        'static inline',
-        'double',
-        'eval(',
-        '    const double& x',
-        ')',
-        '    const',
-        '    noexcept',
-        '{',
-        '    int y = 1;',
-        '    y += 3;',
-        '    y *= 2;',
-        '    return x + y;',
-        '}'
-      ].join('\n');
-      const qualMissingConst = [
-        'static inline',
-        'double',
-        'eval(',
-        '    const double& x',
-        ')',
-        '    noexcept',
-        '{',
-        '    int y = 1;',
-        '    y += 3;',
-        '    y *= 2;',
-        '    return x + y;',
-        '}'
-      ].join('\n');
-      fs.writeFileSync(cpp3, `${qualSplit}\n`, 'utf8');
-      fs.writeFileSync(doc3, mkDoc('qual.cpp:1-6#eval', qualSingle, 'eval'), 'utf8');
-      const r3Match = renderTarget(doc3, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(r3Match.warnings.length, 0);
-      const anchored3 = fs.readFileSync(doc3, 'utf8');
-      assert.match(anchored3, /<code>qual\.cpp:1-13#eval<\/code>/);
+      // Navigation, llms.txt, search-index.js, and inherited terms stay consistent
+      const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
+      new vm.Script(navJs);
+      assert.match(navJs, /concepts\/monty-hall\.html/);
 
-      // Dropping `const` qualifier makes the surviving overload incompatible -> must block & fail --strict
-      fs.writeFileSync(cpp3, `${qualMissingConst}\n`, 'utf8');
-      const r3Block = renderTarget(doc3, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
-      assert.equal(r3Block.syncSummary[0].blocked, 1);
-      assert.equal(fs.readFileSync(doc3, 'utf8'), anchored3);
-      assert.throws(() => renderTarget(doc3, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      const llmsTxt = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.match(llmsTxt, /Monty Hall Through Bayes' Rule/);
+      assert.match(llmsTxt, /## Canonical Glossary/);
 
-      // 4) Legitimate relocation of an unchanged multiline function
-      const cpp4 = path.join(repoDir, 'reloc.cpp');
-      const doc4 = path.join(docsDir, 'case4.md');
-      fs.writeFileSync(cpp4, `${intMulti}\n\n${dblMulti}\n`, 'utf8');
-      fs.writeFileSync(doc4, mkDoc('reloc.cpp:9-15#step', dblMulti), 'utf8');
-      fs.writeFileSync(cpp4, `// added 1\n// added 2\n// added 3\n\n${intMulti}\n\n${dblMulti}\n`, 'utf8');
-      const r4 = renderTarget(doc4, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(r4.warnings.length, 0);
-      assert.match(fs.readFileSync(doc4, 'utf8'), /<code>reloc\.cpp:13-19#step<\/code>/);
+      const ch2Html = fs.readFileSync(path.join(dir, 'concepts', 'monty-hall.html'), 'utf8');
+      assert.ok(checkInlineScripts(ch2Html) >= 2);
+      assert.match(ch2Html, /class="term-btn" data-term="term-posterior"/);
+      assert.match(ch2Html, /href="\.\/bayes-rule\.html"/);
+    });
+  });
 
-      // 5) Legitimate body modification with unchanged multiline declaration (both in-place and shifted)
-      const dblMultiEdited = dblMulti.replace('y *= 2;', 'y *= 5;');
-      fs.writeFileSync(cpp4, `// added 1\n// added 2\n// added 3\n// added 4\n\n${intMulti}\n\n${dblMultiEdited}\n`, 'utf8');
-      const r5 = renderTarget(doc4, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
-      assert.equal(r5.warnings.length, 0);
-      const after5 = fs.readFileSync(doc4, 'utf8');
-      assert.match(after5, /<code>reloc\.cpp:14-20#step<\/code>/);
-      assert.match(after5, /y \*= 5;/);
+  it('renders and strictly validates general-purpose subjects (education, math, science, history, procedures, conceptual, software) with zero source repository', () => {
+    withTempDir('mousepad-general-domains-', dir => {
+      fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'guide'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'architecture'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
 
-      // 7a) Incomplete declaration (unclosed parameter list) must abstain from unsafe relocation and fail --strict
-      const cpp7 = path.join(repoDir, 'inc.cpp');
-      const doc7Inc = path.join(docsDir, 'case7-inc.md');
-      const dblTwoArg = [
-        'double step(',
-        '    double x,',
-        '    int mode) {',
-        '    return x + mode;',
-        '}'
-      ].join('\n');
-      fs.writeFileSync(cpp7, `${dblTwoArg}\n`, 'utf8');
-      const incompleteSnippet = 'double step(\n    double x,';
-      const orig7Inc = mkDoc('inc.cpp:10-11#step', incompleteSnippet, 'incomplete decl');
-      fs.writeFileSync(doc7Inc, orig7Inc, 'utf8');
-      const r7Inc = renderTarget(doc7Inc, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
-      assert.equal(r7Inc.syncSummary[0].blocked, 1);
-      assert.equal(r7Inc.syncSummary[0].changed, false);
-      assert.equal(fs.readFileSync(doc7Inc, 'utf8'), orig7Inc);
-      assert.ok(r7Inc.syncSummary[0].warnings.some(w => /INCOMPLETE_DECLARATION/.test(w)));
-      assert.ok(r7Inc.warnings.every(w => !/snippet found at/.test(w)), 'Incomplete decl must not emit misleading relocation hint');
-      assert.throws(() => renderTarget(doc7Inc, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      // Generate valid SVGs for math & history chapters
+      const mathSvg = new SvgCanvas(460, 220, 'ftc_area');
+      const ax = mathSvg.axisFrame(60, 24, 360, 150, {
+        xLabel: 'x', yLabel: 'f(x)', xDomain: [0, 4], yDomain: [0, 4],
+        xTicks: [0, 1, 2, 3, 4], yTicks: [0, 2, 4]
+      });
+      mathSvg.polyline([ax.map(0, 0.5), ax.map(2, 2.0), ax.map(4, 3.5)], { stroke: PALETTE.blue, strokeWidth: 2.5 });
+      const mathSvgOut = mathSvg.render();
+      assert.equal(mathSvgOut.warnings.length, 0);
+      fs.writeFileSync(path.join(dir, 'figs', 'ftc.svg'), mathSvgOut.svg, 'utf8');
 
-      // Symbol-only incomplete declaration must surface INCOMPLETE_DECLARATION in both sync and verify passes
-      const doc7IncSym = path.join(docsDir, 'case7-inc-sym.md');
-      const orig7IncSym = mkDoc('inc.cpp#step', incompleteSnippet, 'incomplete sym decl');
-      fs.writeFileSync(doc7IncSym, orig7IncSym, 'utf8');
-      const r7IncSym = renderTarget(doc7IncSym, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
-      assert.equal(r7IncSym.syncSummary[0].blocked, 1);
-      assert.equal(fs.readFileSync(doc7IncSym, 'utf8'), orig7IncSym);
-      assert.ok(r7IncSym.warnings.some(w => /INCOMPLETE_DECLARATION/.test(w)));
-      assert.throws(() => renderTarget(doc7IncSym, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      const histSvg = new SvgCanvas(640, 150, 'press_timeline');
+      histSvg.timelineTrack(24, 24, 590, [
+        { label: 'Mainz', events: [{ start: 0, end: 15, label: 'Movable type' }, { start: 15, end: 30, label: '42-line Bible' }] },
+        { label: 'Europe', events: [{ start: 20, end: 60, label: '250+ cities' }] }
+      ], { total: 60, unit: 'yr' });
+      const histSvgOut = histSvg.render();
+      assert.equal(histSvgOut.warnings.length, 0, `Unexpected history SVG warnings: ${histSvgOut.warnings.join('; ')}`);
+      fs.writeFileSync(path.join(dir, 'figs', 'press.svg'), histSvgOut.svg, 'utf8');
 
-      // 7b) Unbounded declaration exceeding MAX_DECL_HEADER_LINES (>16 lines before `{`) abstains safely
-      const longParams = Array.from({ length: 18 }, (_, i) => `    double p${i}${i < 17 ? ',' : ''}`).join('\n');
-      const longDeclA = `double big(\n${longParams}\n) {\n    int y = 1;\n    y += 3;\n    return y + p0;\n}`;
-      const longDeclB = `double big(\n${longParams.replace('double p17', 'int p17')}\n) {\n    int y = 1;\n    y += 3;\n    return y + p0;\n}`;
-      const cpp7Long = path.join(repoDir, 'long.cpp');
-      const doc7Long = path.join(docsDir, 'case7-long.md');
-      fs.writeFileSync(cpp7Long, `${longDeclB}\n`, 'utf8');
-      const orig7Long = mkDoc('long.cpp:30-54#big', longDeclA, 'long decl');
-      fs.writeFileSync(doc7Long, orig7Long, 'utf8');
-      const r7Long = renderTarget(doc7Long, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
-      assert.equal(r7Long.syncSummary[0].blocked, 1);
-      assert.equal(r7Long.syncSummary[0].changed, false);
-      assert.equal(fs.readFileSync(doc7Long, 'utf8'), orig7Long);
-      assert.ok(r7Long.syncSummary[0].warnings.some(w => /INCOMPLETE_DECLARATION/.test(w)));
-      assert.throws(() => renderTarget(doc7Long, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      // 1) General education (root)
+      fs.writeFileSync(path.join(dir, 'overview.md'), `# Learning & Reasoning Handbook
 
-      // 7c) Ambiguous multiline declarations (two identical-signature multiline candidates) must block with AMBIGUOUS_SYMBOL
-      const cpp7Amb = path.join(repoDir, 'ambig.cpp');
-      const doc7Amb = path.join(docsDir, 'case7-ambig.md');
-      const dupMulti = dblMulti.replace('y *= 2;', 'y *= 9;');
-      fs.writeFileSync(cpp7Amb, `namespace a {\n${dupMulti}\n}\n\nnamespace b {\n${dupMulti}\n}\n`, 'utf8');
-      const orig7Amb = mkDoc('ambig.cpp:30-36#step', dblMulti, 'ambiguous multiline');
-      fs.writeFileSync(doc7Amb, orig7Amb, 'utf8');
-      const r7Amb = renderTarget(doc7Amb, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
-      assert.equal(r7Amb.syncSummary[0].blocked, 1);
-      assert.equal(r7Amb.syncSummary[0].changed, false);
-      assert.equal(fs.readFileSync(doc7Amb, 'utf8'), orig7Amb);
-      assert.ok(r7Amb.syncSummary[0].warnings.some(w => /AMBIGUOUS_SYMBOL/.test(w)));
-      assert.throws(() => renderTarget(doc7Amb, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+- **Purpose**: General-purpose knowledge snapshots across education, mathematics, science, history, craft, and systems.
+
+## How Retrieval Strengthens Memory
+
+Testing yourself via [Active Recall](#term-recall) strengthens retention more reliably than passive rereading.
+
+## Glossary
+
+- <a id="term-recall"></a>**Active Recall**: Retrieving an explanation or derivation from memory before checking reference notes.
+`, 'utf8');
+
+      // 2) Mathematics
+      fs.writeFileSync(path.join(dir, 'concepts', 'calculus-ftc.md'), `# Fundamental Theorem of Calculus
+
+- **Parent**: [Learning & Reasoning Handbook](../overview.md)
+- **Intent**: Connect accumulated area under a curve to antiderivatives.
+
+## Area and Rate of Change
+
+> **Watch Point**: Observe how the shaded area grows at a rate equal to the curve height $f(x)$.
+
+![Area accumulation curve](../figs/ftc.svg)
+
+$$\\frac{d}{dx} \\int_a^x f(t)\\,dt = f(x)$$
+
+<details>
+<summary>Derivation via Mean Value Theorem</summary>
+
+For small $h > 0$, the strip area between $x$ and $x+h$ lies between $h \\min f$ and $h \\max f$, so dividing by $h$ approaches $f(x)$ as $h \\to 0$.
+</details>
+`, 'utf8');
+
+      // 3) Science
+      fs.writeFileSync(path.join(dir, 'concepts', 'photosynthesis.md'), `# Light Reactions vs Calvin Cycle
+
+- **Parent**: [Learning & Reasoning Handbook](../overview.md)
+- **Intent**: Separate energy capture from carbon fixation in chloroplasts.
+
+## Two Coupled Stages
+
+Light-dependent reactions split water and generate ATP/NADPH in the thylakoid membrane, while [Carbon Fixation](#term-fixation) uses that chemical energy in the stroma.
+
+## Glossary
+
+- <a id="term-fixation"></a>**Carbon Fixation**: Incorporating atmospheric $\\text{CO}_2$ into organic triose sugars during the Calvin cycle.
+`, 'utf8');
+
+      // 4) History
+      fs.writeFileSync(path.join(dir, 'concepts', 'printing-press.md'), `# Diffusion of Movable-Type Printing
+
+- **Parent**: [Learning & Reasoning Handbook](../overview.md)
+- **Intent**: Trace how falling book reproduction costs reshaped European literacy between 1440 and 1500.
+
+## Rapid Urban Spread
+
+> **Watch Point**: Notice how printing shops spread across hundreds of cities within five decades.
+
+![Printing press diffusion timeline](../figs/press.svg)
+
+Historical assumption: survival counts of incunabula provide a lower bound on total print runs.
+`, 'utf8');
+
+      // 5) Practical procedures
+      fs.writeFileSync(path.join(dir, 'guide', 'sourdough-fermentation.md'), `# Sourdough Bulk Fermentation Guide
+
+- **Parent**: [Learning & Reasoning Handbook](../overview.md)
+- **Intent**: Provide a repeatable temperature-aware fermentation workflow.
+
+## Step-by-Step Procedure
+
+1. Mix flour and water ($70\\%$ hydration) and rest 30 minutes for autolyse.
+2. Fold in active starter ($20\\%$) and salt ($2\\%$).
+3. Perform 4 coil folds at 30-minute intervals until dough rises $50\\%$ at $24^\\circ\\text{C}$.
+`, 'utf8');
+
+      // 6) Conceptual reasoning
+      fs.writeFileSync(path.join(dir, 'concepts', 'opportunity-cost.md'), `# Opportunity Cost and Trade-Offs
+
+- **Parent**: [Learning & Reasoning Handbook](../overview.md)
+- **Intent**: Contrast explicit accounting costs against foregone next-best alternatives.
+
+## Hidden Trade-Offs
+
+<details>
+<summary>Predict: If you already bought a non-refundable ticket, should its price influence whether you attend?</summary>
+
+No—the ticket price is a sunk cost; only the opportunity cost of your remaining time matters going forward.
+</details>
+
+Use [Active Recall](#term-recall) to test this distinction on a real scheduling decision.
+`, 'utf8');
+
+      // 7) Software engineering (conceptual + illustrative pseudocode, no external repo)
+      fs.writeFileSync(path.join(dir, 'architecture', 'producer-consumer.md'), `# Producer-Consumer Backpressure
+
+- **Parent**: [Learning & Reasoning Handbook](../overview.md)
+- **Intent**: Explain bounded queues and backpressure using conceptual pseudocode.
+
+## Illustrative Pseudocode (Not Verbatim Production Code)
+
+\`\`\`text
+while producer has item:
+  wait until queue.size < capacity
+  queue.push(item)
+  signal consumer
+\`\`\`
+
+Bounded capacity prevents unbounded memory growth when producers outpace consumers.
+`, 'utf8');
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0, `Expected 0 warnings across 7 general-purpose domains, got: ${res.warnings.join('; ')}`);
+      assert.equal(res.docs.length, 7);
+      assert.equal(res.manifest.nodes.length, 7);
+
+      for (const doc of res.docs) {
+        const html = fs.readFileSync(doc.htmlPath, 'utf8');
+        assert.ok(checkInlineScripts(html) >= 2, `Invalid inline script in ${doc.relKey}`);
+      }
+      const mathHtml = fs.readFileSync(path.join(dir, 'concepts', 'calculus-ftc.html'), 'utf8');
+      assert.match(mathHtml, /<svg\b/);
+      assert.match(mathHtml, /math-block/);
+
+      const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
+      const searchJs = fs.readFileSync(path.join(dir, 'search-index.js'), 'utf8');
+      new vm.Script(navJs);
+      new vm.Script(searchJs);
+      assert.equal(navJs.includes('bn-drift-pill'), false, 'nav.js must not include obsolete external-drift UI');
     });
   });
 });
 
-describe('Suite 11: Inherited Book-Wide #term-* Glossary & llms.txt v2', () => {
-  it('inherits ancestor #term-* definitions cleanly under --strict, flags conflicting duplicates, and emits llms.txt v2 reverse index & glossary', () => {
+describe('Suite 11: Inherited Book-Wide #term-* Glossary & llms.txt', () => {
+  it('inherits ancestor #term-* definitions cleanly under --strict, flags conflicting duplicates, and emits llms.txt Covers & Canonical Glossary', () => {
     withTempDir('mousepad-glossary-inherit-', dir => {
       fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
       fs.writeFileSync(path.join(dir, 'overview.md'), `# Inference Engine Guide
@@ -1733,13 +1257,11 @@ __global__ void paged_attn() {}
       assert.match(childHtml, /Defined in: /);
       assert.equal(/[\uAC00-\uD7A3]/.test(childHtml), false, 'English HTML with inherited glossary must contain zero Korean characters');
 
-      // 2) llms.txt v2 includes Covers:, Source-to-Chapter Reverse Index, and Canonical Glossary
+      // 2) llms.txt includes Covers: and Canonical Glossary (without external Source-to-Chapter Reverse Index)
       const llmsTxt = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
       assert.match(llmsTxt, /Covers: `src\/sched\.cpp:10-25`/);
       assert.match(llmsTxt, /Covers: `src\/attn\.cu:40-62`/);
-      assert.match(llmsTxt, /## Source-to-Chapter Reverse Index/);
-      assert.match(llmsTxt, /- `src\/attn\.cu` -> \[Attention Decoding\]\(\.\/concepts\/attention\.md#ref-attn\)/);
-      assert.match(llmsTxt, /- `src\/sched\.cpp` -> \[Inference Engine Guide\]\(\.\/overview\.md#ref-sched\)/);
+      assert.doesNotMatch(llmsTxt, /## Source-to-Chapter Reverse Index/);
       assert.match(llmsTxt, /## Canonical Glossary/);
       assert.match(llmsTxt, /- \*\*KV Cache\*\* \(\[Inference Engine Guide\]\(\.\/overview\.md#term-kv-cache\)\): Key\/Value activation blocks/);
 
@@ -1831,7 +1353,7 @@ Use [Coalescing](#term-coalesce) alongside +1 padding.
       assert.match(navJs, /bnCopyAllFuzzy/);
       assert.match(navJs, /bnExportJson/);
       assert.match(navJs, /bnImportJson/);
-      assert.match(navJs, /"searchSources":\s*"Source Files"/);
+      assert.match(navJs, /"searchSources":\s*"References"/);
       assert.match(navJs, /"recallDue":\s*"7d\+ review"/);
 
       // Verify Book-Wide Recall Queue ordering & 7d+ time-decay logic directly in VM
@@ -1874,7 +1396,7 @@ Use [Coalescing](#term-coalesce) alongside +1 padding.
       const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
       new vm.Script(navJs);
       assert.match(navJs, /"searchBtn":\s*"검색"/);
-      assert.match(navJs, /"searchSources":\s*"소스 파일"/);
+      assert.match(navJs, /"searchSources":\s*"참조"/);
     });
   });
 });
@@ -1942,6 +1464,158 @@ __global__ void gather_kv() {
         `Expected unresolved data-ref="ref-typo" warning, got: ${badRes.warnings.join('; ')}`
       );
       assert.throws(() => renderTarget(mdPath, null, { quiet: true, strict: true }), /Strict quality gate failed/);
+    });
+  });
+});
+
+describe('Suite 14: Progressive Visual Primitives, Interactive Helpers & Knowledge Chaining', () => {
+  it('renders Phase 1 mathematical/geometric/timeline primitives (Catmull-Rom smoothCurve, vector, angleMark, layoutRow, axisFrame helpers, domain timelineTrack) with 0 warnings', () => {
+    const c = new SvgCanvas(840, 380, 'phase1_math_geo');
+    const panels = c.layoutRow(24, 40, 792, 300, 2, { gap: 72 });
+    assert.equal(panels.length, 2);
+    const gap = panels.gapBetween(0);
+    assert.ok(gap && gap.x2 > gap.x1);
+
+    const left = c.axisFrame(panels[0].x, panels[0].y, panels[0].w, panels[0].h, {
+      xDomain: [-1, 4], yDomain: [-1, 4], xTicks: 5, yTicks: 5, xLabel: 'x', yLabel: 'y'
+    });
+    left.plotFn(x => 0.5 * x + 1, { xMin: 0, xMax: 3, color: PALETTE.blue });
+    left.shadeBetween(x => 0.5 * x + 1, 0, { xMin: 0, xMax: 2, fill: PALETTE.blueFill });
+    left.dropGuides(2, 2, { color: PALETTE.teal });
+    left.vector(0, 0, 2, 2, { color: PALETTE.navy, label: 'v', labelPos: 'end' });
+    const [ox, oy] = left.map(0, 0);
+    c.angleMark(ox, oy, 28, 0, 45, { label: 'θ' });
+    c.angleMark(ox, oy, 10, 0, 90, { rightAngle: true });
+
+    const right = c.axisFrame(panels[1].x, panels[1].y, panels[1].w, panels[1].h, {
+      xDomain: [-1, 4], yDomain: [-1, 4], xTicks: 5, yTicks: 5, xLabel: "x'", yLabel: "y'"
+    });
+    right.transformedGrid((x, y) => [2 * x + y, 1.5 * y], { xRange: [-1, 2], yRange: [-1, 2] });
+    right.plotParametric(t => [t, t * 0.5], { tMin: 0, tMax: 3 });
+
+    c.vector(gap.x1, gap.cy, gap.x2, gap.cy, { label: 'T', labelSide: 'above' });
+
+    // Straight line passed to smoothCurve must stay collinear (every Bezier control point lies on y = x, zero horizontal-tangent wiggle)
+    const straightD = c.smoothCurve([[10, 10], [20, 20], [30, 30]]);
+    assert.match(straightD, /C 11\.7,11\.7 16\.7,16\.7 20\.0,20\.0/);
+
+    const out = c.render();
+    assert.equal(out.warnings.length, 0, `Expected 0 warnings on Phase 1 SVG primitives, got: ${out.warnings.join('; ')}`);
+    assert.match(out.svg, /<clipPath id="mp-phase1_math_geo-clip-/);
+
+    // Generalized timelineTrack with arbitrary calendar domain [1540, 1690] & cross-time causal sync
+    const tc = new SvgCanvas(840, 240, 'phase1_hist_timeline');
+    tc.timelineTrack(24, 30, 792, [
+      { label: 'Astronomy', events: [{ start: 1543, end: 1575, label: 'Copernicus' }, { start: 1682, end: 1690, label: 'Principia' }] },
+      { label: 'Math', events: [{ start: 1665, end: 1687, label: 'Calculus (1665-87)' }] }
+    ], {
+      domain: [1540, 1690], unit: '', ticks: 5, rowH: 32, rowGap: 26,
+      syncs: [{ from: 1, to: 0, fromT: 1675, toT: 1685, label: 'Methods', lside: 'left' }]
+    });
+    const tOut = tc.render();
+    assert.equal(tOut.warnings.length, 0, `Expected 0 warnings on generalized timelineTrack, got: ${tOut.warnings.join('; ')}`);
+    assert.match(tOut.svg, /1540/);
+    assert.match(tOut.svg, /1690/);
+    assert.match(tOut.svg, /Principia/, 'Narrow bar label must be placed cleanly rather than dropped');
+  });
+
+  it('provides createPlotFrame, bindControls, and createPlayback interactive helpers in canvas-primitives.js', async () => {
+    const mod = await import('../tools/visual/canvas-primitives.js');
+    assert.equal(typeof mod.createPlotFrame, 'function');
+    assert.equal(typeof mod.bindControls, 'function');
+    assert.equal(typeof mod.createPlayback, 'function');
+
+    const calls = [];
+    const mockCtx = {
+      save() { calls.push('save'); }, restore() { calls.push('restore'); },
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {},
+      rect() {}, clip() {}, fill() {}, stroke() {}, fillRect() {}, fillText() {},
+      setLineDash() {}, translate() {}, rotate() {}
+    };
+    const pal = { bg: '#fff', surface: '#f1f5f9', hair: '#e2e8f0', border: '#cbd5e1', soft: '#334155', muted: '#64748b', fg: '#0f172a', primary: '#0072b2', warn: '#e07b00', navy: '#002060' };
+    const ax = mod.createPlotFrame(mockCtx, 0, 0, 400, 260, {
+      xDomain: [-5, 5], yDomain: [-2, 8], xLabel: 'x', yLabel: 'y', palette: pal
+    });
+    const [sx, sy] = ax.map(2, 3);
+    const [ux, uy] = ax.unmap(sx, sy);
+    assert.ok(Math.abs(ux - 2) < 1e-6 && Math.abs(uy - 3) < 1e-6, 'unmap(map(x, y)) must round-trip');
+    ax.drawCurve([[0, 0], [2, 4]], { color: pal.primary });
+    ax.drawVector(0, 0, 1, 2, { label: 'v', labelDx: 4, labelDy: -6 });
+    ax.drawPoint(2, 4, { label: 'P' });
+    assert.ok(calls.length > 0);
+
+    // Test bindControls with minimal mock elements
+    const listeners = {};
+    const mkInput = (type, value) => ({
+      type, tagName: 'INPUT', value: String(value),
+      addEventListener(ev, fn) { listeners[ev] = fn; }
+    });
+    const outEl = { textContent: '' };
+    const inp = mkInput('range', 45);
+    let lastChanged = null;
+    const ctrls = mod.bindControls({
+      angle: { el: inp, out: outEl, format: v => `${v}deg` }
+    }, (st, k) => { lastChanged = [k, st[k]]; });
+    assert.equal(ctrls.state.angle, 45);
+    assert.equal(outEl.textContent, '45deg');
+    ctrls.set('angle', 60);
+    assert.equal(ctrls.state.angle, 60);
+    assert.equal(outEl.textContent, '60deg');
+    assert.deepEqual(lastChanged, ['angle', 60]);
+
+    // Test createPlayback step/reset/setTime without rAF dependency
+    const frames = [];
+    const pb = mod.createPlayback({ getDuration: () => 2.0, stepSize: 0.5, onFrame: t => frames.push(t) });
+    pb.step();
+    assert.equal(pb.t, 0.5);
+    pb.step();
+    assert.equal(pb.t, 1.0);
+    pb.reset();
+    assert.equal(pb.t, 0);
+    assert.deepEqual(frames, [0.5, 1.0, 0]);
+  });
+
+  it('indexes chapter Sections and optional Notation, Assumptions, and Open Question cues into llms.txt without sidecars', () => {
+    withTempDir('mousepad-chaining-', dir => {
+      fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'overview.md'), `# Mechanics Overview
+
+- **Intent**: Introduce classical mechanics from motion to conservation.
+- **Notation**: $x(t)$ position, $v(t)$ velocity.
+- **Assumptions**: Non-relativistic speeds ($v \\ll c$).
+
+## Roadmap
+
+Start with [kinematics](#term-kin).
+
+## Glossary
+
+- <a id="term-kin"></a>**Kinematics**: Geometric description of motion.
+`, 'utf8');
+
+      fs.writeFileSync(path.join(dir, 'concepts', '01-motion.md'), `# 1D Motion
+
+- **Parent**: [Overview](../overview.md)
+- **Intent**: Derive constant-acceleration equations from [kinematics](#term-kin).
+- **Notation**: $v(t) = v_0 + at$.
+
+## Constant Acceleration
+
+Position evolves quadratically in time.
+
+## Open Question
+
+- How does motion generalize to two dimensions with independent axes?
+`, 'utf8');
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true, lang: 'en' });
+      assert.equal(res.warnings.length, 0);
+      const llms = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.match(llms, /Sections: Roadmap/);
+      assert.match(llms, /Notation: \$x\(t\)\$ position, \$v\(t\)\$ velocity\./);
+      assert.match(llms, /Assumptions: Non-relativistic speeds/);
+      assert.match(llms, /Sections: Constant Acceleration/);
+      assert.match(llms, /Open Question: How does motion generalize to two dimensions/);
     });
   });
 });

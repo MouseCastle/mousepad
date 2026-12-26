@@ -32,5 +32,15 @@ Pick the 1–2 closing/verification blocks that match the topic—do not stamp `
 | **V2. 2-Axis Trade-Off Map** | Coordinate space (`scatterZone` + `dataPoint` + `glyph`) | Positioning alternatives across competing dimensions |
 | **V3. Topology / Pipeline / State** | Nodes, branches, fallbacks, railway tracks, state loops | Data transforms, error rails, request lifecycles |
 | **V4. Layered / Cutaway Anatomy** | Physical stack/heap blocks, boundaries, ownership | Memory layouts, system strata, architectural ownership |
-| **V5. Curve / Pacing Timeline** | Smooth curves over time or scale | Scaling trends, tension/pacing waves, convergence |
+| **V5. Curve / Pacing Timeline** | Smooth curves or multi-lane parallel timelines (`axisFrame.plotFn`, `timelineTrack`) | Scaling trends, market shifts, historical parallel developments |
 | **V6. Decision Flowchart** | Conditional branches leading to concrete picks | Guiding readers across 3+ structured options |
+
+## 4. Optional Explanatory Compositions (`E1–E4`)
+
+Choose freely when combining prose, math, and visuals—none of these are mandatory:
+
+- **E1. Concept → Concrete Example → Generalization**: Ground an idea in one numerical/historical case before stating the general rule.
+- **E2. Geometry → Equation → Interpretation**: Show the spatial picture first (`axisFrame`/`vector`/`transformedGrid`), derive the formula, then state what each term means physically or conceptually.
+- **E3. Observation → Hypothesis → Experiment**: Start from a puzzling phenomenon, formulate a mechanism, and test predictions against a worked case or counterexample.
+- **E4. Initial State → Transformation → Result**: Pair side-by-side panels (`layoutRow`) or parameter sliders (`bindControls`) to isolate what changed and why.
+

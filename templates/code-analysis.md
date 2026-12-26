@@ -45,15 +45,15 @@
 
 ## Reference Code
 
-<!-- You may leave fenced blocks empty and hydrate/verify via:
-     node tools/render/md-to-html.mjs <doc-or-dir> --repo <repo-path> --sync-refs --strict -->
+<!-- Optional captured excerpts for factual traceability (self-contained snapshot; no live repo sync required).
+     Validate internal links and anchors with: node tools/render/md-to-html.mjs <doc-or-dir> --strict -->
 
 <a id="ref-entry"></a>
 <details>
 <summary><code>module/entry.ext:10-25</code> — Entrypoint Summary</summary>
 
 ```python start=10 highlight=14,15
-# Verified excerpt
+# Captured excerpt (optional; clearly label illustrative pseudocode if not verbatim)
 ```
 
 Brief explanation of the highlighted lines. [↑ Back to body](#top)

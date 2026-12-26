@@ -41,6 +41,9 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   let fmLang = null;
   let devLoop = '';
   let contrast = '';
+  let notation = '';
+  let assumptions = '';
+  let openQuestion = '';
 
   const fmMatch = rawMd.match(/^---\n([\s\S]*?)\n---\n?/);
   if (fmMatch) {
@@ -63,6 +66,12 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
     if (dm) devLoop = dm[1].trim();
     const cm = fm.match(/^contrast\s*:\s*['"]?(.+?)['"]?\s*$/mi);
     if (cm) contrast = cm[1].trim();
+    const nm = fm.match(/^notation\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (nm) notation = nm[1].trim();
+    const am = fm.match(/^assumptions?\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (am) assumptions = am[1].trim();
+    const qm = fm.match(/^(?:open_question|openQuestion|open-question)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (qm) openQuestion = qm[1].trim();
     rawMd = rawMd.slice(fmMatch[0].length);
   }
 
@@ -100,10 +109,27 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
     const contrastBullet = headerSlice.match(/^[-*]\s*\*\*(?:대조\s*개념|대조\s*연결|대조|Contrast(?:\s*Link)?)\*\*\s*:\s*(.+)$/mi);
     if (contrastBullet) contrast = cleanPlain(contrastBullet[1]);
   }
+  if (!notation) {
+    const notBullet = headerSlice.match(/^[-*]\s*\*\*(?:표기법|기호|Notation|Symbols?)\*\*\s*:\s*(.+)$/mi);
+    if (notBullet) notation = notBullet[1].replace(/\*\*|\*/g, '').trim();
+  }
+  if (!assumptions) {
+    const asmBullet = headerSlice.match(/^[-*]\s*\*\*(?:가정|전제|Assumptions?|Preconditions?)\*\*\s*:\s*(.+)$/mi);
+    if (asmBullet) assumptions = cleanPlain(asmBullet[1]);
+  }
+  if (!openQuestion) {
+    const oqBullet = rawMd.match(/^[-*]\s*\*\*(?:열린\s*질문|다음\s*질문|Open\s*Question)\*\*\s*:\s*(.+)$/mi);
+    if (oqBullet) {
+      openQuestion = cleanPlain(oqBullet[1]);
+    } else {
+      const oqSec = rawMd.match(/^##\s+(?:Open\s+Questions?|열린\s*질문|다음\s*질문)\s*\n+((?:[-*]\s+.+|[^\n#]+))/mi);
+      if (oqSec) openQuestion = cleanPlain(oqSec[1].replace(/^[-*]\s+/, ''));
+    }
+  }
 
   const lang = detectDocLang(rawMd, explicitLang || fmLang);
   const ui = getUiStrings(lang);
-  return { rawMd, parentRelHtml, intent, devLoop, contrast, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
+  return { rawMd, parentRelHtml, intent, devLoop, contrast, notation, assumptions, openQuestion, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
 }
 
 function parseTableRow(r) {
@@ -260,7 +286,10 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   const { absPath, htmlPath, relKey, group } = entry;
   const docDir = path.dirname(absPath);
   const rawMdOrig = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
-  const { rawMd, parentRelHtml, intent, devLoop, contrast, kind: docKind, lang: docLang, ui } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang);
+  const {
+    rawMd, parentRelHtml, intent, devLoop, contrast,
+    notation, assumptions, openQuestion, kind: docKind, lang: docLang, ui
+  } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang);
 
   const refs = {};
   const refOrder = [];
@@ -275,7 +304,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
     const title = summaryHtml.replace(/<[^>]+>/g, '').replace(fileLoc, '').replace(/^\s*[—–-]\s*/, '').trim();
 
     const fenceMatch = innerBody.match(/```([^\n]*)\n([\s\S]*?)```/);
-    let lang = 'text', startLine = 1, hasExplicitStart = false, highlights = [], code = '';
+    let lang = 'text', startLine = 1, highlights = [], code = '';
     if (fenceMatch) {
       const tokens = fenceMatch[1].trim().split(/\s+/);
       lang = tokens[0] || 'text';
@@ -285,7 +314,6 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
           const parsedStart = parseInt(v, 10);
           if (Number.isFinite(parsedStart) && parsedStart > 0) {
             startLine = parsedStart;
-            hasExplicitStart = true;
           }
         }
         if (k === 'highlight' && v) {
@@ -308,7 +336,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
       .trim();
 
     refs[id] = {
-      id, fileLoc, title, lang, startLine, hasExplicitStart, highlights, code, note,
+      id, fileLoc, title, lang, startLine, highlights, code, note,
       htmlLines: code.split('\n').map(ln => highlightLine(ln, lang)),
       maxCols: Math.max(0, ...code.split('\n').map(ln => ln.length))
     };
@@ -787,7 +815,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
 
   return {
     absPath, htmlPath, relKey, group, title: docTitle,
-    parentRelHtml, intent, devLoop, contrast, kind: docKind, lang: docLang, rawMd: rawMdOrig,
+    parentRelHtml, intent, devLoop, contrast, notation, assumptions, openQuestion, kind: docKind, lang: docLang, rawMd: rawMdOrig,
     toc, predicts, mainHtml, appendixHtml, refs, refOrder, terms, diagnostics, warnings
   };
 }

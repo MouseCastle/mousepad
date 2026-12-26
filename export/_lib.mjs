@@ -19,9 +19,9 @@ const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.jso
 export const SKILL_META = {
   name: 'mousepad',
   description:
-    'Structured documentation, code analysis, library study, engineering explanation, general conceptual study, ' +
-    'and visualization toolset. Use when writing structured Korean or English guides, code walkthroughs, ' +
-    'library references, conceptual handbooks, explanatory SVG diagrams, or offline interactive HTML visual reports.'
+    'General-purpose knowledge authoring, incremental learning books, structured conceptual/math/science/history/engineering ' +
+    'explanations, optional software walkthroughs, and offline visualization toolset. Use when authoring Korean or English ' +
+    'knowledge snapshots, educational guides, explanatory SVG diagrams, or offline interactive HTML visual reports.'
 };
 
 export const PLUGIN_META = {
@@ -29,17 +29,18 @@ export const PLUGIN_META = {
   displayName: 'mousepad',
   version: PKG_VERSION,
   description:
-    'Multi-platform documentation and visualization toolset: 3-pillar writing rules (SW, engineering, general study), ' +
-    'composable document patterns, Korean/English copy-editing, and zero-dependency Canvas, SVG, and offline HTML tools.',
+    'General-purpose knowledge authoring, incremental learning, and visualization toolset: 3-pillar writing rules ' +
+    '(general study, engineering/math/science, optional software), composable chapter patterns, Korean/English copy-editing, ' +
+    'and zero-dependency Canvas, SVG, and offline HTML tools.',
   author: {
     name: 'MouseCastle',
     url: 'https://github.com/MouseCastle'
   },
   repository: 'https://github.com/MouseCastle/mousepad',
   suggestedPrompts: [
-    'Write a structured Korean Markdown guide with explanatory SVGs explaining this architecture from first principles',
-    'Analyze this module from entry point to state transitions, responsibility boundaries, and risks',
-    'Build an offline interactive HTML visual explainer comparing Before and After behavior with step controls'
+    'Explain the counterintuitive Monty Hall Problem with visual diagrams and an offline interactive probability simulator',
+    'Write a structured Korean Markdown guide with derivations, trade-offs, and explanatory SVGs from first principles',
+    'Expand this incremental learning handbook with a new chapter that builds on earlier glossary terms without repeating basics'
   ]
 };
 
@@ -140,7 +141,7 @@ function buildSkillBodyFromAgents(repoRoot, skillMdDest, sourceToDest) {
     `  ${SKILL_META.description}`,
     '---',
     '',
-    '# mousepad — Technical Documentation & Visualization Skill',
+    '# mousepad — General-Purpose Knowledge Authoring & Visualization Skill',
     '',
     body,
     ''

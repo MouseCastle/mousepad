@@ -112,6 +112,22 @@ export class SvgCanvas {
     this._ribbons = [];
     this._segments = [];
     this._flowPulseCount = 0;
+    this._clipSeq = 0;
+  }
+
+  /** Clip child SVG output cleanly to a rectangular region (x, y, w, h). */
+  clipRect(x, y, w, h, fn) {
+    const id = `${this._idPrefix}-clip-${++this._clipSeq}`;
+    if (!this._defIds.has(id)) {
+      this._defIds.add(id);
+      this.defs.push(
+        `<clipPath id="${id}"><rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}"/></clipPath>`
+      );
+    }
+    this.els.push(`<g clip-path="url(#${id})">`);
+    if (typeof fn === 'function') fn(id);
+    this.els.push('</g>');
+    return id;
   }
 
   /** Lazily emit a canvas-scoped diagonal hatch pattern (theme-synced via CSS var) and return `url(#id)`. */
@@ -203,6 +219,32 @@ export class SvgCanvas {
       const sg = this._segments[k];
       sg.x1 += dx; sg.y1 += dy; sg.x2 += dx; sg.y2 += dy;
     }
+  }
+
+  /**
+   * Partition (x, y, w, h) horizontally into `count` equal (or ratio-weighted) Box panels with `gap`.
+   * Returns an array of `Box` regions with `.gapBetween(i)` returning `{ x1, x2, cy }` for connecting arrows.
+   */
+  layoutRow(x, y, w, h, countOrRatios = 2, { gap = 24 } = {}) {
+    const ratios = Array.isArray(countOrRatios)
+      ? countOrRatios.map(n => Math.max(0.01, Number(n) || 1))
+      : Array.from({ length: Math.max(1, Number(countOrRatios) || 2) }, () => 1);
+    const totalGap = gap * Math.max(0, ratios.length - 1);
+    const availW = Math.max(20, w - totalGap);
+    const sum = ratios.reduce((a, b) => a + b, 0);
+    const boxes = [];
+    let curX = x;
+    for (let i = 0; i < ratios.length; i++) {
+      const pw = (availW * ratios[i]) / sum;
+      boxes.push(new Box(curX, y, pw, h));
+      curX += pw + gap;
+    }
+    boxes.gapBetween = i => {
+      const a = boxes[i], b = boxes[i + 1];
+      if (!a || !b) return null;
+      return { x1: a.r + 6, x2: b.l - 6, cy: y + h / 2 };
+    };
+    return boxes;
   }
 
   // -------------------------------------------------------------------------
@@ -349,15 +391,166 @@ export class SvgCanvas {
     }
   }
 
-  /** Smooth cubic Bezier curve through pts with optional translucent area fill down to areaBaseY. */
-  smoothCurve(pts, { color = PALETTE.blue, w = 2.6, dash = false, areaFill = null, areaBaseY = null, areaOpacity = 0.35 } = {}) {
+  /**
+   * Geometric angle marker around (cx, cy) with optional bisector label or right-angle square.
+   * By default `mathDeg: true` uses counter-clockwise mathematical degrees (0° = +X right, 90° = +Y up).
+   */
+  angleMark(cx, cy, r, startDeg, endDeg, {
+    label = '', color = PALETTE.plum, w = 1.6, fill = 'none', fillOpacity = 0.16,
+    rightAngle = false, mathDeg = true, labelOffset = 12, size = MIN_FONT_PX, bold = true
+  } = {}) {
+    const toSvgRad = deg => ((mathDeg ? -deg : deg) * Math.PI) / 180;
+    const sRad = toSvgRad(startDeg);
+    const eRad = toSvgRad(endDeg);
+    const sx = cx + r * Math.cos(sRad), sy = cy + r * Math.sin(sRad);
+    const ex = cx + r * Math.cos(eRad), ey = cy + r * Math.sin(eRad);
+
+    if (rightAngle) {
+      const mx = cx + r * (Math.cos(sRad) + Math.cos(eRad));
+      const my = cy + r * (Math.sin(sRad) + Math.sin(eRad));
+      const d = `M ${sx.toFixed(1)},${sy.toFixed(1)} L ${mx.toFixed(1)},${my.toFixed(1)} L ${ex.toFixed(1)},${ey.toFixed(1)}`;
+      this.path(d, { fill: 'none', color, w });
+    } else {
+      const span = endDeg - startDeg;
+      const large = Math.abs(span) > 180 ? 1 : 0;
+      const sweep = mathDeg ? (span >= 0 ? 0 : 1) : (span >= 0 ? 1 : 0);
+      const arcD = `M ${sx.toFixed(1)},${sy.toFixed(1)} A ${r.toFixed(1)},${r.toFixed(1)} 0 ${large} ${sweep} ${ex.toFixed(1)},${ey.toFixed(1)}`;
+      if (fill && fill !== 'none') {
+        const sectorD = `M ${cx.toFixed(1)},${cy.toFixed(1)} L ${sx.toFixed(1)},${sy.toFixed(1)} A ${r.toFixed(1)},${r.toFixed(1)} 0 ${large} ${sweep} ${ex.toFixed(1)},${ey.toFixed(1)} Z`;
+        this.els.push(`<path d="${sectorD}" fill="${fill}" opacity="${fillOpacity}" stroke="none"/>`);
+      }
+      this.path(arcD, { fill: 'none', color, w });
+    }
+
+    if (label) {
+      const midRad = toSvgRad((startDeg + endDeg) / 2);
+      const sz = Math.max(MIN_FONT_PX, size);
+      const tw = estimateTextWidth(label, sz);
+      const th = sz * 1.35;
+      const lr = r + labelOffset;
+      const lx = cx + lr * Math.cos(midRad);
+      const ly = cy + lr * Math.sin(midRad);
+      const align = Math.cos(midRad) > 0.25 ? 'l' : (Math.cos(midRad) < -0.25 ? 'r' : 'c');
+      const tx = align === 'l' ? lx : (align === 'r' ? lx - tw : lx - tw / 2);
+      const ty = ly - th / 2;
+      this.text(tx, ty, label, { size: sz, color, bold, align, w: tw });
+    }
+  }
+
+  /**
+   * First-class geometric vector arrow from (x1, y1) to (x2, y2) with normal-offset label placement.
+   * Supports arbitrary angles (no diagonal warning), optional bidirectional arrowheads, and crisp tip/midpoint labels.
+   */
+  vector(x1, y1, x2, y2, {
+    color = PALETTE.navy, w = 2.2, dash = false, head = true, both = false,
+    label = '', lsize = 11.5, labelPos = 'mid', labelSide = 'left', offset = 10,
+    bold = true, mono = false, opacity = 1
+  } = {}) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len, uy = dy / len;
+    const px = -uy, py = ux; // screen-space right-hand normal; (-px, -py) is left-hand (above for rightward vectors)
+    const hl = Math.min(9.5, Math.max(6.5, w * 3.8));
+    const hw = Math.min(5.0, Math.max(3.6, w * 2.0));
+
+    const sx = both ? x1 + ux * hl : x1;
+    const sy = both ? y1 + uy * hl : y1;
+    const ex = head ? x2 - ux * hl : x2;
+    const ey = head ? y2 - uy * hl : y2;
+    const da = dash ? (typeof dash === 'string' ? ` stroke-dasharray="${dash}"` : ' stroke-dasharray="5,4"') : '';
+    const op = opacity < 1 ? ` opacity="${opacity}"` : '';
+
+    this.els.push(
+      `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" ` +
+      `stroke="${color}" stroke-width="${w}" stroke-linecap="round"${da}${op}/>`
+    );
+    if (head) {
+      this.els.push(
+        `<polygon points="${x2.toFixed(1)},${y2.toFixed(1)} ${(x2 - ux * hl + px * hw).toFixed(1)},${(y2 - uy * hl + py * hw).toFixed(1)} ` +
+        `${(x2 - ux * hl - px * hw).toFixed(1)},${(y2 - uy * hl - py * hw).toFixed(1)}" fill="${color}"${op}/>`
+      );
+    }
+    if (both) {
+      this.els.push(
+        `<polygon points="${x1.toFixed(1)},${y1.toFixed(1)} ${(x1 + ux * hl + px * hw).toFixed(1)},${(y1 + uy * hl + py * hw).toFixed(1)} ` +
+        `${(x1 + ux * hl - px * hw).toFixed(1)},${(y1 + uy * hl - py * hw).toFixed(1)}" fill="${color}"${op}/>`
+      );
+    }
+
+    let ownTextIdx = -1;
+    if (label) {
+      ownTextIdx = this._texts.length;
+      const sz = Math.max(MIN_FONT_PX, lsize);
+      const lines = String(label).split('\n');
+      const tw = Math.max(...lines.map(l => estimateTextWidth(l, sz)));
+      const th = lines.length * sz * 1.35;
+      const frac = typeof labelPos === 'number' ? labelPos : (labelPos === 'end' ? 1.0 : (labelPos === 'start' ? 0.0 : 0.5));
+      const ax = x1 + dx * frac;
+      const ay = y1 + dy * frac;
+
+      let tx, ty, align = 'c';
+      if (labelPos === 'end') {
+        const cx = ax + ux * (offset + 2);
+        const cy = ay + uy * (offset + 2);
+        align = ux > 0.25 ? 'l' : (ux < -0.25 ? 'r' : 'c');
+        tx = align === 'l' ? cx : (align === 'r' ? cx - tw : cx - tw / 2);
+        ty = uy < -0.25 ? cy - th : (uy > 0.25 ? cy : cy - th / 2);
+      } else {
+        // Choose normal side: 'left' means CCW/above for rightward vectors (-px,-py) in screen coords
+        let nx = -px, ny = -py;
+        if (labelSide === 'right' || labelSide === 'below') { nx = px; ny = py; }
+        else if (labelSide === 'above' && ny > 0) { nx = -nx; ny = -ny; }
+        else if (labelSide === 'left' && Math.abs(ux) < 0.25) {
+          // For near-vertical vectors, 'left' means -X and 'right' means +X
+          nx = -1; ny = 0;
+        } else if (labelSide === 'right' && Math.abs(ux) < 0.25) {
+          nx = 1; ny = 0;
+        }
+        const cx = ax + nx * (offset + Math.abs(nx) * (tw / 2) + (1 - Math.abs(nx)) * 2);
+        const cy = ay + ny * (offset + Math.abs(ny) * (th / 2) + (1 - Math.abs(ny)) * 2);
+        tx = cx - tw / 2;
+        ty = cy - th / 2;
+      }
+      this.text(tx, ty, label, { size: sz, color, bold, mono, align, w: tw });
+    }
+    this._segments.push({ x1, y1, x2, y2, ownTextIdx, kind: 'vector' });
+    return { start: [x1, y1], end: [x2, y2] };
+  }
+
+  /**
+   * Smooth cubic Bezier curve through `pts` with optional translucent area fill down to `areaBaseY`.
+   * Default `mode: 'spline'` uses Catmull-Rom tangents so straight lines stay straight and smooth
+   * mathematical functions do not wiggle; pass `mode: 'step'` for horizontal-tangent S-curves.
+   */
+  smoothCurve(pts, {
+    color = PALETTE.blue, w = 2.6, dash = false,
+    areaFill = null, areaBaseY = null, areaOpacity = 0.35,
+    mode = 'spline', tension = 0.5
+  } = {}) {
     if (pts.length < 2) return '';
     let d = `M ${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, y0] = pts[i];
-      const [x1, y1] = pts[i + 1];
-      const mx = ((x0 + x1) / 2).toFixed(1);
-      d += ` C ${mx},${y0.toFixed(1)} ${mx},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+    if (mode === 'step') {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x0, y0] = pts[i];
+        const [x1, y1] = pts[i + 1];
+        const mx = ((x0 + x1) / 2).toFixed(1);
+        d += ` C ${mx},${y0.toFixed(1)} ${mx},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+      }
+    } else if (pts.length === 2) {
+      d += ` L ${pts[1][0].toFixed(1)},${pts[1][1].toFixed(1)}`;
+    } else {
+      const k = tension / 3;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const c1x = p1[0] + (p2[0] - p0[0]) * k;
+        const c1y = p1[1] + (p2[1] - p0[1]) * k;
+        const c2x = p2[0] - (p3[0] - p1[0]) * k;
+        const c2y = p2[1] - (p3[1] - p1[1]) * k;
+        d += ` C ${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+      }
     }
     if (areaFill && areaBaseY !== null) {
       const last = pts[pts.length - 1];
@@ -1203,23 +1396,29 @@ export class SvgCanvas {
   }
 
   /**
-   * Horizontal multi-track timeline / Gantt diagram (Nsight / Perfetto style).
+   * Horizontal multi-track timeline / Gantt / historical parallel-development diagram.
    * tracks: [{ label, events: [{ start, end, label?, kind?: 'work'|'stall'|'warn'|'teal'|'plum', fill?, edge?, color? }] }]
-   * syncs:  [{ from, to, t, label?, color? }]
+   * syncs:  [{ from, to, t?, fromT?, toT?, label?, color? }]
+   * Supports arbitrary numeric `domain: [minT, maxT]` (e.g. `[1540, 1690]`) or legacy `total` (`[0, total]`).
    * Returns `{ box, mapX, trackY, trackH }` for chaining `braceSpan` or `calloutNote`.
    */
   timelineTrack(x, y, w, tracks, {
-    total = null, unit = 'μs', ticks = 5, labelW = 112, rowH = 30, rowGap = 12, headH = 26,
+    domain = null, total = null, unit = 'μs', formatTick = null, ticks = 5,
+    labelW = 112, rowH = 30, rowGap = 12, headH = 26,
     syncs = [], size = 11
   } = {}) {
     const plotX = x + labelW;
     const plotW = Math.max(80, w - labelW);
     const computedMax = tracks.reduce((mx, tr) => {
-      const trMax = (tr.events || []).reduce((m, ev) => Math.max(m, Number(ev.end || 0)), 0);
+      const trMax = (tr.events || []).reduce((m, ev) => Math.max(m, Number(ev.end ?? 0)), 0);
       return Math.max(mx, trMax);
     }, 1);
-    const maxT = total && total > 0 ? total : computedMax;
-    const mapX = t => plotX + (Math.max(0, Math.min(maxT, Number(t || 0))) / maxT) * plotW;
+    const minT = Array.isArray(domain) && domain.length >= 2 ? Number(domain[0]) : 0;
+    const maxT = Array.isArray(domain) && domain.length >= 2
+      ? Number(domain[1])
+      : (total && total > 0 ? total : computedMax);
+    const spanT = Math.max(1e-9, maxT - minT);
+    const mapX = t => plotX + (Math.max(0, Math.min(1, (Number(t ?? minT) - minT) / spanT))) * plotW;
     const trackY = idx => y + headH + idx * (rowH + rowGap);
     const totalH = headH + tracks.length * rowH + Math.max(0, tracks.length - 1) * rowGap;
 
@@ -1227,12 +1426,14 @@ export class SvgCanvas {
     this.line(plotX, y + headH - 4, plotX + plotW, y + headH - 4, { color: PALETTE.border, w: 1.1, track: false });
     const tickCount = Math.max(2, ticks);
     for (let k = 0; k <= tickCount; k++) {
-      const tv = (maxT * k) / tickCount;
+      const tv = minT + (spanT * k) / tickCount;
       const gx = mapX(tv);
       this.line(gx, y + headH - 4, gx, y + totalH, { color: PALETTE.hair, w: 1.0, dash: k > 0, track: false });
-      const tStr = Number.isInteger(tv) ? String(tv) : tv.toFixed(1);
-      const lbl = k === tickCount && unit ? `${tStr} ${unit}` : tStr;
-      const tickW = 56;
+      const tStr = formatTick
+        ? String(formatTick(tv, k))
+        : (Number.isInteger(tv) ? String(tv) : (Math.abs(tv - Math.round(tv)) < 1e-6 ? String(Math.round(tv)) : tv.toFixed(1)));
+      const lbl = !formatTick && k === tickCount && unit ? `${tStr} ${unit}` : tStr;
+      const tickW = 64;
       const tickAlign = k === tickCount ? 'r' : (k === 0 ? 'l' : 'c');
       const tx = k === 0 ? gx : (k === tickCount ? gx - tickW : gx - tickW / 2);
       this.text(tx, y + 4, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: tickAlign, w: tickW, track: false });
@@ -1248,16 +1449,16 @@ export class SvgCanvas {
 
     tracks.forEach((tr, idx) => {
       const ry = trackY(idx);
-      // Track lane background + left label
       this.els.push(`<rect x="${plotX.toFixed(1)}" y="${ry.toFixed(1)}" width="${plotW.toFixed(1)}" height="${rowH.toFixed(1)}" rx="5" fill="${PALETTE.grayFill}" fill-opacity="0.38" stroke="${PALETTE.hair}" stroke-width="0.9"/>`);
       this.text(x, ry + (rowH - Math.max(MIN_FONT_PX, size)) / 2 - 1, tr.label || `T${idx + 1}`, {
         size: Math.max(MIN_FONT_PX, size), color: PALETTE.navy, bold: true, align: 'r', w: labelW - 10, track: false
       });
 
-      for (const ev of (tr.events || [])) {
+      const events = tr.events || [];
+      events.forEach((ev, evIdx) => {
         const ex1 = mapX(ev.start);
         const ex2 = mapX(ev.end);
-        const ew = Math.max(3, ex2 - ex1);
+        const ew = Math.max(4, ex2 - ex1);
         const st = kindStyle(ev.kind || 'work');
         const fill = ev.fill || st.fill;
         const edge = ev.edge || st.edge;
@@ -1268,20 +1469,45 @@ export class SvgCanvas {
         }
         if (ev.label) {
           const sz = Math.max(MIN_FONT_PX, size - 0.5);
-          if (estimateTextWidth(ev.label, sz) <= ew - 8) {
+          const tw = estimateTextWidth(ev.label, sz);
+          if (tw * 0.84 <= ew - 6) {
             this.text(ex1 + 4, ry + (rowH - sz) / 2 - 1, ev.label, { size: sz, color, bold: !st.hatch, align: 'c', w: ew - 8, track: false });
+          } else {
+            // Place narrow-bar label cleanly to the left or right in free lane space rather than dropping it
+            const prevEnd = evIdx > 0 ? mapX(events[evIdx - 1].end) : plotX;
+            const nextStart = evIdx + 1 < events.length ? mapX(events[evIdx + 1].start) : (plotX + plotW);
+            const rightRoom = nextStart - ex2;
+            const leftRoom = ex1 - prevEnd;
+            if (rightRoom >= tw + 6) {
+              this.text(ex2 + 5, ry + (rowH - sz) / 2 - 1, ev.label, { size: sz, color, bold: !st.hatch, align: 'l', w: tw });
+            } else if (leftRoom >= tw + 6) {
+              this.text(ex1 - tw - 5, ry + (rowH - sz) / 2 - 1, ev.label, { size: sz, color, bold: !st.hatch, align: 'r', w: tw });
+            } else {
+              const cx = Math.max(plotX, Math.min(plotX + plotW - tw, (ex1 + ex2) / 2 - tw / 2));
+              this.text(cx, ry - sz - 3, ev.label, { size: sz, color, bold: !st.hatch, align: 'c', w: tw });
+            }
           }
         }
-      }
+      });
     });
 
-    // Cross-track vertical synchronization markers
+    // Cross-track synchronization or causal connectors (vertical at `t` OR cross-time `fromT -> toT`)
     for (const sy of (syncs || [])) {
-      const sx = mapX(sy.t);
+      const tFrom = sy.fromT ?? sy.t;
+      const tTo = sy.toT ?? sy.t;
+      const sx1 = mapX(tFrom);
+      const sx2 = mapX(tTo);
       const yFrom = trackY(sy.from) + (sy.to >= sy.from ? rowH - 2 : 2);
       const yTo = trackY(sy.to) + (sy.to >= sy.from ? 2 : rowH - 2);
       const col = sy.color || PALETTE.orange;
-      this.arrow([[sx, yFrom], [sx, yTo]], { color: col, w: 1.4, dash: true, label: sy.label || '', lside: 'right' });
+      if (Math.abs(sx1 - sx2) < 1) {
+        this.arrow([[sx1, yFrom], [sx2, yTo]], { color: col, w: 1.4, dash: true, label: sy.label || '', lside: sy.lside || 'right' });
+      } else {
+        const midY = (yFrom + yTo) / 2;
+        this.arrow([[sx1, yFrom], [sx1, midY], [sx2, midY], [sx2, yTo]], {
+          color: col, w: 1.4, dash: true, label: sy.label || '', lside: sy.lside || 'above'
+        });
+      }
     }
 
     const box = new Box(x, y, w, totalH);
@@ -1470,12 +1696,15 @@ export class SvgCanvas {
 
   /**
    * Calibrated 2D numeric coordinate frame (linear or log-log) with dashed grid, ticks,
-   * axis labels, reference lines, and exact `map(vx, vy)` / `mapX(vx)` / `mapY(vy)` transforms.
+   * optional zero-origin axes, plot clipping, and bound helpers:
+   * `map`, `mapX`, `mapY`, `plotFn`, `plotParametric`, `shadeBetween`, `dropGuides`,
+   * `transformedGrid`, `vector`.
    */
   axisFrame(x, y, w, h, {
     xDomain = [0, 10], yDomain = [0, 100], logX = false, logY = false,
     xTicks = 5, yTicks = 5, xLabel = '', yLabel = '', xUnit = '', yUnit = '',
     xFormat = null, yFormat = null, hLines = [], vLines = [], grid = true,
+    originAxes = 'auto',
     pad = { l: 58, r: 18, t: 16, b: 42 }
   } = {}) {
     const pl = pad.l ?? 58, pr = pad.r ?? 18, pt = pad.t ?? 16, pb = pad.b ?? 42;
@@ -1490,6 +1719,16 @@ export class SvgCanvas {
     const ly0 = logY ? Math.log10(Math.max(1e-9, y0)) : y0;
     const ly1 = logY ? Math.log10(Math.max(1e-9, y1)) : y1;
 
+    const rawMapX = vx => {
+      const v = logX ? Math.log10(Math.max(1e-9, Number(vx))) : Number(vx);
+      const t = (lx1 === lx0) ? 0 : (v - lx0) / (lx1 - lx0);
+      return px + t * pw;
+    };
+    const rawMapY = vy => {
+      const v = logY ? Math.log10(Math.max(1e-9, Number(vy))) : Number(vy);
+      const t = (ly1 === ly0) ? 0 : (v - ly0) / (ly1 - ly0);
+      return py + ph - t * ph;
+    };
     const mapX = vx => {
       const v = logX ? Math.log10(Math.max(1e-9, Number(vx))) : Number(vx);
       const t = (lx1 === lx0) ? 0 : (v - lx0) / (lx1 - lx0);
@@ -1501,6 +1740,7 @@ export class SvgCanvas {
       return py + ph - Math.max(0, Math.min(1, t)) * ph;
     };
     const map = (vx, vy) => [mapX(vx), mapY(vy)];
+    const mapRaw = (vx, vy) => [rawMapX(vx), rawMapY(vy)];
 
     const makeTicks = (spec, d0, d1, isLog) => {
       if (Array.isArray(spec)) return spec;
@@ -1517,7 +1757,7 @@ export class SvgCanvas {
     const fmtNum = v => {
       if (Math.abs(v) >= 1000) return `${+(v / 1000).toFixed(1)}k`;
       if (Math.abs(v - Math.round(v)) < 1e-6) return String(Math.round(v));
-      return v < 1 ? String(+v.toFixed(2)) : String(+v.toFixed(1));
+      return Math.abs(v) < 1 ? String(+v.toFixed(2)) : String(+v.toFixed(1));
     };
 
     const xt = makeTicks(xTicks, x0, x1, logX);
@@ -1540,7 +1780,20 @@ export class SvgCanvas {
       this.text(x, gy - 6, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'r', w: pl - 8, track: false });
     }
 
-    // Crisp L-shaped axes
+    // Optional zero-origin axes when 0 lies inside a linear domain
+    const drawOrigin = originAxes === true || (originAxes === 'auto' && ((!logX && x0 < 0 && x1 > 0) || (!logY && y0 < 0 && y1 > 0)));
+    if (drawOrigin) {
+      if (!logX && x0 < 0 && x1 > 0) {
+        const zx = mapX(0);
+        this.line(zx, py, zx, py + ph, { color: PALETTE.border, w: 1.3, track: false });
+      }
+      if (!logY && y0 < 0 && y1 > 0) {
+        const zy = mapY(0);
+        this.line(px, zy, px + pw, zy, { color: PALETTE.border, w: 1.3, track: false });
+      }
+    }
+
+    // Crisp L-shaped frame axes
     this.line(px, py, px, py + ph, { color: PALETTE.slate, w: 1.4, track: false });
     this.line(px, py + ph, px + pw, py + ph, { color: PALETTE.slate, w: 1.4, track: false });
 
@@ -1573,10 +1826,162 @@ export class SvgCanvas {
       this.els.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="${PALETTE.sub}" text-anchor="middle" transform="rotate(-90 ${lx.toFixed(1)} ${ly.toFixed(1)})">${escXml(yl)}</text>`);
     }
 
+    const self = this;
+    const withClip = (clip, fn) => (clip ? self.clipRect(px, py, pw, ph, fn) : fn());
+
+    const plotParametric = (fn, {
+      tMin = 0, tMax = 1, samples = 64, color = PALETTE.blue, w: lw = 2.4,
+      dash = false, clip = true, opacity = 1
+    } = {}) => {
+      const pts = [];
+      const n = Math.max(4, samples);
+      for (let i = 0; i <= n; i++) {
+        const t = tMin + ((tMax - tMin) * i) / n;
+        const val = fn(t);
+        if (!Array.isArray(val) || !Number.isFinite(val[0]) || !Number.isFinite(val[1])) continue;
+        pts.push(mapRaw(val[0], val[1]));
+      }
+      if (pts.length < 2) return [];
+      const d = pts.map(([ax, ay], i) => `${i === 0 ? 'M' : 'L'} ${ax.toFixed(1)},${ay.toFixed(1)}`).join(' ');
+      withClip(clip, () => self.path(d, { color, w: lw, dash, opacity }));
+      return pts;
+    };
+
+    const plotFn = (fn, {
+      xMin = x0, xMax = x1, samples = 64, color = PALETTE.blue, w: lw = 2.4,
+      dash = false, clip = true, opacity = 1,
+      areaFill = null, areaTo = y0, areaOpacity = 0.28,
+      label = '', labelAt = null, labelDy = -16, labelAlign = 'r'
+    } = {}) => {
+      const pts = [];
+      const n = Math.max(4, samples);
+      for (let i = 0; i <= n; i++) {
+        const vx = xMin + ((xMax - xMin) * i) / n;
+        const vy = fn(vx);
+        if (!Number.isFinite(vy)) continue;
+        pts.push(mapRaw(vx, vy));
+      }
+      if (pts.length < 2) return [];
+      const d = pts.map(([ax, ay], i) => `${i === 0 ? 'M' : 'L'} ${ax.toFixed(1)},${ay.toFixed(1)}`).join(' ');
+      withClip(clip, () => {
+        if (areaFill) {
+          const baseY = rawMapY(areaTo);
+          const first = pts[0], last = pts[pts.length - 1];
+          const areaD = `${d} L ${last[0].toFixed(1)},${baseY.toFixed(1)} L ${first[0].toFixed(1)},${baseY.toFixed(1)} Z`;
+          self.els.push(`<path d="${areaD}" fill="${areaFill}" opacity="${areaOpacity}" stroke="none"/>`);
+        }
+        self.path(d, { color, w: lw, dash, opacity });
+      });
+      if (label) {
+        const lxVal = labelAt !== null ? labelAt : xMin + (xMax - xMin) * 0.92;
+        const lyVal = fn(lxVal);
+        if (Number.isFinite(lyVal)) {
+          const [sx, sy] = map(lxVal, lyVal);
+          const tw = estimateTextWidth(label, 11.5);
+          const tx = labelAlign === 'r' ? Math.min(px + pw - tw - 2, sx - tw) : (labelAlign === 'c' ? sx - tw / 2 : sx);
+          self.text(Math.max(px + 2, tx), Math.max(py + 2, Math.min(py + ph - 16, sy + labelDy)), label, {
+            size: 11.5, color, bold: true, align: labelAlign, w: tw
+          });
+        }
+      }
+      return pts;
+    };
+
+    const shadeBetween = (fnTop, fnBot, {
+      xMin = x0, xMax = x1, samples = 48, fill = PALETTE.blueFill,
+      edge = 'none', opacity = 0.45, clip = true,
+      label = '', labelColor = PALETTE.blue, labelPos = null
+    } = {}) => {
+      const topFn = typeof fnTop === 'function' ? fnTop : () => Number(fnTop);
+      const botFn = typeof fnBot === 'function' ? fnBot : () => Number(fnBot);
+      const upper = [], lower = [];
+      const n = Math.max(4, samples);
+      for (let i = 0; i <= n; i++) {
+        const vx = xMin + ((xMax - xMin) * i) / n;
+        const ytVal = topFn(vx), ybVal = botFn(vx);
+        if (!Number.isFinite(ytVal) || !Number.isFinite(ybVal)) continue;
+        upper.push(mapRaw(vx, ytVal));
+        lower.push(mapRaw(vx, ybVal));
+      }
+      if (upper.length < 2) return;
+      const polyPts = [...upper, ...lower.reverse()];
+      const ptsStr = polyPts.map(([ax, ay]) => `${ax.toFixed(1)},${ay.toFixed(1)}`).join(' ');
+      withClip(clip, () => {
+        self.els.push(`<polygon points="${ptsStr}" fill="${fill}" stroke="${edge}" stroke-width="${edge === 'none' ? 0 : 1.1}" opacity="${opacity}"/>`);
+      });
+      if (label) {
+        let cx, cy;
+        if (Array.isArray(labelPos)) {
+          [cx, cy] = map(labelPos[0], labelPos[1]);
+        } else {
+          const midX = (xMin + xMax) / 2;
+          const midY = (topFn(midX) + botFn(midX)) / 2;
+          [cx, cy] = map(midX, midY);
+        }
+        const tw = estimateTextWidth(label, MIN_FONT_PX);
+        self.text(cx - tw / 2, cy - 7, label, { size: MIN_FONT_PX, color: labelColor, bold: true, align: 'c', w: tw });
+      }
+    };
+
+    const dropGuides = (vx, vy, {
+      color = PALETTE.grayEdge, dash = '4,3', w: lw = 1.1,
+      toX = true, toY = true, xLabel: xl = '', yLabel: yl = ''
+    } = {}) => {
+      const [sx, sy] = map(vx, vy);
+      if (toX) {
+        self.line(sx, sy, sx, py + ph, { color, w: lw, dash, track: false });
+        if (xl) self.ctext(sx, py + ph + 7, xl, { size: MIN_FONT_PX, color, bold: true, mono: true, track: false });
+      }
+      if (toY) {
+        self.line(px, sy, sx, sy, { color, w: lw, dash, track: false });
+        if (yl) self.text(x, sy - 6, yl, { size: MIN_FONT_PX, color, bold: true, mono: true, align: 'r', w: pl - 8, track: false });
+      }
+    };
+
+    const transformedGrid = (fn, {
+      xRange = [Math.ceil(x0), Math.floor(x1)],
+      yRange = [Math.ceil(y0), Math.floor(y1)],
+      step = 1, samples = 24, color = PALETTE.blueEdge, w: lw = 1.0,
+      opacity = 0.5, dash = false, clip = true
+    } = {}) => {
+      withClip(clip, () => {
+        const s = Math.max(0.1, step);
+        for (let gx = xRange[0]; gx <= xRange[1] + 1e-6; gx += s) {
+          const pts = [];
+          for (let i = 0; i <= samples; i++) {
+            const gy = yRange[0] + ((yRange[1] - yRange[0]) * i) / samples;
+            const [tx, ty] = fn(gx, gy);
+            pts.push(mapRaw(tx, ty));
+          }
+          const d = pts.map(([ax, ay], i) => `${i === 0 ? 'M' : 'L'} ${ax.toFixed(1)},${ay.toFixed(1)}`).join(' ');
+          self.path(d, { color, w: lw, dash, opacity });
+        }
+        for (let gy = yRange[0]; gy <= yRange[1] + 1e-6; gy += s) {
+          const pts = [];
+          for (let i = 0; i <= samples; i++) {
+            const gx = xRange[0] + ((xRange[1] - xRange[0]) * i) / samples;
+            const [tx, ty] = fn(gx, gy);
+            pts.push(mapRaw(tx, ty));
+          }
+          const d = pts.map(([ax, ay], i) => `${i === 0 ? 'M' : 'L'} ${ax.toFixed(1)},${ay.toFixed(1)}`).join(' ');
+          self.path(d, { color, w: lw, dash, opacity });
+        }
+      });
+    };
+
+    const dataVector = (xA, yA, xB, yB, opts = {}) => {
+      const [sx1, sy1] = mapRaw(xA, yA);
+      const [sx2, sy2] = mapRaw(xB, yB);
+      return self.vector(sx1, sy1, sx2, sy2, opts);
+    };
+
     const box = new Box(x, y, w, h);
     const plotBox = new Box(px, py, pw, ph);
     this._checkBounds(box, 'axisFrame');
-    return { box, plotBox, map, mapX, mapY };
+    return {
+      box, plotBox, map, mapRaw, mapX, mapY,
+      plotFn, plotParametric, shadeBetween, dropGuides, transformedGrid, vector: dataVector
+    };
   }
 
   /**
