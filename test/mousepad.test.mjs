@@ -1429,6 +1429,250 @@ See [loop body](#ref-part).
       assert.match(fs.readFileSync(partialMd, 'utf8'), /<code>main\.cpp:4-6<\/code>/);
     });
   });
+
+  it('MD-04: establishes bounded multiline declaration identity across overloads, qualifiers, formatting, moves/edits, and incomplete/ambiguous cases', () => {
+    withTempDir('mousepad-md04-multiline-', dir => {
+      const repoDir = path.join(dir, 'repo');
+      const docsDir = path.join(dir, 'docs');
+      fs.mkdirSync(repoDir, { recursive: true });
+      fs.mkdirSync(docsDir, { recursive: true });
+
+      const mkDoc = (loc, code, label = 'double step') => `# Example
+
+See [step](#ref-step).
+
+## Reference Code
+
+<a id="ref-step"></a>
+<details><summary><code>${loc}</code> — ${label}</summary>
+
+\`\`\`cpp
+${code.trimEnd()}
+\`\`\`
+</details>
+`;
+
+      // 1) Deleted multiline overload with a highly similar remaining body (+ 6) Repeated sync after block)
+      const intMulti = [
+        'double step(',
+        '    int x) {',
+        '    int y = 1;',
+        '    y += 3;',
+        '    y *= 2;',
+        '    return x + y;',
+        '}'
+      ].join('\n');
+      const dblMulti = [
+        'double step(',
+        '    double x) {',
+        '    int y = 1;',
+        '    y += 3;',
+        '    y *= 2;',
+        '    return x + y;',
+        '}'
+      ].join('\n');
+      const cpp1 = path.join(repoDir, 'main.cpp');
+      const doc1 = path.join(docsDir, 'case1.md');
+      fs.writeFileSync(cpp1, `${intMulti}\n\n${dblMulti}\n`, 'utf8');
+      fs.writeFileSync(doc1, mkDoc('main.cpp#step', dblMulti), 'utf8');
+
+      const r1 = renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(r1.warnings.length, 0);
+      const anchored1 = fs.readFileSync(doc1, 'utf8');
+      assert.match(anchored1, /<code>main\.cpp:9-15#step<\/code>/);
+      assert.match(anchored1, /double x\) \{/);
+
+      // Delete second overload -> must block, preserve markdown, and fail --strict
+      fs.writeFileSync(cpp1, `${intMulti}\n`, 'utf8');
+      const r1Blocked = renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
+      assert.equal(r1Blocked.syncSummary[0].blocked, 1);
+      assert.equal(r1Blocked.syncSummary[0].changed, false);
+      assert.equal(fs.readFileSync(doc1, 'utf8'), anchored1);
+      assert.doesNotMatch(fs.readFileSync(doc1, 'utf8'), /int x\) \{/);
+      assert.throws(() => renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+
+      // 6) Repeated synchronization after a blocked relocation must stay idempotent and keep failing --strict
+      for (let repeat = 0; repeat < 2; repeat++) {
+        const rep = renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
+        assert.equal(rep.syncSummary[0].blocked, 1);
+        assert.equal(rep.syncSummary[0].changed, false);
+        assert.equal(fs.readFileSync(doc1, 'utf8'), anchored1);
+        assert.throws(() => renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      }
+
+      // Also verify in-range replacement with incompatible multiline overload is blocked
+      fs.writeFileSync(cpp1, `${'// pad\n'.repeat(8)}${intMulti}\n`, 'utf8');
+      assert.throws(() => renderTarget(doc1, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      assert.equal(fs.readFileSync(doc1, 'utf8'), anchored1);
+
+      // 2) Equivalent single-line and multiline declarations (including nested default-arg `{1, 2}` and short body)
+      const cpp2 = path.join(repoDir, 'equiv.cpp');
+      const doc2 = path.join(docsDir, 'case2.md');
+      const singleLineFn = [
+        'double scale(std::vector<int> cfg = {1, 2}, double x = 0.0) const {',
+        '    return x + cfg.size();',
+        '}'
+      ].join('\n');
+      const multiLineFn = [
+        'double scale(',
+        '    std::vector<int> cfg = {',
+        '        1,',
+        '        2',
+        '    },',
+        '    double x = 0.0',
+        ') const {',
+        '    return x + cfg.size();',
+        '}'
+      ].join('\n');
+      fs.writeFileSync(cpp2, `// header\n\n${multiLineFn}\n`, 'utf8');
+      fs.writeFileSync(doc2, mkDoc('equiv.cpp:1-3#scale', singleLineFn, 'scale'), 'utf8');
+      const r2 = renderTarget(doc2, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(r2.warnings.length, 0);
+      assert.match(fs.readFileSync(doc2, 'utf8'), /<code>equiv\.cpp:3-11#scale<\/code>/);
+      assert.match(fs.readFileSync(doc2, 'utf8'), /double x = 0\.0/);
+
+      // Reverse direction: multiline doc -> reformatted single-line source
+      fs.writeFileSync(cpp2, `${singleLineFn}\n`, 'utf8');
+      const r2Rev = renderTarget(doc2, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(r2Rev.warnings.length, 0);
+      assert.match(fs.readFileSync(doc2, 'utf8'), /<code>equiv\.cpp:1-3#scale<\/code>/);
+
+      // 3) Declaration with qualifiers split across lines (compatible sync + incompatible qualifier rejection)
+      const cpp3 = path.join(repoDir, 'qual.cpp');
+      const doc3 = path.join(docsDir, 'case3.md');
+      const qualSingle = [
+        'static inline double eval(const double& x) const noexcept {',
+        '    int y = 1;',
+        '    y += 3;',
+        '    y *= 2;',
+        '    return x + y;',
+        '}'
+      ].join('\n');
+      const qualSplit = [
+        'static inline',
+        'double',
+        'eval(',
+        '    const double& x',
+        ')',
+        '    const',
+        '    noexcept',
+        '{',
+        '    int y = 1;',
+        '    y += 3;',
+        '    y *= 2;',
+        '    return x + y;',
+        '}'
+      ].join('\n');
+      const qualMissingConst = [
+        'static inline',
+        'double',
+        'eval(',
+        '    const double& x',
+        ')',
+        '    noexcept',
+        '{',
+        '    int y = 1;',
+        '    y += 3;',
+        '    y *= 2;',
+        '    return x + y;',
+        '}'
+      ].join('\n');
+      fs.writeFileSync(cpp3, `${qualSplit}\n`, 'utf8');
+      fs.writeFileSync(doc3, mkDoc('qual.cpp:1-6#eval', qualSingle, 'eval'), 'utf8');
+      const r3Match = renderTarget(doc3, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(r3Match.warnings.length, 0);
+      const anchored3 = fs.readFileSync(doc3, 'utf8');
+      assert.match(anchored3, /<code>qual\.cpp:1-13#eval<\/code>/);
+
+      // Dropping `const` qualifier makes the surviving overload incompatible -> must block & fail --strict
+      fs.writeFileSync(cpp3, `${qualMissingConst}\n`, 'utf8');
+      const r3Block = renderTarget(doc3, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
+      assert.equal(r3Block.syncSummary[0].blocked, 1);
+      assert.equal(fs.readFileSync(doc3, 'utf8'), anchored3);
+      assert.throws(() => renderTarget(doc3, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+
+      // 4) Legitimate relocation of an unchanged multiline function
+      const cpp4 = path.join(repoDir, 'reloc.cpp');
+      const doc4 = path.join(docsDir, 'case4.md');
+      fs.writeFileSync(cpp4, `${intMulti}\n\n${dblMulti}\n`, 'utf8');
+      fs.writeFileSync(doc4, mkDoc('reloc.cpp:9-15#step', dblMulti), 'utf8');
+      fs.writeFileSync(cpp4, `// added 1\n// added 2\n// added 3\n\n${intMulti}\n\n${dblMulti}\n`, 'utf8');
+      const r4 = renderTarget(doc4, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(r4.warnings.length, 0);
+      assert.match(fs.readFileSync(doc4, 'utf8'), /<code>reloc\.cpp:13-19#step<\/code>/);
+
+      // 5) Legitimate body modification with unchanged multiline declaration (both in-place and shifted)
+      const dblMultiEdited = dblMulti.replace('y *= 2;', 'y *= 5;');
+      fs.writeFileSync(cpp4, `// added 1\n// added 2\n// added 3\n// added 4\n\n${intMulti}\n\n${dblMultiEdited}\n`, 'utf8');
+      const r5 = renderTarget(doc4, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(r5.warnings.length, 0);
+      const after5 = fs.readFileSync(doc4, 'utf8');
+      assert.match(after5, /<code>reloc\.cpp:14-20#step<\/code>/);
+      assert.match(after5, /y \*= 5;/);
+
+      // 7a) Incomplete declaration (unclosed parameter list) must abstain from unsafe relocation and fail --strict
+      const cpp7 = path.join(repoDir, 'inc.cpp');
+      const doc7Inc = path.join(docsDir, 'case7-inc.md');
+      const dblTwoArg = [
+        'double step(',
+        '    double x,',
+        '    int mode) {',
+        '    return x + mode;',
+        '}'
+      ].join('\n');
+      fs.writeFileSync(cpp7, `${dblTwoArg}\n`, 'utf8');
+      const incompleteSnippet = 'double step(\n    double x,';
+      const orig7Inc = mkDoc('inc.cpp:10-11#step', incompleteSnippet, 'incomplete decl');
+      fs.writeFileSync(doc7Inc, orig7Inc, 'utf8');
+      const r7Inc = renderTarget(doc7Inc, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
+      assert.equal(r7Inc.syncSummary[0].blocked, 1);
+      assert.equal(r7Inc.syncSummary[0].changed, false);
+      assert.equal(fs.readFileSync(doc7Inc, 'utf8'), orig7Inc);
+      assert.ok(r7Inc.syncSummary[0].warnings.some(w => /INCOMPLETE_DECLARATION/.test(w)));
+      assert.ok(r7Inc.warnings.every(w => !/snippet found at/.test(w)), 'Incomplete decl must not emit misleading relocation hint');
+      assert.throws(() => renderTarget(doc7Inc, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+
+      // Symbol-only incomplete declaration must surface INCOMPLETE_DECLARATION in both sync and verify passes
+      const doc7IncSym = path.join(docsDir, 'case7-inc-sym.md');
+      const orig7IncSym = mkDoc('inc.cpp#step', incompleteSnippet, 'incomplete sym decl');
+      fs.writeFileSync(doc7IncSym, orig7IncSym, 'utf8');
+      const r7IncSym = renderTarget(doc7IncSym, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
+      assert.equal(r7IncSym.syncSummary[0].blocked, 1);
+      assert.equal(fs.readFileSync(doc7IncSym, 'utf8'), orig7IncSym);
+      assert.ok(r7IncSym.warnings.some(w => /INCOMPLETE_DECLARATION/.test(w)));
+      assert.throws(() => renderTarget(doc7IncSym, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+
+      // 7b) Unbounded declaration exceeding MAX_DECL_HEADER_LINES (>16 lines before `{`) abstains safely
+      const longParams = Array.from({ length: 18 }, (_, i) => `    double p${i}${i < 17 ? ',' : ''}`).join('\n');
+      const longDeclA = `double big(\n${longParams}\n) {\n    int y = 1;\n    y += 3;\n    return y + p0;\n}`;
+      const longDeclB = `double big(\n${longParams.replace('double p17', 'int p17')}\n) {\n    int y = 1;\n    y += 3;\n    return y + p0;\n}`;
+      const cpp7Long = path.join(repoDir, 'long.cpp');
+      const doc7Long = path.join(docsDir, 'case7-long.md');
+      fs.writeFileSync(cpp7Long, `${longDeclB}\n`, 'utf8');
+      const orig7Long = mkDoc('long.cpp:30-54#big', longDeclA, 'long decl');
+      fs.writeFileSync(doc7Long, orig7Long, 'utf8');
+      const r7Long = renderTarget(doc7Long, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
+      assert.equal(r7Long.syncSummary[0].blocked, 1);
+      assert.equal(r7Long.syncSummary[0].changed, false);
+      assert.equal(fs.readFileSync(doc7Long, 'utf8'), orig7Long);
+      assert.ok(r7Long.syncSummary[0].warnings.some(w => /INCOMPLETE_DECLARATION/.test(w)));
+      assert.throws(() => renderTarget(doc7Long, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+
+      // 7c) Ambiguous multiline declarations (two identical-signature multiline candidates) must block with AMBIGUOUS_SYMBOL
+      const cpp7Amb = path.join(repoDir, 'ambig.cpp');
+      const doc7Amb = path.join(docsDir, 'case7-ambig.md');
+      const dupMulti = dblMulti.replace('y *= 2;', 'y *= 9;');
+      fs.writeFileSync(cpp7Amb, `namespace a {\n${dupMulti}\n}\n\nnamespace b {\n${dupMulti}\n}\n`, 'utf8');
+      const orig7Amb = mkDoc('ambig.cpp:30-36#step', dblMulti, 'ambiguous multiline');
+      fs.writeFileSync(doc7Amb, orig7Amb, 'utf8');
+      const r7Amb = renderTarget(doc7Amb, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
+      assert.equal(r7Amb.syncSummary[0].blocked, 1);
+      assert.equal(r7Amb.syncSummary[0].changed, false);
+      assert.equal(fs.readFileSync(doc7Amb, 'utf8'), orig7Amb);
+      assert.ok(r7Amb.syncSummary[0].warnings.some(w => /AMBIGUOUS_SYMBOL/.test(w)));
+      assert.throws(() => renderTarget(doc7Amb, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+    });
+  });
 });
 
 describe('Suite 11: Inherited Book-Wide #term-* Glossary & llms.txt v2', () => {

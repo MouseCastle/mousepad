@@ -149,33 +149,524 @@ function escapeRe(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function findEnclosingBlock(srcLines, startIdx) {
-  const n = srcLines.length;
-  // Detect brace-delimited block on startIdx or within next 2 lines
-  let braceLine = -1;
-  for (let k = startIdx; k < Math.min(n, startIdx + 3); k++) {
-    if (srcLines[k].includes('{')) { braceLine = k; break; }
-  }
-  if (braceLine >= 0) {
-    let depth = 0;
-    let opened = false;
-    for (let k = braceLine; k < n; k++) {
-      const ln = srcLines[k];
-      for (let c = 0; c < ln.length; c++) {
-        if (ln[c] === '{') { depth++; opened = true; }
-        else if (ln[c] === '}') { depth--; }
+const MAX_DECL_HEADER_LINES = 16;
+const MAX_DECL_WALKBACK_LINES = 4;
+const DECL_KEYWORD_RE = /^(?:(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|interface|type)\b|(?:async\s+)?(?:def|class)\b|(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?(?:extern\s+(?:"[^"]*"\s+)?)?(?:fn|struct|enum|trait|impl)\b|func\b|template\s*<)/;
+const PYTHON_DEF_RE = /^(?:async\s+)?(?:def|class)\b/;
+const LEADING_DECL_LINE_RE = /^(?:template\s*<.*|(?:\[\[[^\]]*\]\]\s*)+|[A-Za-z_~][\w:<>,\s*&]*)$/;
+
+function isSingleCharLiteral(ln, idx) {
+  if (ln[idx] !== "'" || idx + 2 >= ln.length) return false;
+  if (ln[idx + 1] === '\\') return idx + 3 < ln.length && ln[idx + 3] === "'";
+  return ln[idx + 2] === "'";
+}
+
+function matchOperatorAngle(ln, idx) {
+  const before = ln.slice(0, idx);
+  if (!/\boperator\s*$/.test(before)) return 0;
+  const rest = ln.slice(idx);
+  const m = rest.match(/^(?:<<=|>>=|<=>|<<|>>|<=|>=|<|>)/);
+  return m ? m[0].length : 0;
+}
+
+/**
+ * Bounded scan of a declaration header starting at `startIdx`, tracking nested delimiters
+ * `()`, `[]`, `<>`, nested `{}` inside params/initializers, comments, and literals.
+ * Stops at the function-body opening `{`, Python header `:`, statement `;`, or `maxLines`.
+ */
+function scanDeclHeader(lines, startIdx, maxLines = MAX_DECL_HEADER_LINES) {
+  const limit = Math.min(lines.length, startIdx + maxLines);
+  const firstTrim = normTrim(lines[startIdx] || '');
+  const isPythonDef = PYTHON_DEF_RE.test(firstTrim);
+
+  let inBlockComment = false;
+  let inDoubleQuote = false;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let angleDepth = 0;
+  let nestedBraceDepth = 0;
+  let sawParenOpen = false;
+  let sawParenClose = false;
+  let sawCtorInitColon = false;
+  let unbalanced = false;
+  let lastNonSpace = '';
+  const parts = [];
+
+  for (let k = startIdx; k < limit; k++) {
+    const ln = lines[k];
+    let buf = '';
+    for (let c = 0; c < ln.length; c++) {
+      const ch = ln[c];
+      const next = c + 1 < ln.length ? ln[c + 1] : '';
+
+      if (inBlockComment) {
+        if (ch === '*' && next === '/') {
+          inBlockComment = false;
+          c++;
+          buf += ' ';
+        }
+        continue;
       }
-      if (opened && depth <= 0) {
-        return { start: startIdx + 1, end: k + 1 };
+      if (inDoubleQuote) {
+        buf += ch;
+        if (ch === '\\' && c + 1 < ln.length) {
+          buf += ln[++c];
+        } else if (ch === '"') {
+          inDoubleQuote = false;
+          lastNonSpace = '"';
+        }
+        continue;
+      }
+      if (ch === '/' && next === '/') {
+        buf += ' ';
+        break;
+      }
+      if (ch === '/' && next === '*') {
+        inBlockComment = true;
+        c++;
+        buf += ' ';
+        continue;
+      }
+      if (isPythonDef && ch === '#') {
+        buf += ' ';
+        break;
+      }
+      if (ch === '"') {
+        inDoubleQuote = true;
+        buf += ch;
+        continue;
+      }
+      if (ch === "'" && isSingleCharLiteral(ln, c)) {
+        const end = ln[c + 1] === '\\' ? c + 3 : c + 2;
+        buf += ln.slice(c, end + 1);
+        c = end;
+        lastNonSpace = "'";
+        continue;
+      }
+
+      // Skip arrow tokens `->` and `=>` without affecting angleDepth
+      if ((ch === '-' || ch === '=') && next === '>') {
+        buf += ch + next;
+        c++;
+        lastNonSpace = '>';
+        continue;
+      }
+
+      // Skip C++ operator< / operator<= / operator<< / operator>> / operator<=>
+      if ((ch === '<' || ch === '>') && parenDepth === 0 && bracketDepth === 0 && nestedBraceDepth === 0) {
+        const opLen = matchOperatorAngle(ln, c);
+        if (opLen > 0) {
+          buf += ln.slice(c, c + opLen);
+          c += opLen - 1;
+          lastNonSpace = ln[c];
+          continue;
+        }
+      }
+
+      if (ch === '(') {
+        parenDepth++;
+        sawParenOpen = true;
+        buf += ch;
+        lastNonSpace = ch;
+        continue;
+      }
+      if (ch === ')') {
+        if (parenDepth === 0) {
+          unbalanced = true;
+        } else {
+          if (nestedBraceDepth > 0) unbalanced = true;
+          parenDepth--;
+          if (parenDepth === 0) sawParenClose = true;
+        }
+        buf += ch;
+        lastNonSpace = ch;
+        continue;
+      }
+      if (ch === '[') {
+        bracketDepth++;
+        buf += ch;
+        lastNonSpace = ch;
+        continue;
+      }
+      if (ch === ']') {
+        if (bracketDepth === 0) unbalanced = true;
+        else bracketDepth--;
+        buf += ch;
+        lastNonSpace = ch;
+        continue;
+      }
+
+      const topLevel = parenDepth === 0 && bracketDepth === 0 && nestedBraceDepth === 0;
+
+      if (topLevel && ch === '<') {
+        if (next === '=' || next === '<') {
+          buf += ch + next;
+          c++;
+          lastNonSpace = next;
+        } else {
+          angleDepth++;
+          buf += ch;
+          lastNonSpace = ch;
+        }
+        continue;
+      }
+      if (topLevel && ch === '>' && angleDepth > 0) {
+        angleDepth--;
+        buf += ch;
+        lastNonSpace = ch;
+        continue;
+      }
+
+      if (ch === '{') {
+        if (topLevel && angleDepth === 0) {
+          // C++ constructor member-initializer list brace (e.g. `Foo(int a) : x{a} {`)
+          if (sawCtorInitColon && /[A-Za-z0-9_>]/.test(lastNonSpace)) {
+            nestedBraceDepth++;
+            buf += ch;
+            lastNonSpace = ch;
+            continue;
+          }
+          parts.push(buf);
+          return {
+            kind: 'brace',
+            braceLine: k,
+            braceCol: c,
+            colonLine: -1,
+            headerRaw: parts.join(' '),
+            unbalanced,
+            truncatedByBound: false,
+            sawParenOpen,
+            sawParenClose
+          };
+        }
+        nestedBraceDepth++;
+        buf += ch;
+        lastNonSpace = ch;
+        continue;
+      }
+      if (ch === '}') {
+        if (nestedBraceDepth > 0) {
+          nestedBraceDepth--;
+          buf += ch;
+          lastNonSpace = ch;
+          continue;
+        }
+        unbalanced = true;
+        parts.push(buf);
+        return {
+          kind: 'incomplete',
+          braceLine: -1,
+          braceCol: -1,
+          colonLine: -1,
+          headerRaw: parts.join(' '),
+          unbalanced: true,
+          truncatedByBound: false,
+          sawParenOpen,
+          sawParenClose
+        };
+      }
+
+      if (topLevel && angleDepth === 0 && ch === ';') {
+        parts.push(buf);
+        return {
+          kind: 'statement',
+          braceLine: -1,
+          braceCol: -1,
+          colonLine: -1,
+          headerRaw: parts.join(' '),
+          unbalanced,
+          truncatedByBound: false,
+          sawParenOpen,
+          sawParenClose
+        };
+      }
+
+      if (topLevel && angleDepth === 0 && ch === ':') {
+        if (next === ':') {
+          buf += '::';
+          c++;
+          lastNonSpace = ':';
+          continue;
+        }
+        if (isPythonDef) {
+          const rest = ln.slice(c + 1).replace(/#.*$/, '').trim();
+          if (!rest) {
+            parts.push(buf);
+            return {
+              kind: 'indent',
+              braceLine: -1,
+              braceCol: -1,
+              colonLine: k,
+              headerRaw: parts.join(' '),
+              unbalanced,
+              truncatedByBound: false,
+              sawParenOpen,
+              sawParenClose
+            };
+          }
+        } else if (sawParenClose) {
+          sawCtorInitColon = true;
+        }
+      }
+
+      buf += ch;
+      if (!/\s/.test(ch)) lastNonSpace = ch;
+    }
+    parts.push(buf);
+  }
+
+  const unclosed = parenDepth !== 0 || bracketDepth !== 0 || angleDepth !== 0 || nestedBraceDepth !== 0 || inBlockComment || inDoubleQuote;
+  return {
+    kind: 'incomplete',
+    braceLine: -1,
+    braceCol: -1,
+    colonLine: -1,
+    headerRaw: parts.join(' '),
+    unbalanced: unbalanced || unclosed,
+    truncatedByBound: limit < lines.length,
+    sawParenOpen,
+    sawParenClose
+  };
+}
+
+function normalizeDeclHeader(raw) {
+  let s = String(raw || '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/\s*\{\s*$/, '').replace(/\s*:\s*$/, '').trim();
+  s = s
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/,\s*\)/g, ')')
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/\[\s+/g, '[')
+    .replace(/\s+\]/g, ']')
+    .replace(/\{\s+/g, '{')
+    .replace(/\s+\}/g, '}')
+    .replace(/<\s+/g, '<')
+    .replace(/(?<![-=])\s+>/g, '>');
+  return s.trim();
+}
+
+function stripLeadingTemplateAndAttrs(s) {
+  let cur = s.trim();
+  for (let pass = 0; pass < 6; pass++) {
+    const before = cur;
+    if (cur.startsWith('[[')) {
+      let d = 0;
+      let end = -1;
+      for (let i = 0; i < cur.length; i++) {
+        if (cur[i] === '[') d++;
+        else if (cur[i] === ']') { d--; if (d === 0) { end = i; break; } }
+      }
+      if (end > 0) cur = cur.slice(end + 1).trim();
+    }
+    const tm = cur.match(/^template\s*</);
+    if (tm) {
+      let d = 0;
+      let end = -1;
+      for (let i = tm[0].length - 1; i < cur.length; i++) {
+        if (cur[i] === '<') d++;
+        else if (cur[i] === '>') { d--; if (d === 0) { end = i; break; } }
+      }
+      if (end > 0) cur = cur.slice(end + 1).trim();
+    }
+    if (cur === before) break;
+  }
+  return cur;
+}
+
+const SKIP_SPECIFIER_PARENS = new Set(['decltype', 'alignas', '__attribute__', '__declspec', 'typeof']);
+
+function extractNameFromDeclHeader(headerNorm) {
+  if (!headerNorm) return null;
+  const s = stripLeadingTemplateAndAttrs(headerNorm);
+  if (!s) return null;
+
+  let m;
+  if ((m = s.match(/^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|interface|type)\s+([A-Za-z_$][\w$]*)/))) {
+    return m[1];
+  }
+  if ((m = s.match(/^(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)/))) {
+    return m[1];
+  }
+  if ((m = s.match(/^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?(?:extern\s+(?:"[^"]*"\s+)?)?(?:fn|struct|enum|trait|impl)\s+(?:<[^>]+>\s*)?([A-Za-z_]\w*)/))) {
+    return m[1];
+  }
+  if ((m = s.match(/^func\s+(?:\([^)]+\)\s*)?([A-Za-z_]\w*)/))) {
+    return m[1];
+  }
+  if ((m = s.match(/^(?:(?:export|public|private|protected|internal|abstract|final|sealed|static)\s+)*(?:class|struct|enum(?:\s+class)?)\s+([A-Za-z_]\w*(?:::[A-Za-z_]\w*)?)/))) {
+    return m[1];
+  }
+
+  // Locate the first top-level parameter list `(...)` (skipping leading specifier parens like decltype(...))
+  let angle = 0;
+  let openIdx = -1;
+  let closeIdx = -1;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '<') {
+      const opLen = matchOperatorAngle(s, i);
+      if (opLen > 0) { i += opLen - 1; continue; }
+      angle++;
+    } else if (ch === '>' && angle > 0) {
+      angle--;
+    } else if (ch === '(' && angle === 0) {
+      let pDepth = 0;
+      let endP = -1;
+      for (let j = i; j < s.length; j++) {
+        if (s[j] === '(') pDepth++;
+        else if (s[j] === ')') {
+          pDepth--;
+          if (pDepth === 0) { endP = j; break; }
+        }
+      }
+      if (endP === -1) return null;
+      const prevWordM = s.slice(0, i).trim().match(/([A-Za-z_]\w*)$/);
+      if (prevWordM && SKIP_SPECIFIER_PARENS.has(prevWordM[1])) {
+        i = endP;
+        continue;
+      }
+      openIdx = i;
+      closeIdx = endP;
+      break;
+    }
+  }
+  if (openIdx <= 0 || closeIdx === -1) return null;
+
+  const beforeParen = s.slice(0, openIdx).trim();
+  if (!beforeParen || /[;=]/.test(beforeParen)) return null;
+
+  // Reject statements starting with control keywords
+  const firstWordM = beforeParen.match(/^([A-Za-z_]\w*)\b/);
+  if (firstWordM && CTRL_KEYWORDS.has(firstWordM[1])) return null;
+
+  const opM = beforeParen.match(/(?:^|\s)((?:[A-Za-z_]\w*::)?operator\s*(?:<<=|>>=|<=>|<<|>>|<=|>=|==|!=|&&|\|\||\+\+|--|->\*?|new\[\]|delete\[\]|new|delete|\(\)|\[\]|[+\-*/%^&|~!=<>]))$/);
+  if (opM) return opM[1].replace(/\s+/g, '');
+
+  const nameM = beforeParen.match(/(?:^|[\s*&>])([A-Za-z_~]\w*(?:::[A-Za-z_~]\w*)?)$/);
+  if (!nameM) return null;
+  const name = nameM[1];
+  const tail = name.split('::').pop();
+  if (CTRL_KEYWORDS.has(tail)) return null;
+  return name;
+}
+
+function looksLikeIncompleteDecl(headerRaw) {
+  const norm = normalizeDeclHeader(headerRaw);
+  if (!norm) return false;
+  const s = stripLeadingTemplateAndAttrs(norm);
+  if (!s) return false;
+  if (DECL_KEYWORD_RE.test(norm) || DECL_KEYWORD_RE.test(s)) return true;
+
+  const openIdx = s.indexOf('(');
+  if (openIdx <= 0) return false;
+  const beforeParen = s.slice(0, openIdx).trim();
+  if (!beforeParen || /[;=]/.test(beforeParen)) return false;
+
+  const firstWordM = beforeParen.match(/^([A-Za-z_]\w*)\b/);
+  if (firstWordM && CTRL_KEYWORDS.has(firstWordM[1])) return false;
+
+  // Require a type/qualifier prefix before the identifier (avoid flagging bare calls like `process(\n arg1`)
+  const nameM = beforeParen.match(/^(.*\S)\s+([A-Za-z_~]\w*(?:::[A-Za-z_~]\w*)?)$/);
+  if (!nameM) return false;
+  const tail = nameM[2].split('::').pop();
+  return !CTRL_KEYWORDS.has(tail);
+}
+
+function countBodyBraces(lines, braceLine, braceCol) {
+  let depth = 0;
+  let opened = false;
+  let closedAt = -1;
+  let inBlockComment = false;
+  let inDoubleQuote = false;
+
+  for (let k = braceLine; k < lines.length; k++) {
+    const ln = lines[k];
+    const startCol = k === braceLine ? braceCol : 0;
+    for (let c = startCol; c < ln.length; c++) {
+      const ch = ln[c];
+      const next = c + 1 < ln.length ? ln[c + 1] : '';
+
+      if (inBlockComment) {
+        if (ch === '*' && next === '/') { inBlockComment = false; c++; }
+        continue;
+      }
+      if (inDoubleQuote) {
+        if (ch === '\\' && c + 1 < ln.length) { c++; }
+        else if (ch === '"') { inDoubleQuote = false; }
+        continue;
+      }
+      if (ch === '/' && next === '/') break;
+      if (ch === '/' && next === '*') { inBlockComment = true; c++; continue; }
+      if (ch === '"') { inDoubleQuote = true; continue; }
+      if (ch === "'" && isSingleCharLiteral(ln, c)) {
+        c = ln[c + 1] === '\\' ? c + 3 : c + 2;
+        continue;
+      }
+
+      if (ch === '{') {
+        depth++;
+        opened = true;
+      } else if (ch === '}') {
+        depth--;
+        if (opened && depth === 0 && closedAt === -1) {
+          closedAt = k;
+        }
       }
     }
-    return { start: startIdx + 1, end: Math.min(n, startIdx + 40) };
+    if (opened && depth <= 0 && closedAt !== -1) {
+      return { opened, depth, closedAt };
+    }
   }
-  // Detect Python / indent-delimited block
-  if (/:\s*(?:#.*)?$/.test(srcLines[startIdx])) {
+  return { opened, depth, closedAt };
+}
+
+function walkBackDeclStart(srcLines, startIdx) {
+  const curTrim = (srcLines[startIdx] || '').trim();
+  if (DECL_KEYWORD_RE.test(curTrim)) {
+    // Allow walking back over `template<...>` or `[[...]]` only
+    let idx = startIdx;
+    for (let step = 0; step < MAX_DECL_WALKBACK_LINES && idx > 0; step++) {
+      const prev = srcLines[idx - 1].trim();
+      if (/^(?:template\s*<|\[\[)/.test(prev) && !/[;{}]$/.test(prev)) idx--;
+      else break;
+    }
+    return idx;
+  }
+
+  let idx = startIdx;
+  for (let step = 0; step < MAX_DECL_WALKBACK_LINES && idx > 0; step++) {
+    const prev = srcLines[idx - 1].trim();
+    if (!prev) break;
+    if (/^(?:\/\/|\/\*|\*|#|--)/.test(prev)) break;
+    if (/[;{}():=]$/.test(prev) || /[;{}()=]/.test(prev)) {
+      if (!/^(?:template\s*<|\[\[)/.test(prev) || /[;{}]$/.test(prev)) break;
+    }
+    const firstWordM = prev.match(/^([A-Za-z_]\w*)\b/);
+    if (firstWordM && CTRL_KEYWORDS.has(firstWordM[1])) break;
+    if (!LEADING_DECL_LINE_RE.test(prev)) break;
+    idx--;
+  }
+  return idx;
+}
+
+function findEnclosingBlock(srcLines, startIdx) {
+  const n = srcLines.length;
+  const headerScan = scanDeclHeader(srcLines, startIdx, MAX_DECL_HEADER_LINES);
+
+  if (headerScan.kind === 'brace') {
+    const declStart = walkBackDeclStart(srcLines, startIdx);
+    const body = countBodyBraces(srcLines, headerScan.braceLine, headerScan.braceCol);
+    if (body.opened && body.closedAt !== -1) {
+      return { start: declStart + 1, end: body.closedAt + 1 };
+    }
+    return { start: declStart + 1, end: Math.min(n, declStart + 40) };
+  }
+
+  if (headerScan.kind === 'indent') {
     const baseIndent = (srcLines[startIdx].match(/^(\s*)/) || ['', ''])[1].length;
-    let endIdx = startIdx;
-    for (let k = startIdx + 1; k < n; k++) {
+    let endIdx = headerScan.colonLine;
+    for (let k = headerScan.colonLine + 1; k < n; k++) {
       const ln = srcLines[k];
       if (!ln.trim()) continue;
       const ind = (ln.match(/^(\s*)/) || ['', ''])[1].length;
@@ -184,6 +675,7 @@ function findEnclosingBlock(srcLines, startIdx) {
     }
     return { start: startIdx + 1, end: endIdx + 1 };
   }
+
   return { start: startIdx + 1, end: startIdx + 1 };
 }
 
@@ -204,22 +696,36 @@ function findSymbolBlocks(srcLines, symbol) {
     const ln = srcLines[i];
     const tr = ln.trim();
     if (!tr || /^(\/\/|\/\*|\*|#|--)/.test(tr)) continue;
+    if (/^(?:return|if|for|while|switch|catch|else|throw|case|delete)\b/.test(tr)) continue;
     if (fullRe.test(ln)) exactHits.push(i);
     else if (shortSym !== symbol && defRe.test(ln)) shortHits.push(i);
     else if (shortSym === symbol && defRe.test(ln)) exactHits.push(i);
   }
   const indices = exactHits.length ? exactHits : shortHits;
-  return indices.map(idx => findEnclosingBlock(srcLines, idx));
-}
-
-function normalizeDeclHeader(line) {
-  return normTrim(line).replace(/\s*\{\s*$/, '').replace(/\s*:\s*$/, '').trim();
+  const blocks = [];
+  const seen = new Set();
+  for (const idx of indices) {
+    const blk = findEnclosingBlock(srcLines, idx);
+    const key = `${blk.start}:${blk.end}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      blocks.push(blk);
+    }
+  }
+  return blocks;
 }
 
 function inspectDefinitionBlock(lines) {
-  if (!Array.isArray(lines) || !lines.length) {
-    return { isCompleteBlock: false, name: null, headerNorm: null };
-  }
+  const emptyResult = {
+    isCompleteBlock: false,
+    identityEstablished: false,
+    identityUncertain: false,
+    name: null,
+    headerNorm: null,
+    canonicalLines: null
+  };
+  if (!Array.isArray(lines) || !lines.length) return emptyResult;
+
   let firstIdx = -1;
   for (let i = 0; i < lines.length; i++) {
     const t = normTrim(lines[i]);
@@ -227,60 +733,108 @@ function inspectDefinitionBlock(lines) {
     firstIdx = i;
     break;
   }
-  if (firstIdx === -1) return { isCompleteBlock: false, name: null, headerNorm: null };
+  if (firstIdx === -1) return emptyResult;
 
-  const name = extractSignatureHint([lines[firstIdx]]);
-  if (!name) return { isCompleteBlock: false, name: null, headerNorm: null };
-  const headerNorm = normalizeDeclHeader(lines[firstIdx]);
+  const headerScan = scanDeclHeader(lines, firstIdx, MAX_DECL_HEADER_LINES);
 
-  // Brace-delimited complete block check
-  let braceLine = -1;
-  for (let k = firstIdx; k < Math.min(lines.length, firstIdx + 3); k++) {
-    if (lines[k].includes('{')) { braceLine = k; break; }
-  }
-  if (braceLine >= 0) {
-    let depth = 0;
-    let opened = false;
-    let closedAt = -1;
-    for (let k = braceLine; k < lines.length; k++) {
-      const ln = lines[k];
-      for (let c = 0; c < ln.length; c++) {
-        if (ln[c] === '{') { depth++; opened = true; }
-        else if (ln[c] === '}') {
-          depth--;
-          if (opened && depth === 0 && closedAt === -1) closedAt = k;
-        }
-      }
-    }
-    let lastNonEmpty = -1;
-    for (let k = lines.length - 1; k >= 0; k--) {
-      if (lines[k].trim()) { lastNonEmpty = k; break; }
-    }
-    const isCompleteBlock = opened && depth === 0 && closedAt === lastNonEmpty;
-    return { isCompleteBlock, name, headerNorm };
+  if (headerScan.kind === 'statement') {
+    return emptyResult;
   }
 
-  // Indent-delimited complete block check (Python)
-  if (/:\s*(?:#.*)?$/.test(lines[firstIdx])) {
+  if (headerScan.kind === 'incomplete') {
+    if (looksLikeIncompleteDecl(headerScan.headerRaw)) {
+      return {
+        isCompleteBlock: false,
+        identityEstablished: false,
+        identityUncertain: true,
+        name: null,
+        headerNorm: null,
+        canonicalLines: null
+      };
+    }
+    return emptyResult;
+  }
+
+  const headerNorm = normalizeDeclHeader(headerScan.headerRaw);
+  const name = extractNameFromDeclHeader(headerNorm);
+  if (headerScan.unbalanced) {
+    if (name || looksLikeIncompleteDecl(headerScan.headerRaw)) {
+      return {
+        isCompleteBlock: false,
+        identityEstablished: false,
+        identityUncertain: true,
+        name,
+        headerNorm: null,
+        canonicalLines: null
+      };
+    }
+    return emptyResult;
+  }
+  if (!name) return emptyResult;
+
+  let lastNonEmpty = -1;
+  for (let k = lines.length - 1; k >= 0; k--) {
+    if (lines[k].trim()) { lastNonEmpty = k; break; }
+  }
+
+  if (headerScan.kind === 'brace') {
+    const body = countBodyBraces(lines, headerScan.braceLine, headerScan.braceCol);
+    const isCompleteBlock = body.opened && body.depth === 0 && body.closedAt === lastNonEmpty;
+    let canonicalLines = null;
+    if (isCompleteBlock) {
+      const afterBrace = lines[headerScan.braceLine].slice(headerScan.braceCol + 1).trim();
+      const tail = lines.slice(headerScan.braceLine + 1);
+      canonicalLines = afterBrace ? [headerNorm, afterBrace, ...tail] : [headerNorm, ...tail];
+    }
+    return {
+      isCompleteBlock,
+      identityEstablished: true,
+      identityUncertain: false,
+      name,
+      headerNorm,
+      canonicalLines
+    };
+  }
+
+  if (headerScan.kind === 'indent') {
     const baseIndent = (lines[firstIdx].match(/^(\s*)/) || ['', ''])[1].length;
     let hasBody = false;
     let validIndent = true;
-    for (let k = firstIdx + 1; k < lines.length; k++) {
+    for (let k = headerScan.colonLine + 1; k < lines.length; k++) {
       if (!lines[k].trim()) continue;
       const ind = (lines[k].match(/^(\s*)/) || ['', ''])[1].length;
       if (ind <= baseIndent) { validIndent = false; break; }
       hasBody = true;
     }
-    return { isCompleteBlock: hasBody && validIndent, name, headerNorm };
+    const isCompleteBlock = hasBody && validIndent;
+    const canonicalLines = isCompleteBlock ? [headerNorm, ...lines.slice(headerScan.colonLine + 1)] : null;
+    return {
+      isCompleteBlock,
+      identityEstablished: true,
+      identityUncertain: false,
+      name,
+      headerNorm,
+      canonicalLines
+    };
   }
 
-  return { isCompleteBlock: false, name, headerNorm };
+  return emptyResult;
 }
 
 function areDefsCompatible(existingDef, candDef) {
-  if (!existingDef || !existingDef.isCompleteBlock) return true;
-  if (!candDef || !candDef.isCompleteBlock) return false;
+  if (!existingDef) return true;
+  if (existingDef.identityUncertain) return false;
+  if (!existingDef.isCompleteBlock) return true;
+  if (!candDef || !candDef.isCompleteBlock || !candDef.identityEstablished) return false;
   return candDef.name === existingDef.name && candDef.headerNorm === existingDef.headerNorm;
+}
+
+function defSimilarity(aLines, aDef, bLines, bDef) {
+  const raw = lineSimilarity(aLines, bLines);
+  if (aDef && bDef && aDef.canonicalLines && bDef.canonicalLines && areDefsCompatible(aDef, bDef)) {
+    return Math.max(raw, lineSimilarity(aDef.canonicalLines, bDef.canonicalLines));
+  }
+  return raw;
 }
 
 function findBestWindow(srcLines, existingLines, origStart = 1, explicitSymbol = null) {
@@ -288,6 +842,8 @@ function findBestWindow(srcLines, existingLines, origStart = 1, explicitSymbol =
   if (!srcLines.length) return null;
 
   const existingDef = inspectDefinitionBlock(existingLines);
+  if (existingDef.identityUncertain) return null;
+
   const candidates = [];
   const seen = new Set();
   const pushCand = (start, end, matchedBy) => {
@@ -296,11 +852,9 @@ function findBestWindow(srcLines, existingLines, origStart = 1, explicitSymbol =
     if (seen.has(key)) return;
     seen.add(key);
     const slice = srcLines.slice(start - 1, end);
-    if (existingDef.isCompleteBlock) {
-      const candDef = inspectDefinitionBlock(slice);
-      if (!areDefsCompatible(existingDef, candDef)) return;
-    }
-    const sim = L > 0 ? lineSimilarity(existingLines, slice) : 1;
+    const candDef = existingDef.isCompleteBlock ? inspectDefinitionBlock(slice) : null;
+    if (existingDef.isCompleteBlock && !areDefsCompatible(existingDef, candDef)) return;
+    const sim = L > 0 ? defSimilarity(existingLines, existingDef, slice, candDef) : 1;
     candidates.push({ start, end, similarity: sim, matchedBy });
   };
 
@@ -410,6 +964,9 @@ function resolveSymbolOnlyBlock(srcLines, blocks, existingLines) {
   if (!blocks.length) return { status: 'missing' };
   const isEmpty = !existingLines.length || existingLines.every(l => !l.trim());
   const existingDef = isEmpty ? null : inspectDefinitionBlock(existingLines);
+  if (existingDef && existingDef.identityUncertain) {
+    return { status: 'incomplete' };
+  }
 
   if (blocks.length === 1) {
     const blk = blocks[0];
@@ -418,8 +975,9 @@ function resolveSymbolOnlyBlock(srcLines, blocks, existingLines) {
     if (slicesEqual(existingLines, blkLines)) {
       return { status: 'matched', block: blk, exact: true };
     }
-    const sim = lineSimilarity(existingLines, blkLines);
-    const compat = areDefsCompatible(existingDef, inspectDefinitionBlock(blkLines));
+    const candDef = inspectDefinitionBlock(blkLines);
+    const compat = areDefsCompatible(existingDef, candDef);
+    const sim = compat ? defSimilarity(existingLines, existingDef, blkLines, candDef) : 0;
     if (compat && sim >= 0.55) {
       return { status: 'matched', block: blk, exact: false, similarity: sim };
     }
@@ -442,8 +1000,9 @@ function resolveSymbolOnlyBlock(srcLines, blocks, existingLines) {
   const scored = blocks
     .map(blk => {
       const blkLines = srcLines.slice(blk.start - 1, blk.end);
-      const compat = areDefsCompatible(existingDef, inspectDefinitionBlock(blkLines));
-      return { blk, compat, sim: compat ? lineSimilarity(existingLines, blkLines) : 0 };
+      const candDef = inspectDefinitionBlock(blkLines);
+      const compat = areDefsCompatible(existingDef, candDef);
+      return { blk, compat, sim: compat ? defSimilarity(existingLines, existingDef, blkLines, candDef) : 0 };
     })
     .filter(x => x.compat && x.sim >= 0.55)
     .sort((a, b) => b.sim - a.sim);
@@ -492,6 +1051,10 @@ export function verifyRefsAgainstRepo(doc, repoDir) {
           const msg = `ref drift (#${id}): SEMANTIC_REWRITE_REQUIRED ${loc.relPath}#${loc.symbol} (symbol not found)`;
           warnings.push(msg);
           findings.push({ id, kind: 'SEMANTIC_REWRITE_REQUIRED', relPath: loc.relPath, symbol: loc.symbol, similarity: 0, message: msg });
+        } else if (resolved.status === 'incomplete') {
+          const msg = `ref drift (#${id}): INCOMPLETE_DECLARATION ${loc.relPath}#${loc.symbol} (declaration identity could not be established within bounded scan) — review manually`;
+          warnings.push(msg);
+          findings.push({ id, kind: 'INCOMPLETE_DECLARATION', relPath: loc.relPath, symbol: loc.symbol, message: msg });
         } else if (resolved.status === 'ambiguous') {
           const spans = formatCandidateSpans(resolved.candidates);
           const msg = `ref drift (#${id}): AMBIGUOUS_SYMBOL ${loc.relPath}#${loc.symbol} (${resolved.candidates.length} candidates: ${spans}) — specify line range manually`;
@@ -520,8 +1083,9 @@ export function verifyRefsAgainstRepo(doc, repoDir) {
 
     const { startLine, endLine } = loc;
     if (startLine < 1 || endLine < startLine || endLine > srcLines.length) {
-      const moved = docLines.length ? findSnippetMatches(srcLines, docLines) : [];
-      const bestWin = (!moved.length && docLines.length) ? findBestWindow(srcLines, docLines, startLine, loc.symbol) : null;
+      const docDef = docLines.length ? inspectDefinitionBlock(docLines) : null;
+      const moved = (!docDef || !docDef.identityUncertain) && docLines.length ? findSnippetMatches(srcLines, docLines) : [];
+      const bestWin = (!docDef || !docDef.identityUncertain) && !moved.length && docLines.length ? findBestWindow(srcLines, docLines, startLine, loc.symbol) : null;
       const hintStart = moved.length === 1 ? moved[0] : (bestWin && !bestWin.ambiguous && bestWin.similarity >= 0.55 ? bestWin.start : null);
       const hintEnd = moved.length === 1 ? moved[0] + docLines.length - 1 : (bestWin && !bestWin.ambiguous && bestWin.similarity >= 0.55 ? bestWin.end : null);
       const hint = hintStart ? ` (snippet found at L${hintStart}-L${hintEnd})` : '';
@@ -540,6 +1104,13 @@ export function verifyRefsAgainstRepo(doc, repoDir) {
     }
 
     if (!slicesEqual(docLines, expectedLines)) {
+      const existingDef = inspectDefinitionBlock(docLines);
+      if (existingDef.identityUncertain) {
+        const msg = `ref drift (#${id}): INCOMPLETE_DECLARATION ${loc.relPath}:${startLine}-${endLine} (declaration identity could not be established within bounded scan) — review manually`;
+        warnings.push(msg);
+        findings.push({ id, kind: 'INCOMPLETE_DECLARATION', relPath: loc.relPath, startLine, endLine, message: msg });
+        continue;
+      }
       const moved = findSnippetMatches(srcLines, docLines);
       if (moved.length === 1) {
         const best = moved[0];
@@ -553,9 +1124,9 @@ export function verifyRefsAgainstRepo(doc, repoDir) {
         warnings.push(msg);
         findings.push({ id, kind: 'AMBIGUOUS_SYMBOL', relPath: loc.relPath, startLine, endLine, message: msg });
       } else {
-        const existingDef = inspectDefinitionBlock(docLines);
-        const curCompatible = areDefsCompatible(existingDef, inspectDefinitionBlock(expectedLines));
-        const curSim = curCompatible ? lineSimilarity(docLines, expectedLines) : 0;
+        const expectedDef = inspectDefinitionBlock(expectedLines);
+        const curCompatible = areDefsCompatible(existingDef, expectedDef);
+        const curSim = curCompatible ? defSimilarity(docLines, existingDef, expectedLines, expectedDef) : 0;
         const best = findBestWindow(srcLines, docLines, startLine, loc.symbol);
         const bestSim = best && !best.ambiguous ? best.similarity : 0;
         if (best && best.ambiguous) {
@@ -679,6 +1250,11 @@ export function syncRefsInFile(mdPath, repoDir) {
         warnings.push(`sync blocked (#${id}): source region rewritten (similarity 0% — symbol "${loc.symbol}" not found) — review prose & citation manually`);
         return full;
       }
+      if (resolved.status === 'incomplete') {
+        blocked++;
+        warnings.push(`sync blocked (#${id}): INCOMPLETE_DECLARATION ${loc.relPath}#${loc.symbol} (declaration identity could not be established within bounded scan) — review prose & citation manually`);
+        return full;
+      }
       if (resolved.status === 'ambiguous') {
         blocked++;
         const spans = formatCandidateSpans(resolved.candidates);
@@ -701,6 +1277,12 @@ export function syncRefsInFile(mdPath, repoDir) {
       if (curSlice && slicesEqual(existingLines, curSlice)) {
         return full; // Already exact match!
       }
+      const existingDef = inspectDefinitionBlock(existingLines);
+      if (existingDef.identityUncertain) {
+        blocked++;
+        warnings.push(`sync blocked (#${id}): INCOMPLETE_DECLARATION ${loc.relPath}:${targetStart}-${targetEnd} (declaration identity could not be established within bounded scan) — review prose & citation manually`);
+        return full;
+      }
       // 1) Exact shifted match
       const moved = findSnippetMatches(srcLines, existingLines);
       if (moved.length === 1) {
@@ -716,9 +1298,9 @@ export function syncRefsInFile(mdPath, repoDir) {
         return full;
       } else {
         // 2) Symbol anchor + sliding-window line similarity (signature & boundary guarded for complete definitions)
-        const existingDef = inspectDefinitionBlock(existingLines);
-        const curCompatible = curSlice ? areDefsCompatible(existingDef, inspectDefinitionBlock(curSlice)) : false;
-        const curSim = (curSlice && curCompatible) ? lineSimilarity(existingLines, curSlice) : 0;
+        const curDef = curSlice ? inspectDefinitionBlock(curSlice) : null;
+        const curCompatible = curSlice ? areDefsCompatible(existingDef, curDef) : false;
+        const curSim = (curSlice && curCompatible) ? defSimilarity(existingLines, existingDef, curSlice, curDef) : 0;
         const best = findBestWindow(srcLines, existingLines, targetStart, loc.symbol);
         if (best && best.ambiguous) {
           const spans = formatCandidateSpans(best.candidates);
