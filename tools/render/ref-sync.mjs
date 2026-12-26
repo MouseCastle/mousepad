@@ -212,10 +212,82 @@ function findSymbolBlocks(srcLines, symbol) {
   return indices.map(idx => findEnclosingBlock(srcLines, idx));
 }
 
+function normalizeDeclHeader(line) {
+  return normTrim(line).replace(/\s*\{\s*$/, '').replace(/\s*:\s*$/, '').trim();
+}
+
+function inspectDefinitionBlock(lines) {
+  if (!Array.isArray(lines) || !lines.length) {
+    return { isCompleteBlock: false, name: null, headerNorm: null };
+  }
+  let firstIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const t = normTrim(lines[i]);
+    if (!t || /^(\/\/|\/\*|\*|#|--|"""|''')/.test(t)) continue;
+    firstIdx = i;
+    break;
+  }
+  if (firstIdx === -1) return { isCompleteBlock: false, name: null, headerNorm: null };
+
+  const name = extractSignatureHint([lines[firstIdx]]);
+  if (!name) return { isCompleteBlock: false, name: null, headerNorm: null };
+  const headerNorm = normalizeDeclHeader(lines[firstIdx]);
+
+  // Brace-delimited complete block check
+  let braceLine = -1;
+  for (let k = firstIdx; k < Math.min(lines.length, firstIdx + 3); k++) {
+    if (lines[k].includes('{')) { braceLine = k; break; }
+  }
+  if (braceLine >= 0) {
+    let depth = 0;
+    let opened = false;
+    let closedAt = -1;
+    for (let k = braceLine; k < lines.length; k++) {
+      const ln = lines[k];
+      for (let c = 0; c < ln.length; c++) {
+        if (ln[c] === '{') { depth++; opened = true; }
+        else if (ln[c] === '}') {
+          depth--;
+          if (opened && depth === 0 && closedAt === -1) closedAt = k;
+        }
+      }
+    }
+    let lastNonEmpty = -1;
+    for (let k = lines.length - 1; k >= 0; k--) {
+      if (lines[k].trim()) { lastNonEmpty = k; break; }
+    }
+    const isCompleteBlock = opened && depth === 0 && closedAt === lastNonEmpty;
+    return { isCompleteBlock, name, headerNorm };
+  }
+
+  // Indent-delimited complete block check (Python)
+  if (/:\s*(?:#.*)?$/.test(lines[firstIdx])) {
+    const baseIndent = (lines[firstIdx].match(/^(\s*)/) || ['', ''])[1].length;
+    let hasBody = false;
+    let validIndent = true;
+    for (let k = firstIdx + 1; k < lines.length; k++) {
+      if (!lines[k].trim()) continue;
+      const ind = (lines[k].match(/^(\s*)/) || ['', ''])[1].length;
+      if (ind <= baseIndent) { validIndent = false; break; }
+      hasBody = true;
+    }
+    return { isCompleteBlock: hasBody && validIndent, name, headerNorm };
+  }
+
+  return { isCompleteBlock: false, name, headerNorm };
+}
+
+function areDefsCompatible(existingDef, candDef) {
+  if (!existingDef || !existingDef.isCompleteBlock) return true;
+  if (!candDef || !candDef.isCompleteBlock) return false;
+  return candDef.name === existingDef.name && candDef.headerNorm === existingDef.headerNorm;
+}
+
 function findBestWindow(srcLines, existingLines, origStart = 1, explicitSymbol = null) {
   const L = existingLines.length;
   if (!srcLines.length) return null;
 
+  const existingDef = inspectDefinitionBlock(existingLines);
   const candidates = [];
   const seen = new Set();
   const pushCand = (start, end, matchedBy) => {
@@ -223,24 +295,33 @@ function findBestWindow(srcLines, existingLines, origStart = 1, explicitSymbol =
     const key = `${start}:${end}`;
     if (seen.has(key)) return;
     seen.add(key);
-    const sim = L > 0 ? lineSimilarity(existingLines, srcLines.slice(start - 1, end)) : 1;
+    const slice = srcLines.slice(start - 1, end);
+    if (existingDef.isCompleteBlock) {
+      const candDef = inspectDefinitionBlock(slice);
+      if (!areDefsCompatible(existingDef, candDef)) return;
+    }
+    const sim = L > 0 ? lineSimilarity(existingLines, slice) : 1;
     candidates.push({ start, end, similarity: sim, matchedBy });
   };
 
   // Step A: Explicit #symbol or inferred signature header
-  const sym = explicitSymbol || extractSignatureHint(existingLines);
-  if (sym) {
-    const blocks = findSymbolBlocks(srcLines, sym);
+  const sym = explicitSymbol || existingDef.name || extractSignatureHint(existingLines);
+  const symList = [];
+  if (sym) symList.push(sym);
+  if (existingDef.name && existingDef.name !== sym) symList.push(existingDef.name);
+
+  for (const s of symList) {
+    const blocks = findSymbolBlocks(srcLines, s);
     for (const blk of blocks) {
       pushCand(blk.start, blk.end, 'symbol');
-      if (L > 0 && blk.start + L - 1 <= srcLines.length) {
+      if (!existingDef.isCompleteBlock && L > 0 && blk.start + L - 1 <= srcLines.length) {
         pushCand(blk.start, blk.start + L - 1, 'symbol');
       }
     }
   }
 
-  // Step B: Sliding-window scan across srcLines (base length L + ±20% resize on promising starts)
-  if (L > 0 && L <= srcLines.length) {
+  // Step B: Sliding-window scan for partial (non-complete-definition) excerpts only
+  if (!existingDef.isCompleteBlock && L > 0 && L <= srcLines.length) {
     const baseHits = [];
     for (let i = 0; i <= srcLines.length - L; i++) {
       const sim = lineSimilarity(existingLines, srcLines.slice(i, i + L));
@@ -269,6 +350,13 @@ function findBestWindow(srcLines, existingLines, origStart = 1, explicitSymbol =
     if (a.matchedBy !== b.matchedBy) return a.matchedBy === 'symbol' ? -1 : 1;
     return Math.abs(a.start - anchor) - Math.abs(b.start - anchor);
   });
+
+  if (existingDef.isCompleteBlock && candidates.length > 1) {
+    const viable = candidates.filter(c => c.similarity >= 0.55);
+    if (viable.length > 1 && Math.abs(viable[0].similarity - viable[1].similarity) <= 0.05) {
+      return { ...viable[0], ambiguous: true, candidates: viable };
+    }
+  }
   return candidates[0];
 }
 
@@ -321,6 +409,7 @@ function formatCandidateSpans(blocks) {
 function resolveSymbolOnlyBlock(srcLines, blocks, existingLines) {
   if (!blocks.length) return { status: 'missing' };
   const isEmpty = !existingLines.length || existingLines.every(l => !l.trim());
+  const existingDef = isEmpty ? null : inspectDefinitionBlock(existingLines);
 
   if (blocks.length === 1) {
     const blk = blocks[0];
@@ -330,10 +419,11 @@ function resolveSymbolOnlyBlock(srcLines, blocks, existingLines) {
       return { status: 'matched', block: blk, exact: true };
     }
     const sim = lineSimilarity(existingLines, blkLines);
-    if (sim >= 0.55) {
+    const compat = areDefsCompatible(existingDef, inspectDefinitionBlock(blkLines));
+    if (compat && sim >= 0.55) {
       return { status: 'matched', block: blk, exact: false, similarity: sim };
     }
-    return { status: 'rewritten', block: blk, similarity: sim };
+    return { status: 'rewritten', block: blk, similarity: compat ? sim : 0 };
   }
 
   // Multiple definitions share the same symbol name (e.g. overloads): never pick blocks[0] blindly
@@ -350,8 +440,12 @@ function resolveSymbolOnlyBlock(srcLines, blocks, existingLines) {
   }
 
   const scored = blocks
-    .map(blk => ({ blk, sim: lineSimilarity(existingLines, srcLines.slice(blk.start - 1, blk.end)) }))
-    .filter(x => x.sim >= 0.55)
+    .map(blk => {
+      const blkLines = srcLines.slice(blk.start - 1, blk.end);
+      const compat = areDefsCompatible(existingDef, inspectDefinitionBlock(blkLines));
+      return { blk, compat, sim: compat ? lineSimilarity(existingLines, blkLines) : 0 };
+    })
+    .filter(x => x.compat && x.sim >= 0.55)
     .sort((a, b) => b.sim - a.sim);
 
   if (scored.length === 1) {
@@ -428,8 +522,8 @@ export function verifyRefsAgainstRepo(doc, repoDir) {
     if (startLine < 1 || endLine < startLine || endLine > srcLines.length) {
       const moved = docLines.length ? findSnippetMatches(srcLines, docLines) : [];
       const bestWin = (!moved.length && docLines.length) ? findBestWindow(srcLines, docLines, startLine, loc.symbol) : null;
-      const hintStart = moved.length === 1 ? moved[0] : (bestWin && bestWin.similarity >= 0.55 ? bestWin.start : null);
-      const hintEnd = moved.length === 1 ? moved[0] + docLines.length - 1 : (bestWin && bestWin.similarity >= 0.55 ? bestWin.end : null);
+      const hintStart = moved.length === 1 ? moved[0] : (bestWin && !bestWin.ambiguous && bestWin.similarity >= 0.55 ? bestWin.start : null);
+      const hintEnd = moved.length === 1 ? moved[0] + docLines.length - 1 : (bestWin && !bestWin.ambiguous && bestWin.similarity >= 0.55 ? bestWin.end : null);
       const hint = hintStart ? ` (snippet found at L${hintStart}-L${hintEnd})` : '';
       const msg = `ref drift (#${id}): OUT_OF_RANGE ${loc.relPath}:${startLine}-${endLine} (file has ${srcLines.length} lines)${hint}`;
       warnings.push(msg);
@@ -447,17 +541,29 @@ export function verifyRefsAgainstRepo(doc, repoDir) {
 
     if (!slicesEqual(docLines, expectedLines)) {
       const moved = findSnippetMatches(srcLines, docLines);
-      if (moved.length >= 1) {
-        const best = moved.reduce((a, b) => (Math.abs(b - startLine) < Math.abs(a - startLine) ? b : a));
+      if (moved.length === 1) {
+        const best = moved[0];
         const movedEnd = best + docLines.length - 1;
         const msg = `ref drift (#${id}): LINE_DRIFT ${loc.relPath}:${startLine}-${endLine} (moved to L${best}-L${movedEnd})`;
         warnings.push(msg);
         findings.push({ id, kind: 'LINE_DRIFT', relPath: loc.relPath, startLine, endLine, movedTo: best, movedEnd, similarity: 1, message: msg });
+      } else if (moved.length > 1) {
+        const spans = moved.map(s => `L${s}-${s + docLines.length - 1}`).join(', ');
+        const msg = `ref drift (#${id}): AMBIGUOUS_SYMBOL ${loc.relPath}:${startLine}-${endLine} (${moved.length} identical matches: ${spans}) — review manually`;
+        warnings.push(msg);
+        findings.push({ id, kind: 'AMBIGUOUS_SYMBOL', relPath: loc.relPath, startLine, endLine, message: msg });
       } else {
-        const curSim = lineSimilarity(docLines, expectedLines);
+        const existingDef = inspectDefinitionBlock(docLines);
+        const curCompatible = areDefsCompatible(existingDef, inspectDefinitionBlock(expectedLines));
+        const curSim = curCompatible ? lineSimilarity(docLines, expectedLines) : 0;
         const best = findBestWindow(srcLines, docLines, startLine, loc.symbol);
-        const bestSim = best ? best.similarity : 0;
-        if (best && bestSim >= 0.55 && (best.start !== startLine || best.end !== endLine) && (bestSim > curSim + 0.05 || best.matchedBy === 'symbol')) {
+        const bestSim = best && !best.ambiguous ? best.similarity : 0;
+        if (best && best.ambiguous) {
+          const spans = formatCandidateSpans(best.candidates);
+          const msg = `ref drift (#${id}): AMBIGUOUS_SYMBOL ${loc.relPath}:${startLine}-${endLine} (${best.candidates.length} candidates: ${spans}) — review manually`;
+          warnings.push(msg);
+          findings.push({ id, kind: 'AMBIGUOUS_SYMBOL', relPath: loc.relPath, startLine, endLine, candidates: best.candidates, message: msg });
+        } else if (best && bestSim >= 0.55 && (best.start !== startLine || best.end !== endLine) && (bestSim > curSim + 0.05 || best.matchedBy === 'symbol' || !curCompatible)) {
           const msg = `ref drift (#${id}): LINE_DRIFT ${loc.relPath}:${startLine}-${endLine} (relocated to L${best.start}-L${best.end}, similarity ${Math.round(bestSim * 100)}%)`;
           warnings.push(msg);
           findings.push({ id, kind: 'LINE_DRIFT', relPath: loc.relPath, startLine, endLine, movedTo: best.start, movedEnd: best.end, similarity: bestSim, message: msg });
@@ -603,21 +709,34 @@ export function syncRefsInFile(mdPath, repoDir) {
         targetEnd = targetStart + existingLines.length - 1;
         mode = 'shifted';
         updateSummaryLoc = true;
+      } else if (moved.length > 1) {
+        const spans = moved.map(s => `L${s}-${s + existingLines.length - 1}`).join(', ');
+        blocked++;
+        warnings.push(`sync blocked (#${id}): AMBIGUOUS_SYMBOL ${loc.relPath}:${targetStart}-${targetEnd} (${moved.length} identical matches: ${spans}) — review prose & specify line range manually`);
+        return full;
       } else {
-        // 2) Symbol anchor + sliding-window line similarity
-        const curSim = curSlice ? lineSimilarity(existingLines, curSlice) : 0;
+        // 2) Symbol anchor + sliding-window line similarity (signature & boundary guarded for complete definitions)
+        const existingDef = inspectDefinitionBlock(existingLines);
+        const curCompatible = curSlice ? areDefsCompatible(existingDef, inspectDefinitionBlock(curSlice)) : false;
+        const curSim = (curSlice && curCompatible) ? lineSimilarity(existingLines, curSlice) : 0;
         const best = findBestWindow(srcLines, existingLines, targetStart, loc.symbol);
+        if (best && best.ambiguous) {
+          const spans = formatCandidateSpans(best.candidates);
+          blocked++;
+          warnings.push(`sync blocked (#${id}): AMBIGUOUS_SYMBOL ${loc.relPath}:${targetStart}-${targetEnd} (${best.candidates.length} candidates: ${spans}) — review prose & specify line range manually`);
+          return full;
+        }
         const bestSim = best ? best.similarity : 0;
         if (best && bestSim >= 0.55) {
           const shouldMove = (best.start !== targetStart || best.end !== targetEnd)
-            && (!curSlice || bestSim > curSim + 0.05 || best.matchedBy === 'symbol');
+            && (!curSlice || !curCompatible || bestSim > curSim + 0.05 || best.matchedBy === 'symbol');
           if (shouldMove) {
             delta = best.start - targetStart;
             targetStart = best.start;
             targetEnd = best.end;
             mode = 'relocated';
             updateSummaryLoc = true;
-          } else if (curSlice && curSim >= 0.55) {
+          } else if (curSlice && curCompatible && curSim >= 0.55) {
             mode = 'refreshed';
           } else {
             delta = best.start - targetStart;
@@ -626,13 +745,14 @@ export function syncRefsInFile(mdPath, repoDir) {
             mode = 'relocated';
             updateSummaryLoc = true;
           }
-        } else if (curSlice && curSim >= 0.55) {
+        } else if (curSlice && curCompatible && curSim >= 0.55) {
           mode = 'refreshed';
         } else if (!inRange) {
-          warnings.push(`sync skipped (#${id}): OUT_OF_RANGE ${loc.relPath}:${targetStart}-${targetEnd} (file has ${srcLines.length} lines)`);
+          blocked++;
+          warnings.push(`sync blocked (#${id}): OUT_OF_RANGE ${loc.relPath}:${targetStart}-${targetEnd} (file has ${srcLines.length} lines; original definition not found) — review prose & citation manually`);
           return full;
         } else {
-          // Safety guard: do NOT blindly overwrite heavily rewritten/disappeared region
+          // Safety guard: do NOT blindly overwrite heavily rewritten/disappeared/mismatched-signature region
           const pct = Math.round(Math.max(curSim, bestSim) * 100);
           blocked++;
           warnings.push(`sync blocked (#${id}): source region rewritten (similarity ${pct}%) — review prose & citation manually`);

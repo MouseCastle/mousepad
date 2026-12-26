@@ -1336,6 +1336,99 @@ void dup() {
       assert.equal(fs.readFileSync(multiExactMd, 'utf8'), origMultiExact);
     });
   });
+
+  it('MD-03: blocks cross-overload relocation when cited overload is deleted despite shared body lines, while still syncing legitimate moves/body edits and partial excerpts', () => {
+    withTempDir('mousepad-md03-overload-del-', dir => {
+      const repoDir = path.join(dir, 'repo');
+      const docsDir = path.join(dir, 'docs');
+      fs.mkdirSync(repoDir, { recursive: true });
+      fs.mkdirSync(docsDir, { recursive: true });
+
+      const sharedBody = '    int y = 1;\n    y += 3;\n    y *= 2;\n';
+      const intOverload = `int step(int x) {\n${sharedBody}    return x + 1;\n}\n`;
+      const doubleOverload = `double step(double x) {\n${sharedBody}    return x + 2.0;\n}\n`;
+
+      const cppPath = path.join(repoDir, 'main.cpp');
+      fs.writeFileSync(cppPath, `${intOverload}\n${doubleOverload}`, 'utf8');
+
+      const docPath = path.join(docsDir, 'doc.md');
+      fs.writeFileSync(docPath, `# Example
+
+See [step](#ref-step).
+
+## Reference Code
+
+<a id="ref-step"></a>
+<details><summary><code>main.cpp#step</code> — double step</summary>
+
+\`\`\`cpp
+double step(double x) {
+    int y = 1;
+    y += 3;
+    y *= 2;
+    return x + 2.0;
+}
+\`\`\`
+</details>
+`, 'utf8');
+
+      // Step 1: First sync anchors cleanly to main.cpp:8-13#step
+      const run1 = renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(run1.warnings.length, 0);
+      const anchoredMd = fs.readFileSync(docPath, 'utf8');
+      assert.match(anchoredMd, /<code>main\.cpp:8-13#step<\/code>/);
+      assert.match(anchoredMd, /double step\(double x\)/);
+
+      // Step 2: Delete double overload (leaving only int step with 3 shared body lines!)
+      fs.writeFileSync(cppPath, intOverload, 'utf8');
+      const run2NonStrict = renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: false });
+      assert.equal(run2NonStrict.syncSummary[0].blocked, 1);
+      assert.equal(run2NonStrict.syncSummary[0].changed, false);
+      assert.equal(fs.readFileSync(docPath, 'utf8'), anchoredMd, 'Deleted overload must preserve original markdown untouched');
+      assert.doesNotMatch(fs.readFileSync(docPath, 'utf8'), /int step\(int x\)/);
+      assert.throws(() => renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      assert.equal(fs.readFileSync(docPath, 'utf8'), anchoredMd, 'Repeated sync must remain idempotent with zero corruption');
+
+      // Step 3: Even if file has >=13 lines (in-range) with int overload replaced at 8-13, incompatible signature is STILL blocked
+      fs.writeFileSync(cppPath, `// filler 1\n// filler 2\n// filler 3\n// filler 4\n// filler 5\n// filler 6\n// filler 7\n${intOverload}`, 'utf8');
+      assert.throws(() => renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true }), /Strict quality gate failed/);
+      assert.equal(fs.readFileSync(docPath, 'utf8'), anchoredMd);
+
+      // Step 4: Legitimate move + body edit of the SAME double step signature MUST sync cleanly and stay idempotent
+      const movedEditedDouble = `double step(double x) {\n    int y = 1;\n    y += 3;\n    y *= 4;\n    return x + 2.0;\n}\n`;
+      fs.writeFileSync(cppPath, `// moved down 1\n// moved down 2\n${intOverload}\n${movedEditedDouble}`, 'utf8');
+      const run4 = renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(run4.warnings.length, 0);
+      const afterMoveMd = fs.readFileSync(docPath, 'utf8');
+      assert.match(afterMoveMd, /<code>main\.cpp:10-15#step<\/code>/);
+      assert.match(afterMoveMd, /y \*= 4;/);
+      const run4Repeat = renderTarget(docPath, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(run4Repeat.syncSummary[0].changed, false);
+      assert.equal(fs.readFileSync(docPath, 'utf8'), afterMoveMd);
+
+      // Step 5: Partial code excerpt (non-complete definition) keeps sliding-window relocation intact
+      const partialMd = path.join(docsDir, 'partial.md');
+      fs.writeFileSync(partialMd, `# Partial
+
+See [loop body](#ref-part).
+
+## Reference Code
+
+<a id="ref-part"></a>
+<details><summary><code>main.cpp:2-4</code> — arithmetic core</summary>
+
+\`\`\`cpp start=2
+    int y = 1;
+    y += 3;
+    y *= 2;
+\`\`\`
+</details>
+`, 'utf8');
+      const pRes = renderTarget(partialMd, null, { quiet: true, repo: repoDir, syncRefs: true, strict: true });
+      assert.equal(pRes.warnings.length, 0);
+      assert.match(fs.readFileSync(partialMd, 'utf8'), /<code>main\.cpp:4-6<\/code>/);
+    });
+  });
 });
 
 describe('Suite 11: Inherited Book-Wide #term-* Glossary & llms.txt v2', () => {
