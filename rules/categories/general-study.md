@@ -12,11 +12,11 @@
 
 ## 2. Evidence & Depth Floor
 
-- **Canonical sources & real cases first**: Before writing, actively verify **3–5 real-world cases, theorists, works, dates, or frameworks** and ground the explanation in them. Do not fill overview docs with long AI-invented hypothetical stories.
+- **Canonical sources & real cases**: Prefer verified real-world cases, theorists, works, dates, or frameworks over long invented hypotheticals when establishing an overview.
 - **Distinguish consensus vs perspective**: Separate verified facts/statistics from interpretive hypotheses or critiques.
-- **No forced engineering jargon**: Never cram equations, Big-O, code blocks, or mechanical `Do/Don't` tables into non-engineering topics unless quantitative scaling genuinely clarifies the point.
+- **No forced engineering jargon**: Avoid cramming equations, Big-O, code blocks, or mechanical `Do/Don't` tables into non-engineering topics unless quantitative scaling genuinely clarifies the point.
 
-## 3. Visuals, Glossary & Follow-Up
+## 3. Visuals, Glossary & Optional Follow-Up
 
-- Choose visual archetypes that match the concept ([`visualization.md`](./visualization.md)): 2-axis trade-off maps, pacing/tension curves, branching topologies, or decision flows (avoid defaulting to Before/After).
-- Connect `#term-*` glossary popovers and `<details>` deep dives, render paired HTML via `md-to-html.mjs`, and end with a 2-track clickable prompt table (`concepts/<topic>.md` deep dives & `guide/workshop-<topic>.md` applied diagnostics).
+- Choose visual archetypes that match the concept ([`visualization.md`](./visualization.md)): 2-axis trade-off maps, pacing/tension curves, branching topologies, or decision flows.
+- Link recurring terminology via `#term-*` glossary popovers when helpful, render paired HTML via `md-to-html.mjs`, and optionally close with a follow-up prompt table (`concepts/<topic>.md` or `guide/workshop-<topic>.md`) when guiding further study.

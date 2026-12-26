@@ -11,7 +11,7 @@
 import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
-import { parseDocument } from './md-parser.mjs';
+import { parseDocument, cleanMetadataText } from './md-parser.mjs';
 import { renderHtmlPage } from './html-template.mjs';
 import { buildBookNavScript } from './book-nav-runtime.mjs';
 import { getUiStrings } from './ui-locale.mjs';
@@ -426,7 +426,7 @@ export function buildLlmsTxt(manifest, rootDir, docs = []) {
   const lines = [`# ${bookTitle}`, ''];
   if (root && root.intent) lines.push(`> ${root.intent}`, '');
   lines.push(
-    `Auto-generated agent index (\`llms.txt\`) for this incremental book (${ordered.length} chapters).`,
+    `Auto-generated book index (\`llms.txt\`) for this incremental book (${ordered.length} chapters). Read any full \`.md\` chapter directly whenever complete reasoning, derivations, or examples are needed.`,
     '',
     '## Book Outline',
     ''
@@ -440,12 +440,11 @@ export function buildLlmsTxt(manifest, rootDir, docs = []) {
     const desc = n.intent ? `: ${n.intent}` : '';
     lines.push(`${indent}- ${numPrefix}${kindTag}[${n.title}](./${n.relMd})${desc}`);
     if (doc && Array.isArray(doc.toc)) {
-      const h2s = doc.toc
+      const h2Links = doc.toc
         .filter(h => h.level === 2 && !SKIP_SECTION_RE.test(String(h.text || '').trim()))
-        .map(h => h.text)
-        .slice(0, 6);
-      if (h2s.length) {
-        lines.push(`${indent}  - Sections: ${h2s.join(' · ')}`);
+        .map(h => `[${h.text}](./${n.relMd}#${h.id})`);
+      if (h2Links.length) {
+        lines.push(`${indent}  - Sections: ${h2Links.join(' · ')}`);
       }
     }
     if (doc && doc.notation) {
@@ -453,6 +452,15 @@ export function buildLlmsTxt(manifest, rootDir, docs = []) {
     }
     if (doc && doc.assumptions) {
       lines.push(`${indent}  - Assumptions: ${doc.assumptions}`);
+    }
+    if (doc && doc.conclusion) {
+      lines.push(`${indent}  - Conclusion: ${doc.conclusion}`);
+    }
+    if (doc && Array.isArray(doc.figures) && doc.figures.length) {
+      lines.push(`${indent}  - Figures: ${doc.figures.map(f => `[${f.alt}](./${f.relPath})`).join(' · ')}`);
+    }
+    if (doc && Array.isArray(doc.relatedDocs) && doc.relatedDocs.length) {
+      lines.push(`${indent}  - Related: ${doc.relatedDocs.map(r => `[${r.label}](./${r.relMd})`).join(' · ')}`);
     }
     if (n.devLoop) {
       lines.push(`${indent}  - Dev-Loop: ${n.devLoop}`);
@@ -527,7 +535,7 @@ export function buildSearchIndexScript(docs, manifest) {
     for (const [termId, t] of Object.entries(doc.terms || {})) {
       if (t.inheritedFrom || seenTerms.has(termId)) continue;
       seenTerms.add(termId);
-      const plainDef = String(t.def || '').replace(/`|\*\*|\*/g, '').replace(/\s+/g, ' ').trim();
+      const plainDef = cleanMetadataText(String(t.def || '').replace(/\s+/g, ' '));
       items.push({
         kind: 'term',
         title: t.term,

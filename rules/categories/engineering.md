@@ -16,8 +16,8 @@
 - **Transparent math & numbers**: Define every symbol near its equation (`$...$` / `$$...$$`, rendered offline by `md-to-html.mjs`). Clearly separate empirical benchmarks from theoretical estimates, stating baseline and test conditions.
 - **Substitutes vs complements**: When comparing multiple techniques, state explicitly which ones are mutually exclusive vs composable, and finish with concrete selection criteria.
 
-## 3. Visuals, Glossary & Follow-Up
+## 3. Visuals, Glossary & Optional Follow-Up
 
 - Pair with [`visualization.md`](./visualization.md) when geometric transforms, curves, state transitions, or dynamic simulations prove the insight faster than prose.
-- Link core terms via `[Term](#term-id)` to `## 용어 정리` / `## Glossary` and render paired HTML via `md-to-html.mjs`.
-- End with a 2-track clickable prompt table (`concepts/<topic>.md` for derivations/variants and `guide/recipe-<usecase>.md` or `architecture/<subsystem>.md` for system implementation).
+- Link core terms via `[Term](#term-id)` to `## 용어 정리` / `## Glossary` when helpful, and render paired HTML via `md-to-html.mjs`.
+- Optionally close with a follow-up prompt table (`concepts/<topic>.md`, `guide/recipe-<usecase>.md`, or `architecture/<subsystem>.md`) when suggesting next exploration paths.

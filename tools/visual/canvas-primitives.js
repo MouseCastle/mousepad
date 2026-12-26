@@ -549,7 +549,27 @@ export function createPlotFrame(ctx, x, y, w, h, {
     ctx.restore();
   };
 
-  return { plotBox: new Box(px, py, pw, ph), map, mapX, mapY, unmap, drawCurve, drawVector, drawPoint };
+  const shadeBetween = (ptsTop, ptsBot, { fill = p.tintPrimary, opacity = 1, clip = true } = {}) => {
+    if (!ptsTop || ptsTop.length < 2 || !ptsBot || ptsBot.length < 2) return;
+    ctx.save();
+    if (clip) { ctx.beginPath(); ctx.rect(px, py, pw, ph); ctx.clip(); }
+    ctx.fillStyle = fill;
+    ctx.globalAlpha = opacity;
+    ctx.beginPath();
+    ptsTop.forEach(([vx, vy], i) => {
+      const [sx, sy] = map(vx, vy);
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    });
+    for (let i = ptsBot.length - 1; i >= 0; i--) {
+      const [sx, sy] = map(ptsBot[i][0], ptsBot[i][1]);
+      ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+
+  return { plotBox: new Box(px, py, pw, ph), xDomain: [x0, x1], yDomain: [y0, y1], map, mapX, mapY, unmap, drawCurve, shadeBetween, drawVector, drawPoint };
 }
 
 /**

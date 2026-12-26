@@ -33,6 +33,40 @@ export function resolveDocKind(rawKind, relKey, ui = getUiStrings('ko')) {
   return { code: 'concept', label: k.concept };
 }
 
+/**
+ * Clean light presentation Markdown from extracted metadata/headings without destroying
+ * semantic content (math spans `$...$` / `$$...$$`, inline code `` `...` ``, literal `*`
+ * operators like `A * B`, superscripts like `$q^*$`, globs, or Markdown-escaped characters).
+ */
+export function cleanMetadataText(raw, { stripLinks = true } = {}) {
+  const input = String(raw ?? '').trim();
+  if (!input) return '';
+  const protectedSpans = [];
+  const stash = val => {
+    const idx = protectedSpans.length;
+    protectedSpans.push(val);
+    return `\x00P${idx}\x00`;
+  };
+  let s = input;
+  // 1. Protect inline code spans verbatim
+  s = s.replace(/`+[^`\n]*`+/g, m => stash(m));
+  // 2. Protect display & inline TeX math spans verbatim (skipping escaped \$)
+  s = s.replace(/\$\$[\s\S]+?\$\$/g, m => stash(m));
+  s = s.replace(/(?<!\\)\$(?!\s)(?:\\.|[^$\\])+(?<!\s)\$/g, m => stash(m));
+  // 3. Preserve Markdown-escaped punctuation literals (\*, \_, \`, \$ -> literal char)
+  s = s.replace(/\\([*_`$\\])/g, (_, ch) => stash(ch));
+  // 4. Optionally unwrap Markdown links [label](target) -> label
+  if (stripLinks) {
+    s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+  }
+  // 5. Unwrap only clearly paired presentation emphasis (**bold**, *italic*) outside protected spans
+  s = s.replace(/\*\*([^\s*](?:[^*]*[^\s*])?)\*\*/g, '$1');
+  s = s.replace(/(^|[^\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?=$|[^\w*])/g, '$1$2');
+  // 6. Restore protected spans verbatim
+  s = s.replace(/\x00P(\d+)\x00/g, (_, i) => protectedSpans[Number(i)]);
+  return s.trim();
+}
+
 function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = null) {
   let rawMd = rawMdOrig;
   let parentRelHtml = null;
@@ -43,6 +77,7 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   let contrast = '';
   let notation = '';
   let assumptions = '';
+  let conclusion = '';
   let openQuestion = '';
 
   const fmMatch = rawMd.match(/^---\n([\s\S]*?)\n---\n?/);
@@ -70,6 +105,8 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
     if (nm) notation = nm[1].trim();
     const am = fm.match(/^assumptions?\s*:\s*['"]?(.+?)['"]?\s*$/mi);
     if (am) assumptions = am[1].trim();
+    const clm = fm.match(/^(?:conclusion|takeaway)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (clm) conclusion = clm[1].trim();
     const qm = fm.match(/^(?:open_question|openQuestion|open-question)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
     if (qm) openQuestion = qm[1].trim();
     rawMd = rawMd.slice(fmMatch[0].length);
@@ -77,7 +114,6 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
 
   const firstH2Idx = rawMd.search(/\n##\s+/);
   const headerSlice = firstH2Idx !== -1 ? rawMd.slice(0, firstH2Idx) : rawMd.slice(0, 1200);
-  const cleanPlain = s => s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/`|\*\*|\*/g, '').trim();
 
   if (!parentRelHtml) {
     const parentBullet = headerSlice.match(/^[-*]\s*\*\*(?:상위\s*문서|상위\s*장|부모\s*문서|Parent)\*\*\s*:\s*\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)/mi);
@@ -91,11 +127,11 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   }
   if (!intent) {
     const intentBullet = headerSlice.match(/^[-*]\s*\*\*(?:탐구\s*의도|탐구\s*질문|탐구\s*분기|목적|문서\s*목적|대상\s*독자|Intent|Purpose|Question)\*\*\s*:\s*(.+)$/mi);
-    if (intentBullet) intent = cleanPlain(intentBullet[1]);
+    if (intentBullet) intent = cleanMetadataText(intentBullet[1]);
   }
   if (!intent) {
     const keyQuestion = rawMd.match(/^>\s*\*\*(?:핵심\s*질문|Core\s*Question)\*\*\s*:\s*(.+)$/mi);
-    if (keyQuestion) intent = cleanPlain(keyQuestion[1]);
+    if (keyQuestion) intent = cleanMetadataText(keyQuestion[1]);
   }
   if (!rawKind) {
     const kindBullet = headerSlice.match(/^[-*]\s*\*\*(?:문서\s*성격|문서\s*유형|유형|Kind|Type)\*\*\s*:\s*(.+)$/mi);
@@ -103,33 +139,42 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   }
   if (!devLoop) {
     const devBullet = headerSlice.match(/^[-*]\s*\*\*(?:Dev-Loop|Dev\s*Loop|최소\s*실행|실행·검증|빌드·테스트|Minimal\s*Repro)\*\*\s*:\s*(.+)$/mi);
-    if (devBullet) devLoop = devBullet[1].replace(/\*\*|\*/g, '').trim();
+    if (devBullet) devLoop = cleanMetadataText(devBullet[1], { stripLinks: false });
   }
   if (!contrast) {
     const contrastBullet = headerSlice.match(/^[-*]\s*\*\*(?:대조\s*개념|대조\s*연결|대조|Contrast(?:\s*Link)?)\*\*\s*:\s*(.+)$/mi);
-    if (contrastBullet) contrast = cleanPlain(contrastBullet[1]);
+    if (contrastBullet) contrast = cleanMetadataText(contrastBullet[1]);
   }
   if (!notation) {
     const notBullet = headerSlice.match(/^[-*]\s*\*\*(?:표기법|기호|Notation|Symbols?)\*\*\s*:\s*(.+)$/mi);
-    if (notBullet) notation = notBullet[1].replace(/\*\*|\*/g, '').trim();
+    if (notBullet) notation = cleanMetadataText(notBullet[1], { stripLinks: false });
   }
   if (!assumptions) {
     const asmBullet = headerSlice.match(/^[-*]\s*\*\*(?:가정|전제|Assumptions?|Preconditions?)\*\*\s*:\s*(.+)$/mi);
-    if (asmBullet) assumptions = cleanPlain(asmBullet[1]);
+    if (asmBullet) assumptions = cleanMetadataText(asmBullet[1]);
+  }
+  if (!conclusion) {
+    const clBullet = headerSlice.match(/^[-*]\s*\*\*(?:핵심\s*결론|결론|요약|Conclusion|Takeaway)\*\*\s*:\s*(.+)$/mi);
+    if (clBullet) {
+      conclusion = cleanMetadataText(clBullet[1]);
+    } else {
+      const clSec = rawMd.match(/^##\s+(?:Key\s+Conclusions?|Conclusions?|Takeaways?|핵심\s*결론|결론)\s*\n+((?:[-*]\s+.+|[^\n#>]+))/mi);
+      if (clSec) conclusion = cleanMetadataText(clSec[1].replace(/^[-*]\s+/, ''));
+    }
   }
   if (!openQuestion) {
     const oqBullet = rawMd.match(/^[-*]\s*\*\*(?:열린\s*질문|다음\s*질문|Open\s*Question)\*\*\s*:\s*(.+)$/mi);
     if (oqBullet) {
-      openQuestion = cleanPlain(oqBullet[1]);
+      openQuestion = cleanMetadataText(oqBullet[1]);
     } else {
       const oqSec = rawMd.match(/^##\s+(?:Open\s+Questions?|열린\s*질문|다음\s*질문)\s*\n+((?:[-*]\s+.+|[^\n#]+))/mi);
-      if (oqSec) openQuestion = cleanPlain(oqSec[1].replace(/^[-*]\s+/, ''));
+      if (oqSec) openQuestion = cleanMetadataText(oqSec[1].replace(/^[-*]\s+/, ''));
     }
   }
 
   const lang = detectDocLang(rawMd, explicitLang || fmLang);
   const ui = getUiStrings(lang);
-  return { rawMd, parentRelHtml, intent, devLoop, contrast, notation, assumptions, openQuestion, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
+  return { rawMd, parentRelHtml, intent, devLoop, contrast, notation, assumptions, conclusion, openQuestion, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
 }
 
 function parseTableRow(r) {
@@ -288,12 +333,15 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   const rawMdOrig = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
   const {
     rawMd, parentRelHtml, intent, devLoop, contrast,
-    notation, assumptions, openQuestion, kind: docKind, lang: docLang, ui
+    notation, assumptions, conclusion, openQuestion, kind: docKind, lang: docLang, ui
   } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang);
 
   const refs = {};
   const refOrder = [];
   const terms = {};
+  const figures = [];
+  const relatedDocs = [];
+  const seenRelated = new Set();
 
   const refRegex = /<a\s+id="(ref-[a-zA-Z0-9_-]+)"><\/a>\s*<details>\s*<summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g;
   let rm;
@@ -460,6 +508,12 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
           if (fs.existsSync(absTarget)) {
             href = tPath.replace(/\.md$/i, '.html') + (tHash ? `#${tHash}` : '');
             isCrossDoc = true;
+            const relMdTarget = path.relative(rootDir, absTarget).replace(/\\/g, '/');
+            const relHtmlTarget = relMdTarget.replace(/\.md$/i, '.html');
+            if (relMdTarget !== relKey && relHtmlTarget !== parentRelHtml && !seenRelated.has(relMdTarget)) {
+              seenRelated.add(relMdTarget);
+              relatedDocs.push({ relMd: relMdTarget, label: cleanMetadataText(label) });
+            }
           } else {
             brokenDocLinks.push(tPath);
           }
@@ -510,7 +564,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
         const predictRe = /^(?:예측(?:\s*해보기)?|먼저\s*생각\s*해보기|Predict(?:\s*First)?|Check)\s*[:：]\s*/i;
         if (predictRe.test(summaryText)) {
           const questionText = summaryText.replace(predictRe, '').trim();
-          const plainQ = questionText.replace(/`|\*\*|\*/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
+          const plainQ = cleanMetadataText(questionText);
           const pid = `p-${++predictSeq}`;
           predicts.push({ id: pid, question: plainQ });
           out.push(
@@ -579,7 +633,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
       if (hm) {
         const level = hm[1].length;
         const rawText = hm[2].trim();
-        const plain = rawText.replace(/`|\*\*|\*/g, '');
+        const plain = cleanMetadataText(rawText);
         const secId = slugify(plain);
         if (level === 1) {
           if (!hasDocTitle) { docTitle = plain; hasDocTitle = true; }
@@ -615,6 +669,8 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
       if (imgM) {
         const [, alt, src] = imgM;
         const absImg = path.resolve(docDir, src);
+        const relImg = /^https?:/i.test(src) ? src : path.relative(rootDir, absImg).replace(/\\/g, '/');
+        figures.push({ alt: cleanMetadataText(alt) || path.basename(src), relPath: relImg });
         let mediaHtml = `<img src="${escHtml(src)}" alt="${escHtml(alt)}"/>`;
         if (src.endsWith('.svg') && fs.existsSync(absImg)) {
           mediaHtml = fs.readFileSync(absImg, 'utf8');
@@ -815,7 +871,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
 
   return {
     absPath, htmlPath, relKey, group, title: docTitle,
-    parentRelHtml, intent, devLoop, contrast, notation, assumptions, openQuestion, kind: docKind, lang: docLang, rawMd: rawMdOrig,
-    toc, predicts, mainHtml, appendixHtml, refs, refOrder, terms, diagnostics, warnings
+    parentRelHtml, intent, devLoop, contrast, notation, assumptions, conclusion, openQuestion, kind: docKind, lang: docLang, rawMd: rawMdOrig,
+    toc, predicts, figures, relatedDocs, mainHtml, appendixHtml, refs, refOrder, terms, diagnostics, warnings
   };
 }

@@ -247,6 +247,32 @@ export class SvgCanvas {
     return boxes;
   }
 
+  /**
+   * Partition (x, y, w, h) vertically into `count` equal (or ratio-weighted) Box panels with `gap`.
+   * Returns an array of `Box` regions with `.gapBetween(i)` returning `{ y1, y2, cx }` for vertical links.
+   */
+  layoutCol(x, y, w, h, countOrRatios = 2, { gap = 20 } = {}) {
+    const ratios = Array.isArray(countOrRatios)
+      ? countOrRatios.map(n => Math.max(0.01, Number(n) || 1))
+      : Array.from({ length: Math.max(1, Number(countOrRatios) || 2) }, () => 1);
+    const totalGap = gap * Math.max(0, ratios.length - 1);
+    const availH = Math.max(20, h - totalGap);
+    const sum = ratios.reduce((a, b) => a + b, 0);
+    const boxes = [];
+    let curY = y;
+    for (let i = 0; i < ratios.length; i++) {
+      const ph = (availH * ratios[i]) / sum;
+      boxes.push(new Box(x, curY, w, ph));
+      curY += ph + gap;
+    }
+    boxes.gapBetween = i => {
+      const a = boxes[i], b = boxes[i + 1];
+      if (!a || !b) return null;
+      return { y1: a.b + 4, y2: b.t - 4, cx: x + w / 2 };
+    };
+    return boxes;
+  }
+
   // -------------------------------------------------------------------------
   // Rich Text & Typography
   // -------------------------------------------------------------------------
@@ -1704,7 +1730,7 @@ export class SvgCanvas {
     xDomain = [0, 10], yDomain = [0, 100], logX = false, logY = false,
     xTicks = 5, yTicks = 5, xLabel = '', yLabel = '', xUnit = '', yUnit = '',
     xFormat = null, yFormat = null, hLines = [], vLines = [], grid = true,
-    originAxes = 'auto',
+    originAxes = 'auto', showXTicks = true, showYTicks = true,
     pad = { l: 58, r: 18, t: 16, b: 42 }
   } = {}) {
     const pl = pad.l ?? 58, pr = pad.r ?? 18, pt = pad.t ?? 16, pb = pad.b ?? 42;
@@ -1768,16 +1794,20 @@ export class SvgCanvas {
     for (const tv of xt) {
       const gx = mapX(tv);
       if (grid) this.line(gx, py, gx, py + ph, { color: PALETTE.hair, w: 1, dash: '3,3', track: false });
-      this.line(gx, py + ph, gx, py + ph + 4, { color: PALETTE.border, w: 1.1, track: false });
-      const lbl = xFormat ? xFormat(tv) : fmtNum(tv);
-      this.text(gx - 24, py + ph + 7, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'c', w: 48, track: false });
+      if (showXTicks) {
+        this.line(gx, py + ph, gx, py + ph + 4, { color: PALETTE.border, w: 1.1, track: false });
+        const lbl = xFormat ? xFormat(tv) : fmtNum(tv);
+        this.text(gx - 24, py + ph + 7, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'c', w: 48, track: false });
+      }
     }
     for (const tv of yt) {
       const gy = mapY(tv);
       if (grid) this.line(px, gy, px + pw, gy, { color: PALETTE.hair, w: 1, dash: '3,3', track: false });
-      this.line(px - 4, gy, px, gy, { color: PALETTE.border, w: 1.1, track: false });
-      const lbl = yFormat ? yFormat(tv) : fmtNum(tv);
-      this.text(x, gy - 6, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'r', w: pl - 8, track: false });
+      if (showYTicks) {
+        this.line(px - 4, gy, px, gy, { color: PALETTE.border, w: 1.1, track: false });
+        const lbl = yFormat ? yFormat(tv) : fmtNum(tv);
+        this.text(x, gy - 6, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'r', w: pl - 8, track: false });
+      }
     }
 
     // Optional zero-origin axes when 0 lies inside a linear domain
@@ -1979,9 +2009,83 @@ export class SvgCanvas {
     const plotBox = new Box(px, py, pw, ph);
     this._checkBounds(box, 'axisFrame');
     return {
-      box, plotBox, map, mapRaw, mapX, mapY,
+      box, plotBox, xDomain: [x0, x1], yDomain: [y0, y1],
+      map, mapRaw, mapX, mapY,
       plotFn, plotParametric, shadeBetween, dropGuides, transformedGrid, vector: dataVector
     };
+  }
+
+  /**
+   * Bridge the same numeric coordinate across two coordinated `axisFrame` instances
+   * (`axis: 'x'` for vertically stacked shared-X plots, `'y'` for horizontally aligned shared-Y plots).
+   */
+  linkValue(axA, axB, val, {
+    axis = 'x', color = PALETTE.plumEdge, w = 1.3, dash = '4,3', label = '', labelSide = 'right'
+  } = {}) {
+    if (axis === 'y') {
+      const left = axA.plotBox.l <= axB.plotBox.l ? axA : axB;
+      const right = left === axA ? axB : axA;
+      const y1 = left.mapY(val), y2 = right.mapY(val);
+      this.line(left.plotBox.r, y1, right.box.l, y2, { color, w, dash, track: false });
+      if (label) {
+        const mx = (left.plotBox.r + right.box.l) / 2;
+        const my = (y1 + y2) / 2;
+        this.ctext(mx, labelSide === 'below' ? my + 4 : my - 16, label, { size: MIN_FONT_PX, color, bold: true });
+      }
+      return;
+    }
+    const top = axA.plotBox.t <= axB.plotBox.t ? axA : axB;
+    const bot = top === axA ? axB : axA;
+    const x1 = top.mapX(val), x2 = bot.mapX(val);
+    this.line(x1, top.plotBox.b, x2, bot.plotBox.t, { color, w, dash, track: false });
+    if (label) {
+      const mx = (x1 + x2) / 2;
+      const my = (top.plotBox.b + bot.plotBox.t) / 2 - 7;
+      const tw = estimateTextWidth(label, MIN_FONT_PX);
+      const tx = labelSide === 'left' ? mx - tw - 6 : mx + 6;
+      this.text(tx, my, label, { size: MIN_FONT_PX, color, bold: true, align: labelSide === 'left' ? 'r' : 'l', w: tw });
+    }
+  }
+
+  /**
+   * Highlight `dstAxis`'s domain window inside `srcAxis` and draw non-intrusive dashed zoom connectors
+   * linking the magnified neighborhood to `dstAxis` (stopping cleanly before `dstAxis` tick labels).
+   */
+  linkZoom(srcAxis, dstAxis, {
+    color = PALETTE.plumEdge, fill = PALETTE.plumFill, fillOpacity = 0.2,
+    w = 1.2, dash = '4,3', domain = null
+  } = {}) {
+    const [dx0, dx1] = (domain && domain.x) || dstAxis.xDomain;
+    const [dy0, dy1] = (domain && domain.y) || dstAxis.yDomain;
+    const [sx1, syTop] = srcAxis.map(dx0, dy1);
+    const [sx2, syBot] = srcAxis.map(dx1, dy0);
+    const rx = Math.min(sx1, sx2), ry = Math.min(syTop, syBot);
+    const rw = Math.max(4, Math.abs(sx2 - sx1)), rh = Math.max(4, Math.abs(syBot - syTop));
+    this.clipRect(srcAxis.plotBox.l, srcAxis.plotBox.t, srcAxis.plotBox.w, srcAxis.plotBox.h, () => {
+      this.els.push(
+        `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" ` +
+        `fill="${fill}" fill-opacity="${fillOpacity}" stroke="${color}" stroke-width="${w}" stroke-dasharray="${dash}"/>`
+      );
+    });
+    // Connect cleanly based on relative placement without crossing dstAxis's Y-tick gutter
+    const horizontal = Math.abs(dstAxis.plotBox.cx - srcAxis.plotBox.cx) >= Math.abs(dstAxis.plotBox.cy - srcAxis.plotBox.cy);
+    if (horizontal) {
+      if (dstAxis.plotBox.l >= srcAxis.plotBox.r) {
+        const dstX = dstAxis.box.l - 2;
+        this.line(rx + rw, ry, dstX, dstAxis.plotBox.t, { color, w: Math.max(1, w - 0.1), dash, track: false });
+        this.line(rx + rw, ry + rh, dstX, dstAxis.plotBox.b, { color, w: Math.max(1, w - 0.1), dash, track: false });
+      } else {
+        this.line(rx, ry, dstAxis.plotBox.r, dstAxis.plotBox.t, { color, w: Math.max(1, w - 0.1), dash, track: false });
+        this.line(rx, ry + rh, dstAxis.plotBox.r, dstAxis.plotBox.b, { color, w: Math.max(1, w - 0.1), dash, track: false });
+      }
+    } else if (dstAxis.plotBox.t >= srcAxis.plotBox.b) {
+      this.line(rx, ry + rh, dstAxis.plotBox.l, dstAxis.plotBox.t, { color, w: Math.max(1, w - 0.1), dash, track: false });
+      this.line(rx + rw, ry + rh, dstAxis.plotBox.r, dstAxis.plotBox.t, { color, w: Math.max(1, w - 0.1), dash, track: false });
+    } else {
+      this.line(rx, ry, dstAxis.plotBox.l, dstAxis.plotBox.b, { color, w: Math.max(1, w - 0.1), dash, track: false });
+      this.line(rx + rw, ry, dstAxis.plotBox.r, dstAxis.plotBox.b, { color, w: Math.max(1, w - 0.1), dash, track: false });
+    }
+    return new Box(rx, ry, rw, rh);
   }
 
   /**

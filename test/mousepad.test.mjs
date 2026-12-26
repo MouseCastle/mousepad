@@ -1611,11 +1611,156 @@ Position evolves quadratically in time.
       const res = renderTarget(dir, null, { quiet: true, strict: true, lang: 'en' });
       assert.equal(res.warnings.length, 0);
       const llms = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
-      assert.match(llms, /Sections: Roadmap/);
+      assert.match(llms, /Sections: \[Roadmap\]\(\.\/overview\.md#roadmap\)/);
       assert.match(llms, /Notation: \$x\(t\)\$ position, \$v\(t\)\$ velocity\./);
       assert.match(llms, /Assumptions: Non-relativistic speeds/);
-      assert.match(llms, /Sections: Constant Acceleration/);
+      assert.match(llms, /Sections: \[Constant Acceleration\]\(\.\/concepts\/01-motion\.md#constant-acceleration\)/);
       assert.match(llms, /Open Question: How does motion generalize to two dimensions/);
+    });
+  });
+
+  it('surfaces clickable section anchors, embedded figures, optional conclusions, and cross-document related links in llms.txt', () => {
+    withTempDir('mousepad-chaining-rich-', dir => {
+      fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
+      const fig = new SvgCanvas(420, 220, 'braking_fig');
+      const cols = fig.layoutCol(16, 16, 388, 188, 2, { gap: 14 });
+      assert.equal(cols.length, 2);
+      const top = fig.axisFrame(cols[0].x, cols[0].y, cols[0].w, cols[0].h, {
+        xDomain: [0, 10], yDomain: [0, 10], showXTicks: false, pad: { l: 44, r: 10, t: 6, b: 8 }
+      });
+      const bot = fig.axisFrame(cols[1].x, cols[1].y, cols[1].w, cols[1].h, {
+        xDomain: [0, 10], yDomain: [0, 100], pad: { l: 44, r: 10, t: 6, b: 28 }
+      });
+      fig.linkValue(top, bot, 5, { axis: 'x', label: 'x=5' });
+      const figOut = fig.render();
+      assert.equal(figOut.warnings.length, 0, `Unexpected layoutCol/linkValue warnings: ${figOut.warnings.join('; ')}`);
+      fs.writeFileSync(path.join(dir, 'figs', 'braking.svg'), figOut.svg, 'utf8');
+
+      // Test linkZoom (macro -> zoomed inset) with 0 warnings
+      const zc = new SvgCanvas(780, 320, 'zoom_test');
+      const [zL, zR] = zc.layoutRow(20, 20, 740, 280, 2, { gap: 48 });
+      const macro = zc.axisFrame(zL.x, zL.y, zL.w, zL.h, { xDomain: [0, 4], yDomain: [0, 6] });
+      const detail = zc.axisFrame(zR.x, zR.y, zR.w, zR.h, { xDomain: [1.5, 2.5], yDomain: [0.6, 2.3] });
+      const zBox = zc.linkZoom(macro, detail);
+      assert.ok(zBox.w > 0 && zBox.h > 0);
+      assert.equal(zc.render().warnings.length, 0);
+
+      fs.writeFileSync(path.join(dir, 'overview.md'), `# Braking Distance
+
+- **Intent**: Derive quadratic braking distance $d = v_0^2 / (2a)$.
+
+![Braking Geometry](./figs/braking.svg)
+
+## Geometric Proof
+
+Area of the velocity triangle equals $d = v_{avg} * T$.
+
+## Key Conclusion
+
+Doubling initial speed $v_0$ quadruples braking distance under uniform deceleration.
+`, 'utf8');
+      fs.writeFileSync(path.join(dir, 'reaction.md'), `# Reaction Time
+
+- **Parent**: [Braking Distance](./overview.md)
+- **Intent**: Add reaction distance $d_r = v_0 * t_r$.
+- **Conclusion**: Linear reaction distance dominates at low speeds while quadratic braking dominates at high speeds.
+
+## Combined Stopping Curve
+
+See also [Extension Notes](./extra.md).
+`, 'utf8');
+      fs.writeFileSync(path.join(dir, 'extra.md'), `# Extension Notes
+
+- **Parent**: [Braking Distance](./overview.md)
+- **Intent**: Wet-road friction sensitivity.
+
+## Friction Bounds
+
+Reduced friction scales braking distance inversely with $\\mu$.
+`, 'utf8');
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true, lang: 'en' });
+      assert.equal(res.warnings.length, 0);
+      const llms = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.match(llms, /Read any full `\.md` chapter directly/);
+      assert.match(llms, /Figures: \[Braking Geometry\]\(\.\/figs\/braking\.svg\)/);
+      assert.match(llms, /Conclusion: Doubling initial speed \$v_0\$ quadruples braking distance/);
+      assert.match(llms, /Conclusion: Linear reaction distance dominates at low speeds/);
+      assert.match(llms, /Related: \[Extension Notes\]\(\.\/extra\.md\)/);
+    });
+  });
+
+  it('preserves semantic content (math asterisks, superscripts, inline code, escapes, Unicode math) across metadata, headings, Predict cards, llms.txt, and search-index.js', async () => {
+    const { cleanMetadataText } = await import('../tools/render/md-parser.mjs');
+    const canvasMod = await import('../tools/visual/canvas-primitives.js');
+    // Verify Canvas createPlotFrame.shadeBetween runs cleanly
+    let shaded = false;
+    const mockCtx = {
+      save() {}, restore() {}, beginPath() {}, closePath() { shaded = true; },
+      moveTo() {}, lineTo() {}, arc() {}, rect() {}, clip() {}, fill() {}, stroke() {},
+      fillRect() {}, fillText() {}, setLineDash() {}, translate() {}, rotate() {}
+    };
+    const pal = { bg: '#fff', surface: '#f1f5f9', hair: '#e2e8f0', border: '#cbd5e1', soft: '#334155', muted: '#64748b', fg: '#0f172a', primary: '#0072b2', warn: '#e07b00', navy: '#002060', tintPrimary: 'rgba(0,114,178,0.1)' };
+    const cAx = canvasMod.createPlotFrame(mockCtx, 0, 0, 320, 200, { xDomain: [0, 4], yDomain: [0, 4], palette: pal });
+    cAx.shadeBetween([[0, 0], [2, 2], [4, 4]], [[0, 0], [2, 1], [4, 2]]);
+    assert.ok(shaded, 'createPlotFrame().shadeBetween must close and fill shaded polygon');
+    assert.equal(cleanMetadataText('$d = v_{avg} * T$'), '$d = v_{avg} * T$');
+    assert.equal(cleanMetadataText('$q^*$'), '$q^*$');
+    assert.equal(cleanMetadataText('$A * B > 0$'), '$A * B > 0$');
+    assert.equal(cleanMetadataText('Unfenced A * B > 0 and x * y'), 'Unfenced A * B > 0 and x * y');
+    assert.equal(cleanMetadataText('Pointer `int *p` and glob `test_*.mjs`'), 'Pointer `int *p` and glob `test_*.mjs`');
+    assert.equal(cleanMetadataText('Escaped \\*literal\\* and **bold** and *italic*'), 'Escaped *literal* and bold and italic');
+    assert.equal(cleanMetadataText('Unicode: $v_0 × Δt$, ∂f/∂x, ∇·E = ρ/ε₀'), 'Unicode: $v_0 × Δt$, ∂f/∂x, ∇·E = ρ/ε₀');
+
+    withTempDir('mousepad-semantic-meta-', dir => {
+      const mdA = `# Braking Distance
+
+- **Intent**: Show why stopping distance scales as $d = v_{avg} * T$ for **constant** deceleration.
+- **Notation**: $d = v_{avg} * T$, optimal quantity $q^*$, positivity $A * B > 0$, pointer \`int *p\`.
+- **Assumptions**: Dry road with $A * B > 0$ and \\*fixed\\* tire friction $\\mu$.
+- **Contrast**: Linear reaction distance $v_0 * t_r$ vs quadratic braking $v_0^2 / (2a)$
+- **Dev-Loop**: \`node --test test/test_*.mjs\`
+
+## Optimal Control $q^*$ and $d = v_{avg} * T$
+
+When $A * B > 0$, see [Braking Law](#term-braking).
+
+<details>
+<summary>Predict: What happens to $d = v_{avg} * T$ when $v_0$ doubles?</summary>
+Both $v_{avg}$ and $T$ double, so $d$ quadruples.
+</details>
+
+## Open Question
+
+- How does $d = v_{avg} * T$ change when $q^*$ includes reaction delay?
+
+## Glossary
+
+- <a id="term-braking"></a>**Braking Law**: Stopping distance $d = v_{avg} * T$ with $q^*$ bound under $A * B > 0$.
+`;
+      const mdPathA = path.join(dir, 'overview.md');
+      fs.writeFileSync(mdPathA, mdA, 'utf8');
+      fs.writeFileSync(path.join(dir, 'child.md'), `# Reaction Delay\n\n- **Parent**: [Overview](./overview.md)\n- **Intent**: Extend $d = v_{avg} * T$ with reaction time.\n\n## Total Stopping Distance\n\nUses [Braking Law](#term-braking).\n`, 'utf8');
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true, lang: 'en' });
+      assert.equal(res.warnings.length, 0);
+      // Original Markdown file must remain byte-identical
+      assert.equal(fs.readFileSync(mdPathA, 'utf8'), mdA);
+
+      const llms = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.ok(llms.includes('$d = v_{avg} * T$'), `llms.txt lost multiplication asterisk:\n${llms}`);
+      assert.ok(llms.includes('$q^*$'), `llms.txt lost superscript asterisk:\n${llms}`);
+      assert.ok(llms.includes('$A * B > 0$'), `llms.txt lost expression asterisk:\n${llms}`);
+      assert.ok(llms.includes('`int *p`'), `llms.txt altered inline code:\n${llms}`);
+      assert.ok(llms.includes('`node --test test/test_*.mjs`'), `llms.txt altered Dev-Loop glob:\n${llms}`);
+      assert.ok(llms.includes('*fixed*'), `llms.txt lost escaped literal asterisks:\n${llms}`);
+      assert.ok(llms.includes('Optimal Control $q^*$ and $d = v_{avg} * T$'), `llms.txt altered heading math:\n${llms}`);
+      assert.ok(llms.includes('constant deceleration'), `llms.txt should still unwrap ordinary bold prose:\n${llms}`);
+
+      const searchSrc = fs.readFileSync(path.join(dir, 'search-index.js'), 'utf8');
+      assert.ok(searchSrc.includes('$d = v_{avg} * T$'), 'search-index.js must preserve math asterisks');
+      assert.ok(searchSrc.includes('$q^*$'), 'search-index.js must preserve $q^*$');
+      assert.ok(searchSrc.includes('$A * B > 0$'), 'search-index.js must preserve $A * B > 0$');
     });
   });
 });
