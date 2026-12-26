@@ -1,0 +1,67 @@
+# MousePad — Capabilities, Visual Primitives & Architecture
+
+This reference collects the detailed SVG/Canvas primitives, offline HTML renderer features, active-retention controls, `llms.txt` handoff format, and repository components referenced from [`README.md`](../README.md) and [`README.ko.md`](../README.ko.md).
+
+---
+
+## 1. Visual Primitives & Layout Linter
+
+### 1.1 Composable SVG Primitives (`tools/visual/svg-primitives.mjs`)
+Zero-dependency Node ESM helpers with dark-mode CSS variable synchronization and an automated layout collision linter:
+
+- **Coordinate frames & math**: `axisFrame` (`originAxes`, `showXTicks`, `showYTicks`, `plotFn`, `plotParametric`, `shadeBetween`, `dropGuides`, `transformedGrid`, `vector`), `angleMark`, Catmull-Rom `smoothCurve`, `clipRect`
+- **Multi-view & layout composition**: `layoutRow`, `layoutCol`, `linkValue`, `linkZoom`, `stageFrame`, `braceSpan`, `treeDiagram`
+- **Timelines & causal diagrams**: Arbitrary-domain `timelineTrack` (with cross-time causal connectors), `curvedFlow`, DAG-scheduled `flowWave`, `opNode`, `tensorSlab`, `tensorGrid`, `memoryStrip`
+- **Interactive SVG coupling**: `focusGroup({ step, tip, ref, highlight })` links SVG elements to inline step emphasis, tooltips, and document-local `#ref-*` excerpt drawers.
+
+### 1.2 Interactive HiDPI Canvas Helpers (`tools/visual/canvas-primitives.js`)
+Zero-dependency client-side helpers for standalone offline HTML demos:
+
+- `createPlotFrame()` (including `shadeBetween`) for coordinate-mapped mathematical or scientific plots
+- `bindControls()` for parameter sliders and toggles
+- `createPlayback()` for play/pause/step/reset loops
+- `bindMousepadTheme()` for automatic light/dark theme synchronization
+- `drawProbabilityBars()` and `drawVectorStrip()` for quantitative visual states
+
+---
+
+## 2. Offline HTML Renderer & Internal Integrity Gate (`--strict`)
+
+[`tools/render/md-to-html.mjs`](../tools/render/md-to-html.mjs) converts a single Markdown document or an entire multi-chapter directory into standalone offline HTML with zero external dependencies (Node.js 18+ built-ins only):
+
+- **Document features**: Auto-detected `ko`/`en` UI chrome (`--lang` override supported), offline TeX math rendering, multi-language syntax highlighting (Python, JS/TS, C/C++, CUDA, Rust, Go, C#, GDScript, Bash, SQL), 2-level nested lists, Copy Markdown button, dark-synced SVG zoom, and local `#ref-*` excerpt drawers.
+- **Multi-chapter book features**:
+  - Shared 5-level draggable `nav.js` tree with fuzzy filtering
+  - `file:///`-safe `search-index.js` powering `Ctrl/Cmd+K` Book Omnibox
+  - Inherited book-wide `#term-*` glossary resolution across parent and sibling chapters
+  - Automatic `demos/*.html` `[Interactive]` tree indexing
+  - Enriched `llms.txt` handoff index: book outline, clickable chapter `Sections`, embedded `Figures`, cross-document `Related` links, optional `Notation`, `Assumptions`, `Conclusion` (direct section links for multi-line conclusion sections; verbatim preservation for explicit single-line metadata), `Open Question`, and canonical glossary — preserving mathematical operators, asterisks, superscripts, inline code, and Unicode symbols verbatim.
+- **`--strict` internal integrity validation**: Checks **document-internal integrity only** — broken `#ref-*`, `#term-*`, SVG `data-ref`, or relative `.md` links; unused local definitions; unfinished placeholder markers; scattered `flowPulse()` calls; and `demos/*.html` offline CDN, theme, or control issues. External source repositories or external file freshness are never required.
+
+---
+
+## 3. Active Retention Layer (Zero LMS Bloat)
+
+- Pure-Markdown `<details><summary>Predict: ...</summary>` (or `예측: ...`) blocks upgrade into calm predict-before-reveal cards (`Got it` / `Fuzzy` with timestamps stored locally in `localStorage`).
+- 3-track follow-up prompt cards (Deep Dive, Extension, Retrieval / Break-It).
+- Book Navigator `Recall Queue` (`Fuzzy` → `Unanswered` → `7d+ review`), book-wide `Copy Fuzzy Review Prompt`, and portable `Export / Import Progress (.json)`.
+
+---
+
+## 4. Components & Supported Platforms
+
+| Area | Path | Role |
+| :--- | :--- | :--- |
+| **Core Protocol** | [`AGENTS.md`](../AGENTS.md), [`rules/00-core.md`](../rules/00-core.md) | Authored knowledge snapshot model, 3-tier reader inference, logical build-up, depth floor, active retention, incremental book chain |
+| **Category Rules** | [`rules/categories/`](../rules/categories/) | 3 pillars (`general-study`, `engineering`, optional software `library-study` & `code-analysis`) + cross-cutting `visualization` |
+| **Composable Patterns** | [`rules/patterns/`](../rules/patterns/) | Narrative arcs (`A1–A5`), reinforcement blocks (`R1–R5`), visual archetypes (`V1–V6`), and category patterns (`G1–G5`, `E1–E5`, `L1–L6`, `C1–C6`) |
+| **Copy-Editing** | [`rules/language/`](../rules/language/) | Korean ([`ko.md`](../rules/language/ko.md)) and English ([`en.md`](../rules/language/en.md)) prose discipline |
+| **Visual & Render Tools** | [`tools/`](../tools/) | Dark-synced non-box SVG primitives + linter (`tools/visual/svg-primitives.mjs`), HiDPI Canvas (`tools/visual/canvas-primitives.js`), offline HTML & book renderer (`tools/render/`) |
+| **Quality Gate & Tests** | [`checklists/quality-gate.md`](../checklists/quality-gate.md), [`test/`](../test/) | Pre-delivery self-audit checklist, `--strict` internal checks, and `npm test` (34 tests) |
+| **Packaging** | [`export/`](../export/README.md) | Automated Skill (`SKILL.md`) & Plugin (`plugin.json`) exporters with link, SSOT, and JS syntax verification |
+
+| Platform | Entrypoint | Role |
+| :--- | :--- | :--- |
+| **Codex / Generic Agents** | [`AGENTS.md`](../AGENTS.md) | Frozen Single Source of Truth (SSOT) & task router |
+| **Claude Code** | [`CLAUDE.md`](../CLAUDE.md) | Claude Code entrypoint (`@AGENTS.md`) |
+| **Antigravity / Gemini CLI** | [`GEMINI.md`](../GEMINI.md) | Thin adapter preventing duplicate context loading |
