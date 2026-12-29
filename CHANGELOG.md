@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to **MousePad** are documented in this file.
+
+## v0.5.0
+
+Consolidates Phases 1–3 (`v0.5.0-a`, `v0.5.0-b`, `v0.5.0-c`) into the `v0.5.0` release while preserving **zero external npm/CDN dependencies**, **100% offline `file:///` execution**, and **full backward compatibility** with existing `overview.md` books and hand-written `demos/*.html` simulators.
+
+### Visual Expression & Flexible Authoring (Phase 1 — `v0.5.0-a`)
+- **Topic-Slug Naming & Flexible Book Root Resolution**: Support descriptive topic-slug roots (e.g., `monty-hall.md`, `kv-cache-budget.md`), explicit `root: true` / `- **Root**: true` metadata, automatic single parentless top-level root detection, and backward-compatible `index.md` / `overview.md` fallback.
+- **Effectiveness-First Modular Visualization Rules**: Refactored `rules/categories/visualization.md` into a concise routing hub linking on-demand sub-guides under `rules/visualization/` (`2d-diagrams-and-flows.md`, `3d-projection-and-meshes.md`, `interactive-canvas.md`) and updated SSOT exporters to bundle and verify them cleanly.
+- **Zero-Dep `massFlow()` & Pure-Math 3D Projection**: Added `massFlow()` proportional curved ribbons, shared pure-math `tools/visual/math3d.mjs`, SVG `scene3D()` (wireframes, surface meshes, translucent cut planes, Painter's sorting, Lambert flat shading), and Canvas `createScene3D()` + `bindOrbitDrag()`.
+
+### Continuous Learning Closed-Loop & Fast Authoring (Phase 2 — `v0.5.0-b`)
+- **Typed Learning Branch Edges**: Parse optional `relation` / `branch` metadata (`breaks`, `generalizes`, `deepens`, `applies` + Korean aliases and inline notes) from YAML frontmatter and header bullets; render compact `.bn-rel` badges in `nav.js` and emit `Relation:` lines plus `## Assumption & Learning Branches` in `llms.txt`.
+- **Bidirectional `Learner State` Handoff (`mousepad-handoff/1`)**: Added 1-click `Continue Learning` / `다음 학습 이어가기` (`#copyHandoffBtn`) with deterministic `buildLearnerHandoffPrompt()` exporting `Got it`, `Fuzzy`, `Unanswered` predict states alongside chapter assumptions, conclusions, open questions, and `llms.txt` pointer.
+- **Optional `--pedagogy` Audit**: Added opt-in `--pedagogy` completeness audit (assumptions, conclusion, active-recall `Predict`, continuity cue) that auto-exempts `reference`/`recipe`/static demos and leaves plain `--strict` unchanged.
+- **Fast Authoring Protocol**: Streamlined `AGENTS.md` §1 and `checklists/quality-gate.md` for single-turn parallel rule loads, Quick-Reference-first primitive usage, single batch SVG generation, and tiered visual inspection.
+
+### Zero-Boilerplate Demo Compiler, Portable Bundles & Mobile Polish (Phase 3 — `v0.5.0-c`)
+- **Zero-Boilerplate Demo Compiler (`tools/render/demo-compiler.mjs`)**: Compiles thin `demos/<slug>.demo.js` (or `.demo.mjs`) files (`meta`, `css`, `body`, `mount(root, MP)`) into 100% offline standalone `demos/<slug>.html` simulators with shared Light/Dark CSS shell, inlined `canvas-primitives.js` (+ `math3d.mjs` when 3D is used), and parent modal theme sync (`postMessage`). Auto-invoked by `md-to-html.mjs` before `--strict` auditing.
+- **Single-File Portable Bundles (`--bundle=page` & `--bundle=book`) + Adj-`k` Preload (`--preload <k>`, default `1`)**:
+  - `--bundle=page`: Packs a single chapter and its linked `demos/*.html` into 1 offline `.bundle.html` with an on-demand modal (`iframe srcdoc`) that unmounts cleanly on close.
+  - `--bundle=book`: Packs an entire multi-chapter book, all `demos/*.html`, and inline `NAV` + `SEARCH_INDEX` into 1 offline `.bundle.html` with deduplicated CSS/JS, inert `<template>` chapters, and an O(1) sliding-window preloader (`computePreloadWindow(activeIdx, totalCount, k)`) that never preloads interactive demos.
+- **Mobile / Narrow-Viewport Polish**: Sticky mobile topbar with slide-over `.sidebar` drawer (`<= 960px`), touch-friendly controls (`min-height: 38px`), horizontal scrolling for wide tables and math blocks, and responsive `96vw × 88vh` demo modals.
+
+## v0.4.3
+
+- Fixed silent `NaN` SVG geometry in `propBar()` and `axisFrame()` (`hLines`/`vLines` shorthand `{ y }` / `{ x }`) and added deterministic non-finite SVG attribute detection in `SvgCanvas.render()` and `md-to-html.mjs --strict`.
+- Added missing TeX symbols (`\mid`, `\nmid`, `\iff`, `\implies`, `\emptyset`, `\langle`/`\rangle`, `\binom{n}{k}`, etc.) and unknown TeX command warnings under `--strict`.

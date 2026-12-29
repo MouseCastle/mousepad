@@ -16,9 +16,9 @@ Before authoring a document, follow this streamlined order:
 2. **Single-Turn Parallel Rule Load**: Load only the needed rules **in parallel in one turn**—[`rules/00-core.md`](./rules/00-core.md) + matching copy-editing rule ([`rules/language/ko.md`](./rules/language/ko.md) or [`rules/language/en.md`](./rules/language/en.md)) + matching category/pattern rules (`rules/categories/`, [`rules/patterns/core.md`](./rules/patterns/core.md)) + only the matching visual sub-guide from [`rules/categories/visualization.md`](./rules/categories/visualization.md) when visuals are planned. Vary patterns across chapters; `templates/` are optional.
 3. **API Quick-Reference First & Single Batch SVG Script**:
    - Rely on the Quick-Reference tables and examples in `rules/visualization/*.md`; do **not** sequentially read all of `tools/visual/svg-primitives.mjs` or `tools/visual/canvas-primitives.js`—inspect a specific function only when needed.
-   - When authoring multiple SVGs for one document, generate all of them in **one temporary batch script** and inspect all `render().warnings` together before cleanup.
+   - When authoring multiple SVGs for one document, generate all of them in **one temporary batch script** and inspect all `render().warnings` together before cleanup. For interactive simulators, prefer thin `demos/<slug>.demo.js` sources compiled automatically into offline `demos/<slug>.html` by `tools/render/demo-compiler.mjs` / `md-to-html.mjs`.
 4. **Tiered Self-Verify**:
-   - Run `node tools/render/md-to-html.mjs <input.md|dir> --strict` (optionally add `--pedagogy` for learning-chapter completeness checks) and review against [`checklists/quality-gate.md`](./checklists/quality-gate.md).
+   - Run `node tools/render/md-to-html.mjs <input.md|dir> --strict` (optionally `--pedagogy` for learning-chapter completeness checks, or `--bundle=page|book [--preload <k>]` for single-file portable HTML delivery) and review against [`checklists/quality-gate.md`](./checklists/quality-gate.md).
    - Standard 2D/prose chapters pass once `SvgCanvas.render().warnings.length === 0` and `--strict` pass; reserve browser Light/Dark screenshot inspection for dense multi-panel diagrams, 3D projections (`scene3D`), or newly authored interactive `<canvas>` demos.
 
 ### First-Run Smoke Check

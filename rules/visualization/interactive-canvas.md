@@ -5,10 +5,18 @@
 
 ## 1. When to Build an Interactive `<canvas>` Explorer
 
-Use standalone `demos/<topic>.html` when **direct manipulation** reveals the mechanism better than static frames:
+Author interactive explorers as **thin `demos/<slug>.demo.js` sources** (compiled automatically by [`tools/render/demo-compiler.mjs`](../../tools/render/demo-compiler.mjs) / `md-to-html.mjs` into standalone offline `demos/<slug>.html` files; hand-written `demos/<slug>.html` remains supported for custom layouts) when **direct manipulation** reveals the mechanism better than static frames:
 - Continuous parameter sliders (e.g., learning rate, temperature, velocity, elasticity) updating coupled plots live.
 - Step-by-step or animated playback of stateful systems (e.g., queues, Monte Carlo convergence, PDE time steps).
 - Orbiting 3D surfaces, vector fields, or tensor slices via `createScene3D()` + `bindOrbitDrag()`.
+
+```js
+// demos/<slug>.demo.js — zero-boilerplate contract (no CSS/theme/script shell needed)
+export const meta = { title: '...', intent: '...', parent: '../topic.md', lang: 'en', use3d: false };
+export const css = ``; // optional small demo-specific styles
+export const body = `<section class="control-bar">...</section><div class="canvas-box"><canvas id="cv" width="760" height="420"></canvas></div>`;
+export function mount(root, MP) { /* MP exposes canvas-primitives.js (+ math3d.mjs when 3D is used) and MP.onThemeChange(redraw) */ }
+```
 
 ## 2. Core Primitives (`canvas-primitives.js`)
 

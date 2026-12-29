@@ -8,8 +8,9 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatLangLabel, highlightLine } from '../tools/render/highlight.mjs';
 import { renderTex, findUnknownTexCommands } from '../tools/render/tex-math.mjs';
-import { renderTarget, auditPedagogicalCompleteness } from '../tools/render/md-to-html.mjs';
+import { renderTarget, auditPedagogicalCompleteness, computePreloadWindow } from '../tools/render/md-to-html.mjs';
 import { buildLearnerHandoffPrompt } from '../tools/render/html-template.mjs';
+import { compileDemoSource } from '../tools/render/demo-compiler.mjs';
 import { SvgCanvas, PALETTE } from '../tools/visual/svg-primitives.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2283,6 +2284,175 @@ describe('Suite 17: v0.5.0-b Phase 2 — Learning Branch Edges, Learner State Ha
       assert.equal(renderTarget(recipeDoc, path.join(dir, 'setup-recipe.html'), { quiet: true, strict: true, pedagogy: true }).warnings.length, 0);
       assert.deepEqual(auditPedagogicalCompleteness({ kind: { code: 'reference' } }), []);
       assert.deepEqual(auditPedagogicalCompleteness({ kind: { code: 'recipe' } }), []);
+    });
+  });
+});
+
+describe('Suite 18: v0.5.0-c Phase 3 — Demo Compiler, --bundle=page|book & Adj-k Preload', () => {
+  it('compiles thin demos/*.demo.js (with use3d + createScene3D + bindOrbitDrag + helper) into offline HTML passing vm.Script and --strict', () => {
+    withTempDir('mousepad-demo-compile-', dir => {
+      fs.mkdirSync(path.join(dir, 'demos'), { recursive: true });
+      const demoSrc = path.join(dir, 'demos', 'test-sim.demo.js');
+      fs.writeFileSync(demoSrc, `
+export const meta = {
+  title: '3D Saddle Explorer',
+  subtitle: 'Drag to orbit the saddle surface',
+  intent: 'Explore z = a(x^2 - y^2) interactively in 3D.',
+  parent: '../saddle.md',
+  lang: 'en',
+  use3d: true
+};
+
+export const css = \`.hint { font-size: 12px; color: var(--fg-muted); }\`;
+
+export const body = \`
+<section class="control-bar">
+  <label>Scale <input id="scale" type="range" min="0.1" max="1" step="0.1" value="0.5"></label>
+</section>
+<div class="canvas-box"><canvas id="cv" width="600" height="360"></canvas></div>
+\`;
+
+function saddleZ(x, y, a) {
+  return a * (x * x - y * y);
+}
+
+export function mount(root, MP) {
+  const cv = root.querySelector('#cv');
+  const view = { yaw: 38, pitch: 24 };
+  function draw() {
+    const ctx = MP.prepHiDPI(cv, 600, 360);
+    const sc = MP.createScene3D(ctx, 10, 10, 580, 340, view);
+    sc.axes3D({ len: 1 });
+    sc.surfaceMesh((x, y) => saddleZ(x, y, 0.5), { steps: 6 });
+    sc.flush();
+  }
+  MP.bindOrbitDrag(cv, view, draw);
+  MP.onThemeChange(draw);
+  draw();
+}
+`, 'utf8');
+
+      const compiled = compileDemoSource(demoSrc);
+      assert.equal(compiled.use3d, true);
+      assert.ok(fs.existsSync(path.join(dir, 'demos', 'test-sim.html')));
+      const html = compiled.html;
+      assert.equal(/https?:\/\/|src="\/\/|href="\/\//i.test(html), false, 'compiled demo must have zero external CDNs');
+      assert.ok(html.includes('name="mousepad-intent"'));
+      assert.ok(html.includes('name="mousepad-parent"'));
+      assert.ok(html.includes('createScene3D') && html.includes('bindOrbitDrag'));
+      assert.ok(html.includes('createCamera3D') && html.includes('sortPainterItems'), '3D demo must inline math3d helpers');
+      assert.ok(html.includes('bindMousepadTheme') && html.includes("data.type !== 'mousepad-theme'"));
+      assert.ok(checkInlineScripts(html) >= 1, 'compiled demo inline script must be valid JS');
+
+      // Also verify md-to-html.mjs auto-compiles & audits compiled demo under --strict
+      fs.writeFileSync(path.join(dir, 'saddle.md'), '# Saddle Geometry\n\nLaunch [3D Saddle Explorer](./demos/test-sim.html).\n', 'utf8');
+      const res = renderTarget(dir, null, { quiet: true, strict: true, lang: 'en' });
+      assert.equal(res.warnings.length, 0);
+      assert.equal(res.demos.length, 1);
+      assert.equal(res.demos[0].relHtml, 'demos/test-sim.html');
+    });
+  });
+
+  it('Option A (--bundle=page): packs a single chapter and its compiled demo into 1 offline .bundle.html with on-demand modal', () => {
+    withTempDir('mousepad-bundle-page-', dir => {
+      fs.mkdirSync(path.join(dir, 'demos'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'demos', 'wave.demo.js'), `
+export const meta = { title: 'Wave Lab', intent: 'Tune wave frequency', parent: '../waves.md', lang: 'en' };
+export const body = '<section class="control-bar"><button class="btn" id="go">Play</button></section><div class="canvas-box"><canvas id="c" width="400" height="200"></canvas></div>';
+export function mount(root, MP) { MP.readPalette(); }
+`, 'utf8');
+      const mdPath = path.join(dir, 'waves.md');
+      fs.writeFileSync(mdPath, '# Wave Interference\n\nOpen the [Wave Lab](./demos/wave.html) simulator.\n', 'utf8');
+
+      const res = renderTarget(mdPath, null, { quiet: true, strict: true, lang: 'en', bundle: 'page' });
+      assert.equal(res.warnings.length, 0);
+      assert.equal(res.bundlePath, path.join(dir, 'waves.bundle.html'));
+      const html = fs.readFileSync(res.bundlePath, 'utf8');
+      assert.ok(html.includes('id="mousepad-bundled-demos"'), 'must embed bundled demos JSON payload');
+      assert.ok(html.includes('demos/wave.html'), 'must include linked demo key');
+      assert.ok(html.includes('id="demoModal"') && html.includes('iframe.srcdoc'), 'must include on-demand iframe srcdoc modal');
+      assert.equal(/<script\s+src=/i.test(html), false, 'page bundle must have zero external script src tags');
+      // Validate JS scripts (skipping type="application/json")
+      const jsScripts = [...html.matchAll(/<script(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/gi)];
+      assert.ok(jsScripts.length >= 2);
+      for (const m of jsScripts) {
+        if (m[1].trim()) new vm.Script(m[1].trim());
+      }
+      const jsonMatch = html.match(/<script type="application\/json" id="mousepad-bundled-demos">([\s\S]*?)<\/script>/i);
+      assert.ok(jsonMatch);
+      const demoMap = JSON.parse(jsonMatch[1]);
+      assert.ok(demoMap['demos/wave.html'] && demoMap['demos/wave.html'].includes('Wave Lab'));
+    });
+  });
+
+  it('Option B (--bundle=book --preload 1): packs 5 chapters + demo into 1 offline file with deduplicated shell and deterministic computePreloadWindow()', () => {
+    // Pure preload window math checks
+    assert.deepEqual(computePreloadWindow(0, 5, 1), [0, 1]);
+    assert.deepEqual(computePreloadWindow(2, 5, 1), [1, 2, 3]);
+    assert.deepEqual(computePreloadWindow(2, 5, 0), [2]);
+    assert.deepEqual(computePreloadWindow(4, 5, 2), [2, 3, 4]);
+    assert.deepEqual(computePreloadWindow(0, 0, 1), []);
+
+    withTempDir('mousepad-bundle-book-', dir => {
+      fs.mkdirSync(path.join(dir, 'chapters'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'demos'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'monty-hall.md'), '# Monty Hall Root\n\nRoot intro and [Sim](./demos/sim.html).\n', 'utf8');
+      for (let i = 1; i <= 4; i++) {
+        fs.writeFileSync(
+          path.join(dir, 'chapters', `ch0${i}.md`),
+          `# Chapter ${i}\n\n- **Parent**: [Monty Hall Root](../monty-hall.md)\n\nContent for chapter ${i}.\n`,
+          'utf8'
+        );
+      }
+      fs.writeFileSync(path.join(dir, 'demos', 'sim.demo.js'), `
+export const meta = { title: 'Monty Sim', intent: 'Run trials', parent: '../monty-hall.md', lang: 'en' };
+export const body = '<section class="control-bar"><button class="btn" id="run">Run</button></section><div class="canvas-box"><canvas id="c" width="320" height="180"></canvas></div>';
+export function mount() {}
+`, 'utf8');
+
+      // Invalid --preload must throw cleanly
+      assert.throws(() => renderTarget(dir, null, { quiet: true, bundle: 'book', preload: -1 }), /Invalid --preload/);
+      assert.throws(() => renderTarget(dir, null, { quiet: true, bundle: 'book', preload: 1.5 }), /Invalid --preload/);
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true, lang: 'en', bundle: 'book', preload: 1 });
+      assert.equal(res.warnings.length, 0);
+      assert.equal(res.bundlePath, path.join(dir, 'monty-hall.bundle.html'));
+      const html = fs.readFileSync(res.bundlePath, 'utf8');
+
+      // Shared <style> emitted once, zero external <script src=...>
+      const styleTags = html.match(/<style\b/gi) || [];
+      assert.equal(styleTags.length, 1, 'book bundle must emit shared <style> exactly once');
+      assert.equal(/<script\s+src=/i.test(html), false, 'book bundle must have zero external <script src> tags');
+
+      // 5 inert <template> chapters, embedded NAV + SEARCH_INDEX + bundled demos
+      const templates = html.match(/<template\s+data-bundle-chapter="/gi) || [];
+      assert.equal(templates.length, 5, 'book bundle must embed all 5 non-demo chapters as inert <template> tags');
+      assert.ok(html.includes('window.__MOUSEPAD_NAV__'));
+      assert.ok(html.includes('window.__MOUSEPAD_SEARCH__'));
+      assert.ok(html.includes('id="mousepad-bundled-demos"'));
+      assert.ok(html.includes('id="mousepad-bundle-chapters"'));
+
+      // Validate all executable inline JS scripts
+      const jsScripts = [...html.matchAll(/<script(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/gi)];
+      assert.ok(jsScripts.length >= 4);
+      for (const m of jsScripts) {
+        if (m[1].trim()) new vm.Script(m[1].trim());
+      }
+    });
+  });
+
+  it('includes mobile slide-over drawer and responsive modal/table styles in rendered HTML', () => {
+    withTempDir('mousepad-mobile-', dir => {
+      const md = path.join(dir, 'mobile-check.md');
+      fs.writeFileSync(md, '# Mobile Layout\n\n| A | B |\n|---|---|\n| 1 | 2 |\n', 'utf8');
+      const res = renderTarget(md, path.join(dir, 'mobile-check.html'), { quiet: true, strict: true, lang: 'en' });
+      assert.equal(res.warnings.length, 0);
+      const html = fs.readFileSync(path.join(dir, 'mobile-check.html'), 'utf8');
+      assert.ok(html.includes('id="mobileMenuBtn"'));
+      assert.ok(html.includes('id="drawerBackdrop"'));
+      assert.ok(html.includes('is-drawer-open'));
+      assert.ok(html.includes('@media (max-width: 780px)'));
+      assert.ok(html.includes('96vw'));
     });
   });
 });

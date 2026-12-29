@@ -4,7 +4,23 @@
 import { escHtml } from './highlight.mjs';
 import { getUiStrings } from './ui-locale.mjs';
 
-const safeJson = obj => JSON.stringify(obj).replace(/</g, '\\u003c');
+const safeJson = obj => JSON.stringify(obj).replace(/</g, '\\u003c').replace(/-->/g, '--\\u003e');
+
+/**
+ * Pure deterministic sliding-window helper for `--bundle=book --preload <k>`.
+ * Returns sorted chapter indices in `[max(0, activeIdx - k), min(totalCount - 1, activeIdx + k)]`.
+ */
+export function computePreloadWindow(activeIdx, totalCount, k = 1) {
+  const n = Math.max(0, Math.floor(Number(totalCount) || 0));
+  if (n === 0) return [];
+  const radius = Math.max(0, Math.floor(Number.isFinite(Number(k)) ? Number(k) : 1));
+  const cur = Math.max(0, Math.min(n - 1, Math.floor(Number(activeIdx) || 0)));
+  const start = Math.max(0, cur - radius);
+  const end = Math.min(n - 1, cur + radius);
+  const out = [];
+  for (let i = start; i <= end; i++) out.push(i);
+  return out;
+}
 
 /**
  * Build a deterministic `mousepad-handoff/1` Markdown continuation prompt
@@ -66,13 +82,14 @@ export function buildLearnerHandoffPrompt(meta, reviewStore = {}) {
   return lines.join('\n');
 }
 
-export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } = {}) {
-  const ui = getUiStrings(doc.lang);
-  const tocHtml = doc.toc.length
-    ? doc.toc.map(it => `<a class="toc-link${it.level === 3 ? ' is-sub' : ''}" href="#${escHtml(it.id)}">${escHtml(it.text)}</a>`).join('\n')
+function buildTocHtml(toc) {
+  return (Array.isArray(toc) && toc.length)
+    ? toc.map(it => `<a class="toc-link${it.level === 3 ? ' is-sub' : ''}" href="#${escHtml(it.id)}">${escHtml(it.text)}</a>`).join('\n')
     : '';
-  const hasRefs = doc.refOrder.length > 0;
-  const docMeta = {
+}
+
+function buildDocMetaObj(doc, { multiPage = false, isIndexPage = false, lang = 'ko' } = {}) {
+  return {
     relHtml: doc.relHtml,
     relMd: doc.relKey || String(doc.relHtml || '').replace(/\.html$/i, '.md'),
     title: doc.title || '',
@@ -82,15 +99,26 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     predicts: (doc.predicts || []).map(p => ({ id: p.id, question: p.question })),
     group: doc.group,
     isIndex: isIndexPage,
-    rootPrefix: doc.rootPrefix,
+    rootPrefix: doc.rootPrefix || './',
     multiPage,
-    lang: ui.lang
+    lang
   };
+}
+
+export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bundledDemos = null, bookBundle = null } = {}) {
+  const ui = getUiStrings(doc.lang);
+  const tocHtml = buildTocHtml(doc.toc);
+  const hasRefs = doc.refOrder.length > 0;
+  const isBookBundle = Boolean(bookBundle && Array.isArray(bookBundle.docs) && bookBundle.docs.length > 0);
+  const hasBundledDemos = Boolean(bundledDemos && Object.keys(bundledDemos).length > 0);
+  const docMeta = buildDocMetaObj(doc, { multiPage: multiPage || isBookBundle, isIndexPage, lang: ui.lang });
+  if (isBookBundle) docMeta.rootPrefix = './';
   const clientUi = {
     detachedTitlePrefix: ui.detachedTitlePrefix,
     detachedTitleSuffix: ui.detachedTitleSuffix,
     detachedToastPrefix: ui.detachedToastPrefix,
     detachedToastSuffix: ui.detachedToastSuffix,
+    demoModalTitle: ui.demoModalTitle,
     floatOpen: ui.floatOpen,
     floatPinned: ui.floatPinned,
     floatPin: ui.floatPin,
@@ -109,6 +137,35 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   const fontSans = ui.lang === 'en'
     ? "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Pretendard, sans-serif"
     : "Pretendard, 'Malgun Gothic', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif";
+
+  const escInlineScript = s => String(s || '').replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
+  let bundleTemplatesHtml = '';
+  let bundleMetaPayload = null;
+  let inlineBookScriptsHtml = '';
+  if (isBookBundle) {
+    const orderedDocs = bookBundle.docs;
+    const initialIdx = Math.max(0, orderedDocs.findIndex(d => d.relHtml === doc.relHtml));
+    bundleTemplatesHtml = orderedDocs.map(d =>
+      `<template data-bundle-chapter="${escHtml(d.relHtml)}">${d.mainHtml}${d.appendixHtml || ''}</template>`
+    ).join('\n');
+    bundleMetaPayload = {
+      preloadK: Number.isFinite(Number(bookBundle.preloadK)) ? Math.max(0, Math.floor(Number(bookBundle.preloadK))) : 1,
+      initialIdx,
+      order: orderedDocs.map(d => d.relHtml),
+      chapters: Object.fromEntries(orderedDocs.map(d => [d.relHtml, {
+        meta: { ...buildDocMetaObj(d, { multiPage: true, isIndexPage: d.relHtml === doc.relHtml, lang: ui.lang }), rootPrefix: './' },
+        tocHtml: buildTocHtml(d.toc),
+        refs: d.refs || {},
+        refOrder: d.refOrder || [],
+        terms: d.terms || {},
+        rawMd: d.rawMd || ''
+      }]))
+    };
+    const parts = [];
+    if (bookBundle.searchIndexSrc) parts.push(`<script>${escInlineScript(bookBundle.searchIndexSrc)}</script>`);
+    if (bookBundle.navScriptSrc) parts.push(`<script>${escInlineScript(bookBundle.navScriptSrc)}</script>`);
+    inlineBookScriptsHtml = parts.join('\n');
+  }
 
   return `<!DOCTYPE html>
 <html lang="${ui.lang}" data-theme="light">
@@ -1051,15 +1108,85 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
 
   .print-appendix { display: none; }
 
+  /* Mobile topbar + slide-over drawer + responsive touch polish */
+  .mobile-topbar {
+    display: none;
+    position: sticky; top: 0; z-index: 90;
+    align-items: center; gap: 10px;
+    padding: 10px 14px;
+    background: var(--bg-panel); border-bottom: 1px solid var(--hair);
+    box-shadow: var(--shadow);
+  }
+  .mobile-menu-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-width: 40px; min-height: 38px; padding: 6px 11px;
+    border-radius: 8px; border: 1px solid var(--border);
+    background: var(--bg-soft); color: var(--ink); font-size: 14px; font-weight: 700;
+    cursor: pointer; font-family: inherit;
+  }
+  .mobile-topbar-title {
+    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 14px; font-weight: 700; color: var(--navy);
+  }
+  .drawer-backdrop {
+    display: none; position: fixed; inset: 0; z-index: 115;
+    background: rgba(15, 23, 42, 0.48); backdrop-filter: blur(2px);
+  }
+  .drawer-backdrop.open { display: block; }
+  .drawer-head-row { display: none; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .drawer-close-btn {
+    min-width: 36px; min-height: 36px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg-panel); color: var(--ink);
+    font-size: 15px; cursor: pointer;
+  }
+
+  /* On-demand interactive demo modal (--bundle=page & --bundle=book) */
+  .demo-modal {
+    display: none; position: fixed; inset: 0; z-index: 160;
+    background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(3px);
+    align-items: center; justify-content: center; padding: 14px;
+  }
+  .demo-modal.open { display: flex; }
+  .demo-modal-inner {
+    width: min(1160px, 94vw); height: 88vh;
+    display: flex; flex-direction: column;
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: 0 20px 56px rgba(15, 23, 42, 0.38);
+    overflow: hidden;
+  }
+  .demo-modal-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 14px; background: var(--bg-soft); border-bottom: 1px solid var(--hair);
+  }
+  .demo-modal-title { font-size: 14px; font-weight: 700; color: var(--navy); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .demo-modal-body { flex: 1 1 auto; position: relative; background: var(--bg); }
+  .demo-modal-body iframe { width: 100%; height: 100%; border: 0; display: block; background: var(--bg); }
+  .bundle-chapter[hidden] { display: none !important; }
+
   @media (max-width: 960px) {
     .shell { grid-template-columns: 1fr; }
+    .mobile-topbar { display: flex; }
     .sidebar { display: none; }
-    .prose { padding: 28px 22px 72px; }
+    .sidebar.is-drawer-open {
+      display: flex; flex-direction: column;
+      position: fixed; left: 0; top: 0; bottom: 0; z-index: 120;
+      width: min(310px, 86vw); max-height: 100vh; height: 100vh;
+      overflow-y: auto; box-shadow: 8px 0 28px rgba(15, 23, 42, 0.28);
+    }
+    .sidebar.is-drawer-open .drawer-head-row { display: flex; }
+    .prose { padding: 20px 16px 68px; max-width: 100%; overflow-x: hidden; }
+  }
+  @media (max-width: 780px) {
+    .tool-btn, .mini-btn, .predict-btn { min-height: 38px; }
+    .prose table { display: block; overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+    .math-block { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+    .demo-modal { padding: 6px; }
+    .demo-modal-inner { width: 96vw; height: 88vh; border-radius: 10px; }
   }
   @media print {
     body { background: #FFFFFF; color: #0F172A; font-size: 11pt; }
     .shell { display: block; }
-    .sidebar, .float-win, .term-popover, .decl-popover, .stage-tools, .lightbox, .detached-toast, .pa-more-wrap, .pc-copy-pill, .code-copy-btn { display: none !important; }
+    .mobile-topbar, .drawer-backdrop, .demo-modal, .sidebar, .float-win, .term-popover, .decl-popover, .stage-tools, .lightbox, .detached-toast, .pa-more-wrap, .pc-copy-pill, .code-copy-btn { display: none !important; }
     .prompt-card { break-inside: avoid; box-shadow: none !important; transform: none !important; }
     .pa-arg.is-extra { display: inline !important; }
     .stage-canvas { transform: none !important; }
@@ -1075,10 +1202,19 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
 </style>
 </head>
 <body>
+<header class="mobile-topbar" id="mobileTopbar">
+  <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="${escHtml(ui.mobileMenu)}" aria-expanded="false">☰ <span>${escHtml(ui.mobileMenu)}</span></button>
+  <span class="mobile-topbar-title" id="mobileTitle">${escHtml(doc.title)}</span>
+</header>
+<div class="drawer-backdrop" id="drawerBackdrop"></div>
 <div class="shell">
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebarDrawer">
+    <div class="drawer-head-row">
+      <div class="brand" style="margin:0;">mousepad</div>
+      <button type="button" class="drawer-close-btn" id="drawerCloseBtn" aria-label="${escHtml(ui.mobileMenuClose)}">✕</button>
+    </div>
     <div class="brand">mousepad</div>
-    ${tocHtml ? `<div class="toc-wrap" id="tocWrap"><div class="toc-label">${escHtml(ui.tocLabel)}</div><nav class="toc-nav" aria-label="${escHtml(ui.tocAria)}">${tocHtml}</nav></div>` : ''}
+    <div class="toc-wrap" id="tocWrap"${tocHtml ? '' : ' hidden'}><div class="toc-label">${escHtml(ui.tocLabel)}</div><nav class="toc-nav" id="tocNav" aria-label="${escHtml(ui.tocAria)}">${tocHtml}</nav></div>
     ${hasRefs ? `<div class="sidebar-hint">${ui.refHint}</div>` : ''}
     <div class="sidebar-actions">
       <button type="button" class="tool-btn" id="themeToggle"><span>${escHtml(ui.themeToggle)}</span><span id="themeBadge">Light</span></button>
@@ -1091,10 +1227,21 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
 
   <main class="prose">
     <div id="breadcrumbSlot"></div>
-    ${doc.mainHtml}
+    ${isBookBundle ? '<div id="bundleChapterHost"></div>' : `${doc.mainHtml}`}
     <div id="bookFooterSlot"></div>
-    ${doc.appendixHtml}
+    ${isBookBundle ? '' : doc.appendixHtml}
   </main>
+</div>
+${bundleTemplatesHtml}
+
+<div class="demo-modal" id="demoModal" role="dialog" aria-modal="true" aria-label="${escHtml(ui.demoModalTitle)}">
+  <div class="demo-modal-inner">
+    <div class="demo-modal-head">
+      <span class="demo-modal-title" id="demoModalTitle">${escHtml(ui.demoModalTitle)}</span>
+      <button type="button" class="mini-btn icon-btn" id="demoModalClose" title="${escHtml(ui.demoModalClose)}">✕</button>
+    </div>
+    <div class="demo-modal-body" id="demoModalBody"></div>
+  </div>
 </div>
 
 <div class="float-win" id="floatWin" role="dialog" aria-label="${escHtml(ui.floatAria)}">
@@ -1146,17 +1293,19 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
 
 <div class="detached-toast" id="detachedToast" role="status" aria-live="polite"></div>
 
+${hasBundledDemos ? `<script type="application/json" id="mousepad-bundled-demos">${safeJson(bundledDemos)}</script>` : ''}
+${bundleMetaPayload ? `<script type="application/json" id="mousepad-bundle-chapters">${safeJson(bundleMetaPayload)}</script>` : ''}
 <script>window.__MOUSEPAD_DOC_META__ = ${safeJson(docMeta)};</script>
-${multiPage ? `<script src="${escHtml(doc.rootPrefix)}search-index.js"></script>\n<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : ''}
+${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(doc.rootPrefix)}search-index.js"></script>\n<script src="${escHtml(doc.rootPrefix)}nav.js"></script>` : '')}
 <script>
 (() => {
-  const DOC_META = window.__MOUSEPAD_DOC_META__;
+  let DOC_META = window.__MOUSEPAD_DOC_META__;
   const NAV = window.__MOUSEPAD_NAV__ || null;
   const UI = ${safeJson(clientUi)};
-  const REFS = ${safeJson(doc.refs)};
-  const REF_ORDER = ${safeJson(doc.refOrder)};
-  const TERMS = ${safeJson(doc.terms)};
-  const RAW_MD = ${safeJson(doc.rawMd)};
+  let REFS = ${safeJson(doc.refs)};
+  let REF_ORDER = ${safeJson(doc.refOrder)};
+  let TERMS = ${safeJson(doc.terms)};
+  let RAW_MD = ${safeJson(doc.rawMd)};
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
@@ -1881,6 +2030,261 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}search-index.js"></script>
   }
   syncReviewUi();
   document.getElementById('printBtn').addEventListener('click', () => window.print());
+
+  // Mobile slide-over drawer (<= 960px / 780px viewports)
+  const sidebarDrawer = document.getElementById('sidebarDrawer');
+  const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+  const drawerCloseBtn = document.getElementById('drawerCloseBtn');
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+  function openMobileDrawer() {
+    if (!sidebarDrawer) return;
+    sidebarDrawer.classList.add('is-drawer-open');
+    if (drawerBackdrop) drawerBackdrop.classList.add('open');
+    if (mobileMenuBtn) mobileMenuBtn.setAttribute('aria-expanded', 'true');
+  }
+  function closeMobileDrawer() {
+    if (!sidebarDrawer) return;
+    sidebarDrawer.classList.remove('is-drawer-open');
+    if (drawerBackdrop) drawerBackdrop.classList.remove('open');
+    if (mobileMenuBtn) mobileMenuBtn.setAttribute('aria-expanded', 'false');
+  }
+  if (mobileMenuBtn) mobileMenuBtn.addEventListener('click', () => {
+    if (sidebarDrawer && sidebarDrawer.classList.contains('is-drawer-open')) closeMobileDrawer();
+    else openMobileDrawer();
+  });
+  if (drawerCloseBtn) drawerCloseBtn.addEventListener('click', closeMobileDrawer);
+  if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeMobileDrawer);
+  if (sidebarDrawer) {
+    sidebarDrawer.addEventListener('click', e => {
+      if (e.target.closest('a.toc-link')) closeMobileDrawer();
+    });
+  }
+
+  // On-demand interactive demo modal (--bundle=page & --bundle=book)
+  const demoModal = document.getElementById('demoModal');
+  const demoModalTitle = document.getElementById('demoModalTitle');
+  const demoModalBody = document.getElementById('demoModalBody');
+  const demoModalClose = document.getElementById('demoModalClose');
+  const bundledDemosEl = document.getElementById('mousepad-bundled-demos');
+  const BUNDLED_DEMOS = bundledDemosEl ? JSON.parse(bundledDemosEl.textContent || '{}') : null;
+  let activeDemoFrame = null;
+
+  function currentThemeName() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  }
+  function syncActiveDemoTheme() {
+    if (!activeDemoFrame || !activeDemoFrame.contentWindow) return;
+    try { activeDemoFrame.contentWindow.postMessage({ type: 'mousepad-theme', theme: currentThemeName() }, '*'); } catch (_) {}
+  }
+  function resolveBundledDemoKey(rawHref) {
+    if (!BUNDLED_DEMOS || !rawHref) return null;
+    const clean = String(rawHref).split('#')[0].split('?')[0].replace(/^\\.\\//, '');
+    if (BUNDLED_DEMOS[clean]) return clean;
+    const norm = clean.replace(/^(?:\\.\\.\\/)+/, '');
+    if (BUNDLED_DEMOS[norm]) return norm;
+    const base = 'demos/' + clean.split('/').pop();
+    if (BUNDLED_DEMOS[base]) return base;
+    return null;
+  }
+  function closeDemoModal() {
+    if (!demoModal) return;
+    demoModal.classList.remove('open');
+    if (activeDemoFrame) {
+      activeDemoFrame.remove();
+      activeDemoFrame = null;
+    }
+    if (demoModalBody) demoModalBody.innerHTML = '';
+  }
+  function openBundledDemo(demoKey, label) {
+    if (!BUNDLED_DEMOS || !BUNDLED_DEMOS[demoKey] || !demoModal || !demoModalBody) return false;
+    closeDemoModal();
+    if (demoModalTitle) demoModalTitle.textContent = label || demoKey;
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    iframe.setAttribute('title', label || demoKey);
+    iframe.addEventListener('load', syncActiveDemoTheme);
+    iframe.srcdoc = BUNDLED_DEMOS[demoKey];
+    demoModalBody.appendChild(iframe);
+    activeDemoFrame = iframe;
+    demoModal.classList.add('open');
+    return true;
+  }
+  if (demoModalClose) demoModalClose.addEventListener('click', closeDemoModal);
+  if (demoModal) {
+    demoModal.addEventListener('click', e => {
+      if (e.target === demoModal) closeDemoModal();
+    });
+  }
+  const themeToggleBtnRef = document.getElementById('themeToggle');
+  if (themeToggleBtnRef) {
+    themeToggleBtnRef.addEventListener('click', () => setTimeout(syncActiveDemoTheme, 20));
+  }
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (demoModal && demoModal.classList.contains('open')) closeDemoModal();
+      else closeMobileDrawer();
+    }
+  });
+
+  // Single-file book bundle (--bundle=book) O(1) adj-k sliding-window chapter manager
+  ${computePreloadWindow.toString().replace(/^export\s+/, '')}
+  const bundleChaptersEl = document.getElementById('mousepad-bundle-chapters');
+  const bundleHost = document.getElementById('bundleChapterHost');
+  const BUNDLE_BOOK = (bundleChaptersEl && bundleHost) ? JSON.parse(bundleChaptersEl.textContent || 'null') : null;
+  const mountedChapters = new Map();
+  let activeBundleIdx = -1;
+
+  function bindPredictCardsIn(scopeEl) {
+    if (!scopeEl) return;
+    scopeEl.querySelectorAll('.predict-card[data-predict-id]').forEach(card => {
+      if (card.dataset.mpPredictBound === '1') return;
+      card.dataset.mpPredictBound = '1';
+      const pid = card.dataset.predictId;
+      const q = card.dataset.predictQ || pid;
+      card.querySelectorAll('.predict-btn[data-predict-mark]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          const mark = btn.dataset.predictMark;
+          const docKeyNow = (DOC_META && DOC_META.relHtml) || 'doc';
+          const store = loadReview();
+          if (!store[docKeyNow]) store[docKeyNow] = {};
+          if (store[docKeyNow][pid] && store[docKeyNow][pid].status === mark) {
+            delete store[docKeyNow][pid];
+            if (!Object.keys(store[docKeyNow]).length) delete store[docKeyNow];
+          } else {
+            store[docKeyNow][pid] = { status: mark, q, ts: Date.now() };
+          }
+          saveReview(store);
+          syncReviewUi();
+        });
+      });
+    });
+  }
+
+  function resolveBundleChapterKey(rawHref) {
+    if (!BUNDLE_BOOK || !rawHref) return null;
+    const clean = String(rawHref).split('#')[0].split('?')[0].replace(/^\\.\\//, '');
+    const htmlKey = clean.replace(/\\.md$/i, '.html');
+    if (BUNDLE_BOOK.chapters[htmlKey]) return htmlKey;
+    const stripped = htmlKey.replace(/^(?:\\.\\.\\/)+/, '');
+    if (BUNDLE_BOOK.chapters[stripped]) return stripped;
+    return null;
+  }
+
+  function activateBundleChapter(relHtml, secId, pushHash) {
+    if (!BUNDLE_BOOK || !bundleHost) return false;
+    const idx = BUNDLE_BOOK.order.indexOf(relHtml);
+    if (idx === -1) return false;
+    const keepSet = new Set(computePreloadWindow(idx, BUNDLE_BOOK.order.length, BUNDLE_BOOK.preloadK));
+
+    // Unmount chapters outside [idx - k, idx + k] to keep DOM/memory O(1)
+    for (const [key, el] of Array.from(mountedChapters.entries())) {
+      const kIdx = BUNDLE_BOOK.order.indexOf(key);
+      if (!keepSet.has(kIdx)) {
+        el.remove();
+        mountedChapters.delete(key);
+      }
+    }
+
+    // Mount missing chapters within preload window (demos are never preloaded)
+    for (const wIdx of keepSet) {
+      const key = BUNDLE_BOOK.order[wIdx];
+      let el = mountedChapters.get(key);
+      if (!el) {
+        const tpl = document.querySelector('template[data-bundle-chapter="' + key + '"]');
+        el = document.createElement('div');
+        el.className = 'bundle-chapter';
+        el.dataset.chapterId = key;
+        if (tpl && tpl.content) el.appendChild(tpl.content.cloneNode(true));
+        bundleHost.appendChild(el);
+        mountedChapters.set(key, el);
+        bindPredictCardsIn(el);
+      }
+      el.hidden = wIdx !== idx;
+    }
+
+    activeBundleIdx = idx;
+    const ch = BUNDLE_BOOK.chapters[relHtml];
+    if (ch) {
+      DOC_META = ch.meta;
+      window.__MOUSEPAD_DOC_META__ = ch.meta;
+      REFS = ch.refs || {};
+      REF_ORDER = ch.refOrder || [];
+      TERMS = ch.terms || {};
+      RAW_MD = ch.rawMd || '';
+      document.title = (ch.meta.title || relHtml) + ' — mousepad';
+      const mobTitle = document.getElementById('mobileTitle');
+      if (mobTitle) mobTitle.textContent = ch.meta.title || relHtml;
+      const tocWrap = document.getElementById('tocWrap');
+      const tocNav = document.getElementById('tocNav');
+      if (tocNav) tocNav.innerHTML = ch.tocHtml || '';
+      if (tocWrap) tocWrap.hidden = !ch.tocHtml;
+    }
+    syncReviewUi();
+    try { window.dispatchEvent(new CustomEvent('mousepad:chapter-change', { detail: { relHtml } })); } catch (_) {}
+
+    if (pushHash !== false) {
+      const nextHash = '#doc=' + encodeURIComponent(relHtml) + (secId ? '&sec=' + encodeURIComponent(secId) : '');
+      if (window.location.hash !== nextHash) {
+        try { window.location.hash = nextHash; } catch (_) {}
+      }
+    }
+    if (secId) {
+      const target = document.getElementById(secId);
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+    closeMobileDrawer();
+    return true;
+  }
+
+  function handleBundleHash() {
+    if (!BUNDLE_BOOK) return;
+    const raw = (window.location.hash || '').replace(/^#/, '');
+    if (raw.startsWith('doc=')) {
+      const params = new URLSearchParams(raw);
+      const docKey = params.get('doc');
+      const secId = params.get('sec') || '';
+      if (docKey && BUNDLE_BOOK.chapters[docKey]) {
+        activateBundleChapter(docKey, secId, false);
+        return;
+      }
+    }
+    if (activeBundleIdx === -1) {
+      const initialKey = BUNDLE_BOOK.order[BUNDLE_BOOK.initialIdx || 0];
+      if (initialKey) activateBundleChapter(initialKey, '', false);
+    }
+  }
+
+  window.__MOUSEPAD_NAVIGATE__ = function(rawHref, label) {
+    if (!rawHref) return false;
+    const demoKey = resolveBundledDemoKey(rawHref);
+    if (demoKey) return openBundledDemo(demoKey, label || demoKey);
+    if (BUNDLE_BOOK) {
+      const hashIdx = String(rawHref).indexOf('#');
+      const secId = hashIdx !== -1 ? String(rawHref).slice(hashIdx + 1) : '';
+      const chKey = resolveBundleChapterKey(rawHref);
+      if (chKey) return activateBundleChapter(chKey, secId, true);
+    }
+    return false;
+  };
+
+  if (BUNDLED_DEMOS || BUNDLE_BOOK) {
+    document.addEventListener('click', e => {
+      const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a) return;
+      const href = a.getAttribute('href') || '';
+      if (!href || href.startsWith('#') || /^https?:|^mailto:/i.test(href)) return;
+      if (window.__MOUSEPAD_NAVIGATE__(href, (a.textContent || '').trim())) {
+        e.preventDefault();
+      }
+    });
+  }
+  if (BUNDLE_BOOK) {
+    window.addEventListener('hashchange', handleBundleHash);
+    handleBundleHash();
+  }
 
   // TOC active scroll-spy (tracks both H2 and H3 landmarks)
   const headings = Array.from(document.querySelectorAll('.prose h2[id], .prose h3[id]'));

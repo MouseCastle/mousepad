@@ -30,7 +30,11 @@ Zero-dependency client-side helpers for standalone offline HTML demos:
 
 [`tools/render/md-to-html.mjs`](../tools/render/md-to-html.mjs) converts a single Markdown document or an entire multi-chapter directory into standalone offline HTML with zero external dependencies (Node.js 18+ built-ins only):
 
-- **Document features**: Auto-detected `ko`/`en` UI chrome (`--lang` override supported), offline TeX math rendering, multi-language syntax highlighting (Python, JS/TS, C/C++, CUDA, Rust, Go, C#, GDScript, Bash, SQL), 2-level nested lists, Copy Markdown button, dark-synced SVG zoom, and local `#ref-*` excerpt drawers.
+- **Document features**: Auto-detected `ko`/`en` UI chrome (`--lang` override supported), offline TeX math rendering, multi-language syntax highlighting (Python, JS/TS, C/C++, CUDA, Rust, Go, C#, GDScript, Bash, SQL), 2-level nested lists, Copy Markdown button, dark-synced SVG zoom, mobile slide-over drawer (`<= 960px`), and local `#ref-*` excerpt drawers.
+- **Zero-boilerplate Demo Compiler (`tools/render/demo-compiler.mjs`)**: Automatically compiles thin `demos/<slug>.demo.js` sources (`meta`, `css`, `body`, `mount(root, MP)`) into 100% offline standalone `demos/<slug>.html` files (inlining `canvas-primitives.js` and `math3d.mjs` on demand) before `--strict` auditing.
+- **Single-file portable bundles (`--bundle=page` / `--bundle=book --preload <k>`)**:
+  - `--bundle=page`: Packs one chapter and its linked `demos/*.html` into a single offline `.bundle.html` with an on-demand modal (`iframe srcdoc`) that unmounts cleanly on close.
+  - `--bundle=book --preload <k>`: Packs an entire book, all `demos/*.html`, and inline `NAV`/`SEARCH_INDEX` into 1 offline file with deduplicated CSS/JS and an O(1) sliding-window preloader (`computePreloadWindow(activeIdx, totalCount, k)`, default `k = 1`, never preloading demos).
 - **Multi-chapter book features**:
   - Shared 5-level draggable `nav.js` tree with fuzzy filtering
   - `file:///`-safe `search-index.js` powering `Ctrl/Cmd+K` Book Omnibox
@@ -58,8 +62,8 @@ Zero-dependency client-side helpers for standalone offline HTML demos:
 | **Category & Visual Rules** | [`rules/categories/`](../rules/categories/), [`rules/visualization/`](../rules/visualization/) | 3 pillars (`general-study`, `engineering`, optional software `library-study` & `code-analysis`), `visualization` routing hub, and on-demand visual sub-guides (`2d-diagrams-and-flows`, `3d-projection-and-meshes`, `interactive-canvas`) |
 | **Composable Patterns** | [`rules/patterns/`](../rules/patterns/) | Narrative arcs (`A1–A5`), reinforcement blocks (`R1–R5`), visual archetypes (`V1–V6`), and category patterns (`G1–G5`, `E1–E5`, `L1–L6`, `C1–C6`) |
 | **Copy-Editing** | [`rules/language/`](../rules/language/) | Korean ([`ko.md`](../rules/language/ko.md)) and English ([`en.md`](../rules/language/en.md)) prose discipline |
-| **Visual & Render Tools** | [`tools/`](../tools/) | Dark-synced SVG primitives + linter (`svg-primitives.mjs`), HiDPI Canvas (`canvas-primitives.js`), pure-math 3D core (`math3d.mjs`), offline HTML & book renderer (`tools/render/`) |
-| **Quality Gate & Tests** | [`checklists/quality-gate.md`](../checklists/quality-gate.md), [`test/`](../test/) | Pre-delivery self-audit checklist, `--strict` internal checks, and `npm test` (34 tests) |
+| **Visual & Render Tools** | [`tools/`](../tools/) | Dark-synced SVG primitives + linter (`svg-primitives.mjs`), HiDPI Canvas (`canvas-primitives.js`), pure-math 3D core (`math3d.mjs`), Demo Compiler (`demo-compiler.mjs`), offline HTML & bundle renderer (`tools/render/`) |
+| **Quality Gate & Tests** | [`checklists/quality-gate.md`](../checklists/quality-gate.md), [`test/`](../test/) | Pre-delivery self-audit checklist, `--strict`/`--pedagogy` checks, and `npm test` (50 tests) |
 | **Packaging** | [`export/`](../export/README.md) | Automated Skill (`SKILL.md`) & Plugin (`plugin.json`) exporters with link, SSOT, and JS syntax verification |
 
 | Platform | Entrypoint | Role |

@@ -76,10 +76,14 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
 
     const nodeMap = new Map();
     NAV.nodes.forEach(n => nodeMap.set(n.id, n));
-    const current = nodeMap.get(META.relHtml);
+    let current = nodeMap.get(META.relHtml);
     if (!current) return;
 
     const rootPrefix = META.rootPrefix || './';
+    function navigateTo(href) {
+      if (typeof window.__MOUSEPAD_NAVIGATE__ === 'function' && window.__MOUSEPAD_NAVIGATE__(href)) return;
+      window.location.href = href;
+    }
     const STORAGE_KEY = 'mousepad_book_' + (NAV.bookId || 'default');
     const REVIEW_KEY = 'mousepad_review_' + (NAV.bookId || 'default');
     const U = Object.assign({
@@ -737,7 +741,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         }
         const cloned = card.cloneNode(true);
         card.parentNode.replaceChild(cloned, card);
-        const go = () => { window.location.href = rootPrefix + matchedNode.relHtml; };
+        const go = () => { navigateTo(rootPrefix + matchedNode.relHtml); };
         cloned.addEventListener('click', e => {
           if (window.getSelection && window.getSelection().toString().trim()) return;
           e.preventDefault();
@@ -1248,7 +1252,8 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
           if (e.target.closest('[data-shift-id]')) return;
           const href = el.dataset.href;
           if (el.dataset.nodeId === current.id) { closeTreeOverlay(); return; }
-          window.location.href = href;
+          closeTreeOverlay();
+          navigateTo(href);
         });
       });
 
@@ -1531,7 +1536,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
           const chip = document.querySelector('.ref-chip[data-ref="' + item.anchor + '"]');
           if (chip) { chip.click(); return; }
         }
-        window.location.href = href;
+        navigateTo(href);
       }
     });
 
@@ -1572,6 +1577,18 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
     renderTopBar();
     upgradePromptCards();
     renderFooter();
+    window.addEventListener('mousepad:chapter-change', ev => {
+      const nextId = ev && ev.detail && ev.detail.relHtml;
+      const nextNode = nextId ? nodeMap.get(nextId) : null;
+      if (!nextNode) return;
+      current = nextNode;
+      state.last = { id: current.id, pct: 0, ts: Date.now() };
+      saveState(state);
+      renderTopBar();
+      upgradePromptCards();
+      renderFooter();
+      if (typeof renderMiniTree === 'function') renderMiniTree();
+    });
   }
 
   if (document.readyState === 'loading') {

@@ -45,21 +45,25 @@ git clone https://github.com/MouseCastle/mousepad.git
 cd mousepad
 
 # 단일 Markdown 문서를 독립 오프라인 HTML로 변환
-node tools/render/md-to-html.mjs path/to/overview.md --strict
+node tools/render/md-to-html.mjs path/to/topic-slug.md --strict
 
 # 여러 챕터가 모인 폴더를 오프라인 학습서로 변환
-# (공유 nav.js, file:/// 지원 search-index.js, llms.txt 자동 생성)
+# (demos/*.demo.js 자동 컴파일, 공유 nav.js, search-index.js, llms.txt 생성)
 node tools/render/md-to-html.mjs path/to/handbook-dir --strict
 
-# 필요 시 UI 언어 직접 지정 (기본값은 문서 언어 자동 감지)
-node tools/render/md-to-html.mjs path/to/overview.md --lang en
+# 단일 챕터(+ 연결 데모) 또는 전체 학습서를 1개의 오프라인 HTML 파일로 번들링
+node tools/render/md-to-html.mjs path/to/topic-slug.md --bundle=page --strict
+node tools/render/md-to-html.mjs path/to/handbook-dir --bundle=book --preload 1 --strict
+
+# 필요 시 UI 언어 직접 지정 (`ko` / `en`) 또는 교육 완성도 점검 (`--pedagogy`)
+node tools/render/md-to-html.mjs path/to/topic-slug.md --lang en --pedagogy
 ```
 
 ### 에이전트에 연결하기
 
 - **Skill / Plugin으로 설치 (권장)**: `npm run export:skill`, `npm run export:antigravity`, `npm run export:claude`로 패키징하면 문서나 시각화 저작 요청이 들어왔을 때만 온디맨드로 로드됩니다. 설치 경로와 옵션은 [`export/README.md`](./export/README.md)에 정리되어 있습니다.
 - **워크스페이스에서 바로 사용**: 에이전트가 [`AGENTS.md`](./AGENTS.md)(Codex), [`CLAUDE.md`](./CLAUDE.md)(Claude Code), [`GEMINI.md`](./GEMINI.md)(Antigravity / Gemini CLI)를 참조하도록 연결합니다.
-- **회귀 테스트 (기여자용)**: `npm test`로 34개 테스트(수식·메타데이터 의미 보존, SVG/Canvas 헬퍼, `--strict` 내부 무결성 검증, `llms.txt` 핸드오프, 3종 SSOT 익스포터)를 실행합니다.
+- **회귀 테스트 (기여자용)**: `npm test`로 50개 테스트(수식·메타데이터 의미 보존, SVG/Canvas/3D 헬퍼, Demo Compiler, `--bundle=page|book` + `--preload`, `--strict`/`--pedagogy` 검증, `llms.txt` 분기 핸드오프, 3종 SSOT 익스포터)를 실행합니다.
 
 ---
 
@@ -81,9 +85,9 @@ node tools/render/md-to-html.mjs path/to/overview.md --lang en
 
 ## 조합해서 만들 수 있는 것
 
-- **정적 SVG 다이어그램** (`tools/visual/svg-primitives.mjs`): 좌표축·함수 그래프·벡터·각도·영역 음영·다중 비교 패널·인과선이 연결된 타임라인·트리 등을 조합합니다. 다크 모드 CSS 변수 동기화와 자동 겹침 린터가 포함됩니다.
-- **인터랙티브 Canvas 시뮬레이션** (`tools/visual/canvas-primitives.js`): 파라미터 슬라이더, 재생/일시정지/스텝 컨트롤, HiDPI 그래프를 `file:///` 오프라인 HTML 안에서 바로 실행합니다.
-- **독립 오프라인 학습서** (`tools/render/md-to-html.mjs`): 한/영 UI 자동 전환, 오프라인 TeX 수식, 구문 강조, `Ctrl/Cmd+K` 전체 검색, 로컬 `localStorage` 기반 복습 큐(`.json` 내보내기/가져오기 지원)를 제공합니다.
+- **정적 SVG 다이어그램** (`tools/visual/svg-primitives.mjs`): 좌표축·함수 그래프·벡터·각도·영역 음영·비례 흐름 리본(`massFlow`)·순수 수학 3D 투영(`scene3D`)·다중 비교 패널·인과선이 연결된 타임라인·트리 등을 조합합니다. 다크 모드 CSS 변수 동기화와 자동 겹침 린터가 포함됩니다.
+- **제로 보일러플레이트 인터랙티브 Canvas 데모** (`tools/render/demo-compiler.mjs` + `tools/visual/canvas-primitives.js`): 얇은 `demos/<slug>.demo.js` 시뮬레이터(2D 그래프, 3D 오빗 메시, 슬라이더, 재생 컨트롤)를 작성하면 100% 오프라인 `demos/<slug>.html`로 자동 컴파일됩니다.
+- **독립 오프라인 학습서 및 단일 파일 번들** (`tools/render/md-to-html.mjs`): 한/영 UI 자동 전환, 오프라인 TeX 수식, 구문 강조, `Ctrl/Cmd+K` 전체 검색, 모바일 슬라이드 드로어, 원클릭 `다음 학습 이어가기`(`mousepad-handoff/1`) 프롬프트, `--bundle=page|book` 단일 파일 패키징을 제공합니다.
 
 ---
 

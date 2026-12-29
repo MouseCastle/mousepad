@@ -12,10 +12,13 @@ import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { parseDocument, cleanMetadataText } from './md-parser.mjs';
-import { renderHtmlPage } from './html-template.mjs';
+import { renderHtmlPage, computePreloadWindow } from './html-template.mjs';
 import { buildBookNavScript } from './book-nav-runtime.mjs';
 import { getUiStrings } from './ui-locale.mjs';
 import { findInvalidSvgGeometry } from '../visual/svg-primitives.mjs';
+import { compileDemoSource, compileDemosInDir } from './demo-compiler.mjs';
+
+export { computePreloadWindow };
 
 const GROUP_ORDER = ['Overview', 'Architecture', 'Guide', 'Concepts', 'Demos'];
 const GROUP_LABELS = {
@@ -682,8 +685,63 @@ export function auditPedagogicalCompleteness(doc) {
   return warnings;
 }
 
+function extractReferencedDemoPaths(rawMd, docDir, rootDir) {
+  const found = new Map();
+  const re = /\[[^\]]*\]\(([^)#\s]+\.html)(?:#[^)]*)?\)|href=["']([^"'#\s]+\.html)(?:#[^"']*)?["']/gi;
+  let m;
+  while ((m = re.exec(String(rawMd || ''))) !== null) {
+    const rawHref = (m[1] || m[2] || '').trim();
+    if (!rawHref || /^https?:|^mailto:/i.test(rawHref)) continue;
+    const abs = path.resolve(docDir, rawHref);
+    const rel = path.relative(rootDir, abs).replace(/\\/g, '/');
+    if (/(?:^|\/)demos\/[^/]+\.html$/i.test(rel)) {
+      found.set(rel, abs);
+    }
+  }
+  return found;
+}
+
+function compileReferencedDemosForSingleDoc(mdAbsPath, rootDir) {
+  const rawMd = fs.readFileSync(mdAbsPath, 'utf8');
+  const refs = extractReferencedDemoPaths(rawMd, path.dirname(mdAbsPath), rootDir);
+  const compiled = [];
+  for (const [, absHtml] of refs.entries()) {
+    const jsSrc = absHtml.replace(/\.html$/i, '.demo.js');
+    const mjsSrc = absHtml.replace(/\.html$/i, '.demo.mjs');
+    const srcPath = fs.existsSync(jsSrc) ? jsSrc : (fs.existsSync(mjsSrc) ? mjsSrc : null);
+    if (srcPath) {
+      compiled.push(compileDemoSource(srcPath, absHtml));
+    }
+  }
+  return compiled;
+}
+
+function parsePreloadOption(raw) {
+  if (raw === undefined || raw === null) return 1;
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 0) {
+    throw new Error(`Invalid --preload value "${raw}": expected a non-negative integer (e.g. 0, 1, 2).`);
+  }
+  return num;
+}
+
+function normalizeBundleMode(rawBundle, isDirMode) {
+  if (!rawBundle) return null;
+  if (rawBundle === true || rawBundle === 'auto') return isDirMode ? 'book' : 'page';
+  const mode = String(rawBundle).trim().toLowerCase();
+  if (mode === 'page' || mode === 'book') return mode;
+  throw new Error(`Invalid --bundle mode "${rawBundle}": expected "page" or "book".`);
+}
+
 export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
-  const { quiet = false, lang = null, strict = false, pedagogy = false } = options || {};
+  const {
+    quiet = false,
+    lang = null,
+    strict = false,
+    pedagogy = false,
+    bundle = null,
+    preload = 1
+  } = options || {};
   for (const [key, flag] of REMOVED_SYNC_OPTS) {
     if (options && options[key] !== undefined && options[key] !== null && options[key] !== false) {
       throw removedSyncOptionError(flag);
@@ -694,9 +752,23 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
   if (!fs.existsSync(absTarget)) {
     throw new Error(`Input path not found: ${absTarget}`);
   }
+  const isDirMode = fs.statSync(absTarget).isDirectory();
+  const bundleMode = normalizeBundleMode(bundle, isDirMode);
+  const preloadK = parsePreloadOption(preload);
+
   const { rootDir, entries } = discoverDocs(absTarget, outHtmlPath);
   if (!entries.length) {
     throw new Error(`No .md files found in ${absTarget}`);
+  }
+
+  // Compile thin demos/*.demo.js sources before parsing/auditing demos/*.html
+  const compiledDemos = isDirMode
+    ? compileDemosInDir(rootDir)
+    : compileReferencedDemosForSingleDoc(absTarget, rootDir);
+  if (!quiet && compiledDemos.length) {
+    for (const cd of compiledDemos) {
+      console.log(`Compiled demo ${cd.outHtmlPath} (${(cd.html.length / 1024).toFixed(1)} KB${cd.use3d ? ', 3D' : ''})`);
+    }
   }
 
   const docs = entries.map(e => parseDocument(e, rootDir, lang)).map(d => {
@@ -710,7 +782,6 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
     return { ...d, relHtml, rootPrefix, warnings };
   });
 
-  const isDirMode = fs.statSync(absTarget).isDirectory();
   const bookLang = lang || (docs[0] && docs[0].lang) || 'ko';
   const bookUi = getUiStrings(bookLang);
   const demoNodes = isDirMode
@@ -724,6 +795,98 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
   }
   const indexDoc = multiPage ? (docs.find(d => d.relKey.toLowerCase() === 'index.md') || null) : null;
   let manifest = null;
+
+  // Portable single-file bundle modes (--bundle=page | --bundle=book)
+  if (bundleMode === 'page') {
+    const doc = docs[0];
+    const refDemos = extractReferencedDemoPaths(doc.rawMd, path.dirname(doc.absPath), rootDir);
+    const bundledDemos = {};
+    const pageDemoWarnings = [];
+    for (const [relDemo, absDemo] of refDemos.entries()) {
+      if (fs.existsSync(absDemo)) {
+        const rawDemoHtml = fs.readFileSync(absDemo, 'utf8');
+        bundledDemos[relDemo] = rawDemoHtml;
+        for (const w of auditInteractiveDemo(rawDemoHtml)) {
+          pageDemoWarnings.push(`[${relDemo}] ${w}`);
+        }
+      }
+    }
+    const bundlePath = outHtmlPath
+      ? path.resolve(outHtmlPath)
+      : doc.absPath.replace(/\.md$/i, '.bundle.html');
+    const html = renderHtmlPage(doc, { multiPage: false, isIndexPage: false, bundledDemos });
+    fs.writeFileSync(bundlePath, html, 'utf8');
+    const allWarnings = [
+      ...(doc.warnings || []).map(w => `[${doc.relKey}] ${w}`),
+      ...pageDemoWarnings
+    ];
+    if (!quiet) {
+      console.log(`Bundled page ${bundlePath} (${(html.length / 1024).toFixed(1)} KB, ${Object.keys(bundledDemos).length} demo(s))`);
+      for (const w of allWarnings) console.warn(`  [WARN] ${w}`);
+    }
+    if (strict && allWarnings.length > 0) {
+      throw new Error(`Strict quality gate failed with ${allWarnings.length} warning(s):\n${allWarnings.map(w => `  - ${w}`).join('\n')}`);
+    }
+    return { rootDir, docs, demos: demoNodes, multiPage: false, manifest: null, bundleMode, bundlePath, preloadK, warnings: allWarnings };
+  }
+
+  if (bundleMode === 'book') {
+    manifest = buildNavManifest(allBookNodes, rootDir, indexDoc, bookLang);
+    const navSource = buildBookNavScript(manifest);
+    const searchSrc = buildSearchIndexScript(docs, manifest);
+    const docByRelHtml = new Map(docs.map(d => [d.relHtml, d]));
+    const orderedDocs = [];
+    const seen = new Set();
+    for (const id of manifest.linearOrder) {
+      const d = docByRelHtml.get(id);
+      if (d) {
+        orderedDocs.push(d);
+        seen.add(id);
+      }
+    }
+    for (const d of docs) {
+      if (!seen.has(d.relHtml)) orderedDocs.push(d);
+    }
+    const rootDoc = orderedDocs[0];
+    const bundledDemos = {};
+    for (const demo of demoNodes) {
+      if (fs.existsSync(demo.absPath)) {
+        bundledDemos[demo.relHtml] = fs.readFileSync(demo.absPath, 'utf8');
+      }
+    }
+    const rootSlug = path.basename(rootDoc.relKey, path.extname(rootDoc.relKey));
+    const bundlePath = outHtmlPath
+      ? path.resolve(outHtmlPath)
+      : path.join(rootDir, `${rootSlug}.bundle.html`);
+    const html = renderHtmlPage(rootDoc, {
+      multiPage: true,
+      isIndexPage: true,
+      bundledDemos,
+      bookBundle: {
+        docs: orderedDocs,
+        manifest,
+        searchIndexSrc: searchSrc,
+        navScriptSrc: navSource,
+        preloadK
+      }
+    });
+    fs.writeFileSync(bundlePath, html, 'utf8');
+    const allWarnings = [];
+    for (const doc of docs) {
+      for (const w of (doc.warnings || [])) allWarnings.push(`[${doc.relKey}] ${w}`);
+    }
+    for (const demo of demoNodes) {
+      for (const w of (demo.warnings || [])) allWarnings.push(`[${demo.relHtml}] ${w}`);
+    }
+    if (!quiet) {
+      console.log(`Bundled book ${bundlePath} (${(html.length / 1024).toFixed(1)} KB, ${orderedDocs.length} chapter(s), ${Object.keys(bundledDemos).length} demo(s), preload=${preloadK})`);
+      for (const w of allWarnings) console.warn(`  [WARN] ${w}`);
+    }
+    if (strict && allWarnings.length > 0) {
+      throw new Error(`Strict quality gate failed with ${allWarnings.length} warning(s):\n${allWarnings.map(w => `  - ${w}`).join('\n')}`);
+    }
+    return { rootDir, docs: orderedDocs, demos: demoNodes, multiPage: true, manifest, bundleMode, bundlePath, preloadK, warnings: allWarnings };
+  }
 
   if (multiPage) {
     manifest = buildNavManifest(allBookNodes, rootDir, indexDoc, bookLang);
@@ -777,6 +940,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   let explicitLang = null;
   let strict = false;
   let pedagogy = false;
+  let bundle = null;
+  let preload = 1;
   const positional = [];
   try {
     for (let i = 0; i < args.length; i++) {
@@ -789,6 +954,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         strict = true;
       } else if (arg === '--pedagogy') {
         pedagogy = true;
+      } else if (arg === '--bundle') {
+        bundle = true;
+      } else if (arg.startsWith('--bundle=')) {
+        bundle = arg.slice('--bundle='.length);
+      } else if (arg === '--preload') {
+        if (i + 1 >= args.length) throw new Error('Missing value for --preload');
+        preload = args[++i];
+      } else if (arg.startsWith('--preload=')) {
+        preload = arg.slice('--preload='.length);
       } else if (/^--(?:repo|sync-refs|changed|git-diff)(?:=|$)/.test(arg)) {
         const flagName = arg.split('=')[0];
         throw removedSyncOptionError(flagName);
@@ -799,10 +973,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       }
     }
     if (!positional[0]) {
-      console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict] [--pedagogy]');
+      console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict] [--pedagogy] [--bundle[=page|book]] [--preload <k>]');
       process.exit(1);
     }
-    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict, pedagogy });
+    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict, pedagogy, bundle, preload });
   } catch (err) {
     console.error(err.message);
     process.exit(1);

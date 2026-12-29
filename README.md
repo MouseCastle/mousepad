@@ -41,21 +41,25 @@ git clone https://github.com/MouseCastle/mousepad.git
 cd mousepad
 
 # Render a single Markdown document to standalone offline HTML
-node tools/render/md-to-html.mjs path/to/overview.md --strict
+node tools/render/md-to-html.mjs path/to/topic-slug.md --strict
 
 # Render a folder of linked chapters into an offline multi-chapter book
-# (generates shared nav.js, file:///-safe search-index.js, and llms.txt)
+# (compiles demos/*.demo.js, generates shared nav.js, search-index.js, and llms.txt)
 node tools/render/md-to-html.mjs path/to/handbook-dir --strict
 
-# Optional: override auto-detected UI locale (`ko` or `en`)
-node tools/render/md-to-html.mjs path/to/overview.md --lang en
+# Pack a single chapter (+ linked demos) or an entire book into 1 portable offline HTML file
+node tools/render/md-to-html.mjs path/to/topic-slug.md --bundle=page --strict
+node tools/render/md-to-html.mjs path/to/handbook-dir --bundle=book --preload 1 --strict
+
+# Optional: override UI locale (`ko` or `en`) or run pedagogical completeness checks
+node tools/render/md-to-html.mjs path/to/topic-slug.md --lang en --pedagogy
 ```
 
 ### Install for your agent
 
 - **Agent Skill or Plugin (recommended)**: Run `npm run export:skill`, `npm run export:antigravity`, or `npm run export:claude` so MousePad loads on demand only when authoring learning materials or visual explanations. See [`export/README.md`](./export/README.md).
 - **Direct workspace use**: Point your agent at [`AGENTS.md`](./AGENTS.md) (Codex), [`CLAUDE.md`](./CLAUDE.md) (Claude Code), or [`GEMINI.md`](./GEMINI.md) (Antigravity / Gemini CLI).
-- **Verification suite (for contributors)**: Run `npm test` (34 tests covering Markdown/math semantics, SVG/Canvas helpers, `--strict` integrity checks, `llms.txt` handoff, and all three SSOT exporters).
+- **Verification suite (for contributors)**: Run `npm test` (50 tests covering Markdown/math semantics, SVG/Canvas/3D helpers, Demo Compiler, `--bundle=page|book` + `--preload`, `--strict`/`--pedagogy` gates, `llms.txt` branch handoff, and all three SSOT exporters).
 
 ---
 
@@ -75,9 +79,9 @@ When you render a book folder, MousePad generates an `llms.txt` index alongside 
 
 ## What You Can Compose
 
-- **Static SVG diagrams** (`tools/visual/svg-primitives.mjs`): Coordinate plots, vectors, angles, shaded intervals, multi-panel comparisons, timelines with causal connectors, trees, and focus-linked diagrams synchronized with Dark Mode and checked by a layout collision linter.
-- **Interactive Canvas demonstrations** (`tools/visual/canvas-primitives.js`): Parameter sliders, playback controls, and HiDPI plots that run directly from `file:///` offline HTML.
-- **Standalone offline books** (`tools/render/md-to-html.mjs`): Auto-detected Korean/English UI, offline TeX math, syntax highlighting, `Ctrl/Cmd+K` Omnibox search, and quiet predict-before-reveal recall queues (`localStorage`, exportable to `.json`).
+- **Static SVG diagrams** (`tools/visual/svg-primitives.mjs`): Coordinate plots, vectors, angles, shaded intervals, proportional `massFlow` ribbons, pure-math `scene3D` surfaces/wireframes, multi-panel comparisons, timelines with causal connectors, trees, and focus-linked diagrams synchronized with Dark Mode and checked by a layout collision linter.
+- **Zero-boilerplate interactive Canvas demos** (`tools/render/demo-compiler.mjs` + `tools/visual/canvas-primitives.js`): Author thin `demos/<slug>.demo.js` simulators (2D plots, 3D orbit meshes, sliders, playback) and compile them automatically into 100% offline `demos/<slug>.html` files.
+- **Standalone offline books & single-file bundles** (`tools/render/md-to-html.mjs`): Auto-detected Korean/English UI, offline TeX math, syntax highlighting, `Ctrl/Cmd+K` Omnibox search, mobile slide-over drawer, 1-click `Continue Learning` (`mousepad-handoff/1`) prompts, and `--bundle=page|book` portable single-file packaging.
 
 ---
 
