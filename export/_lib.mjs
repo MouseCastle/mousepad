@@ -275,6 +275,23 @@ export function verifySkillBundle(skillDir, repoRoot = REPO_ROOT) {
     }
   }
 
+  // On-demand visualization sub-guides: exported and routed from visualization.md (progressive disclosure)
+  const visSubDir = path.join(repoRoot, 'rules', 'visualization');
+  const visHubPath = path.join(skillDir, 'references', 'rules', 'categories', 'visualization.md');
+  const visHubText = fs.existsSync(visHubPath) ? fs.readFileSync(visHubPath, 'utf8') : '';
+  if (fs.existsSync(visSubDir)) {
+    for (const srcFile of walkFiles(visSubDir).filter(f => f.endsWith('.md'))) {
+      const relFromRepo = path.relative(repoRoot, srcFile).replace(/\\/g, '/');
+      const expectedRef = `references/${relFromRepo}`;
+      const baseName = path.basename(srcFile);
+      if (!fs.existsSync(path.join(skillDir, expectedRef))) {
+        errors.push(`Visualization sub-guide missing in export: ${expectedRef}`);
+      } else if (!visHubText.includes(baseName)) {
+        errors.push(`Visualization sub-guide not linked from visualization.md: ${expectedRef}`);
+      }
+    }
+  }
+
   return {
     ok: errors.length === 0,
     errors,

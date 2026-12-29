@@ -173,7 +173,8 @@ function discoverDocs(inputTarget, outHtmlArg) {
     const base = path.basename(relKey).toLowerCase();
     if (base === 'index.md') return 0;
     if (base === 'overview.md') return 1;
-    if (base === 'api-reference.md') return 2;
+    if (base === 'readme.md') return 2;
+    if (base === 'api-reference.md') return 3;
     return 10;
   };
   found.sort((a, b) => {
@@ -214,6 +215,8 @@ export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null
       group: d.group,
       kind: d.kind ? d.kind.code : 'concept',
       kindLabel: d.kind ? d.kind.label : ui.kinds.concept,
+      isRoot: Boolean(d.isRoot),
+      isStaticDemo: Boolean(d.isStaticDemo),
       parentId: null,
       intent: d.intent || '',
       devLoop: d.devLoop || '',
@@ -247,9 +250,23 @@ export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null
     }
   }
 
+  // Root resolution priority:
+  // 1) Explicit doc.isRoot === true (or indexDoc if index.md exists)
+  // 2) Single parentless non-demo .md in the root directory (any topic-slug filename)
+  // 3) Backward-compatible fallback: index.md -> overview.md -> readme.md -> first entry
+  const explicitRoot = nodes.find(n => n.isRoot && !n.isStaticDemo) || null;
+  const topLevelParentlessMds = nodes.filter(
+    n => !n.isStaticDemo && !n.parentId && !n.relMd.includes('/') && /\.md$/i.test(n.relMd)
+  );
+  const singleTopLevelMd = topLevelParentlessMds.length === 1 ? topLevelParentlessMds[0] : null;
   const autoRoot =
+    explicitRoot ||
     (indexDoc && nodeMap.get(indexDoc.relHtml)) ||
+    singleTopLevelMd ||
+    nodes.find(n => n.relMd.toLowerCase() === 'index.md') ||
     nodes.find(n => n.relMd.toLowerCase() === 'overview.md') ||
+    nodes.find(n => n.relMd.toLowerCase() === 'readme.md') ||
+    nodes.find(n => !n.isStaticDemo) ||
     nodes[0];
 
   if (explicitLinks === 0 && nodes.length > 1 && autoRoot) {
@@ -276,10 +293,13 @@ export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null
   const roots = nodes.filter(n => !n.parentId);
   roots.sort((a, b) => {
     const score = r => {
+      if (r.isRoot) return 0;
       const m = r.relMd.toLowerCase();
-      if (m === 'index.md') return 0;
-      if (m === 'overview.md') return 1;
-      return 2;
+      if (m === 'index.md') return 1;
+      if (m === 'overview.md') return 2;
+      if (m === 'readme.md') return 3;
+      if (autoRoot && r.id === autoRoot.id) return 4;
+      return 5;
     };
     return score(a) - score(b);
   });

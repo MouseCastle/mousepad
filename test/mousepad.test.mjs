@@ -1993,6 +1993,136 @@ describe('Suite 15: v0.4.3 Hotfix — Non-Finite SVG Geometry & TeX Symbols / --
   });
 });
 
+describe('Suite 16: v0.5.0-a Phase 1 — Topic-Slug Roots, Modular Visualization Guides, massFlow & Zero-Dep 3D', () => {
+  it('resolves topic-slug roots via explicit root: true, single parentless top-level .md, and backward-compatible overview.md', () => {
+    // 1) Single parentless topic-slug root (monty-hall.md) with child doc, no overview.md
+    withTempDir('mousepad-slug-auto-', dir => {
+      fs.writeFileSync(path.join(dir, 'monty-hall.md'), '# Monty Hall\n\nRoot explanation.\n', 'utf8');
+      fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'concepts', 'bayes.md'),
+        '# Bayes Update\n\n- **Parent**: [Monty Hall](../monty-hall.md)\n\nChild explanation.\n',
+        'utf8'
+      );
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(res.manifest.linearOrder[0], 'monty-hall.html');
+      const rootNode = res.manifest.nodes.find(n => n.id === 'monty-hall.html');
+      assert.deepEqual(rootNode.children, ['concepts/bayes.html']);
+    });
+
+    // 2) Explicit root: true overrides alphabetical order among multiple top-level .md files
+    withTempDir('mousepad-slug-explicit-', dir => {
+      fs.writeFileSync(path.join(dir, 'alpha-notes.md'), '# Alpha Notes\n\nSecondary topic.\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'zeta-guide.md'), '---\nroot: true\n---\n# Zeta Guide\n\nExplicit root.\n', 'utf8');
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(res.manifest.linearOrder[0], 'zeta-guide.html');
+      const rootNode = res.manifest.nodes.find(n => n.id === 'zeta-guide.html');
+      assert.deepEqual(rootNode.children, ['alpha-notes.html']);
+    });
+
+    // 3) Backward-compatible overview.md still works when multiple top-level docs exist
+    withTempDir('mousepad-slug-compat-', dir => {
+      fs.writeFileSync(path.join(dir, 'alpha.md'), '# Alpha\n\nChapter.\n', 'utf8');
+      fs.writeFileSync(path.join(dir, 'overview.md'), '# Overview\n\nLegacy root.\n', 'utf8');
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      assert.equal(res.manifest.linearOrder[0], 'overview.html');
+    });
+  });
+
+  it('massFlow() renders proportional curved ribbons with 0 warnings/NaN and guards non-finite flows', () => {
+    const ok = new SvgCanvas(760, 260);
+    ok.massFlow(30, 30, 700, 200, {
+      sources: [
+        { id: 's1', label: 'Initial Pick', value: 1, fill: PALETTE.blueFill, edge: PALETTE.blueEdge },
+        { id: 's2', label: 'Other Doors', value: 2, fill: PALETTE.orangeFill, edge: PALETTE.orangeEdge }
+      ],
+      targets: [
+        { id: 't1', label: 'Stay Wins', fill: PALETTE.blueFill, edge: PALETTE.blueEdge },
+        { id: 't2', label: 'Switch Wins', fill: PALETTE.tealFill, edge: PALETTE.tealEdge }
+      ],
+      flows: [
+        { from: 's1', to: 't1', value: 1, fill: PALETTE.blue, opacity: 0.35 },
+        { from: 's2', to: 't2', value: 2, fill: PALETTE.orange, opacity: 0.42 }
+      ]
+    });
+    const okOut = ok.render();
+    assert.equal(okOut.warnings.length, 0, `expected 0 warnings, got: ${okOut.warnings.join('; ')}`);
+    assert.equal(okOut.svg.includes('NaN'), false, 'massFlow SVG must not contain NaN');
+    assert.ok(okOut.svg.includes('<path d="M '), 'massFlow must emit curved Bezier path ribbons');
+
+    const bad = new SvgCanvas(600, 220);
+    bad.massFlow(20, 20, 560, 180, {
+      sources: [{ id: 'a', label: 'A', value: 10 }],
+      targets: [{ id: 'b', label: 'B', value: 10 }],
+      flows: [{ from: 'a', to: 'b', value: Number.NaN }]
+    });
+    const badOut = bad.render();
+    assert.ok(badOut.warnings.some(w => /massFlow: invalid\/non-finite flow value/i.test(w)));
+    assert.equal(badOut.svg.includes('NaN'), false);
+  });
+
+  it('scene3D() produces finite Painter-sorted SVG with axes, surfaceMesh, translucent polygon3D, wireframe, and vector3D', () => {
+    const c = new SvgCanvas(720, 420);
+    const s = c.scene3D(30, 20, 660, 380, { projection: 'perspective', yaw: 38, pitch: 24 });
+    const originProj = s.project(0, 0, 0);
+    assert.ok(originProj && Number.isFinite(originProj.sx) && Number.isFinite(originProj.sy) && Number.isFinite(originProj.depth));
+    s.axes3D({ len: 1.2, labels: ['x', 'y', 'z'] });
+    s.surfaceMesh((x, y) => 0.4 * (x * x - y * y), { xDomain: [-1, 1], yDomain: [-1, 1], steps: 8, opacity: 0.85, shade: true });
+    s.polygon3D([[-1, 0, -0.5], [1, 0, -0.5], [1, 0, 0.5], [-1, 0, 0.5]], { fill: PALETTE.orangeFill, stroke: PALETTE.orangeEdge, opacity: 0.3 });
+    s.wireframe([[-1, -1, -0.5], [1, -1, -0.5], [1, 1, -0.5], [-1, 1, -0.5]], [[0, 1], [1, 2], [2, 3], [3, 0]], { dash: true });
+    s.vector3D([0, 0, 0], [0.6, 0.4, 0.5], { label: 'v' });
+    s.point3D([0, 0, 0], { label: 'O' });
+    s.flush();
+    const { svg, warnings } = c.render();
+    assert.equal(warnings.length, 0, `expected 0 warnings, got: ${warnings.join('; ')}`);
+    assert.equal(svg.includes('NaN'), false, 'scene3D SVG must not contain NaN');
+    assert.equal(svg.includes('Infinity'), false, 'scene3D SVG must not contain Infinity');
+    assert.ok(svg.includes('<polygon points='), 'scene3D must emit polygon faces');
+  });
+
+  it('canvas-primitives.js exports createScene3D() and bindOrbitDrag() with working 3D projection and orbit clamping in Node', async () => {
+    const mod = await import('../tools/visual/canvas-primitives.js');
+    assert.equal(typeof mod.createScene3D, 'function');
+    assert.equal(typeof mod.bindOrbitDrag, 'function');
+
+    const ops = [];
+    const mockCtx = {
+      save() {}, restore() {}, beginPath() {}, closePath() {},
+      rect() {}, clip() {}, moveTo() {}, lineTo() {}, arc() {},
+      fill() { ops.push('fill'); }, stroke() { ops.push('stroke'); },
+      fillText() { ops.push('text'); }, setLineDash() {}
+    };
+    const scene = mod.createScene3D(mockCtx, 10, 10, 400, 300, { yaw: 35, pitch: 20 });
+    const pt = scene.project(0.5, -0.5, 0.25);
+    assert.ok(pt && Number.isFinite(pt.sx) && Number.isFinite(pt.sy) && Number.isFinite(pt.depth));
+    scene.axes3D({ len: 1 });
+    scene.surfaceMesh((x, y) => x * y * 0.5, { steps: 4 });
+    scene.flush();
+    assert.ok(ops.includes('fill') && ops.includes('stroke'), 'createScene3D flush must draw to 2D context');
+
+    const listeners = new Map();
+    const mockCanvas = {
+      style: {},
+      addEventListener(ev, fn) { listeners.set(ev, fn); },
+      removeEventListener(ev) { listeners.delete(ev); }
+    };
+    const view = { yaw: 30, pitch: 20 };
+    let changes = 0;
+    const ctrl = mod.bindOrbitDrag(mockCanvas, view, () => { changes++; }, { sensitivity: 1, minPitch: -80, maxPitch: 80 });
+    assert.equal(mockCanvas.style.touchAction, 'none');
+    listeners.get('pointerdown')({ isPrimary: true, pointerId: 1, clientX: 100, clientY: 100 });
+    listeners.get('pointermove')({ pointerId: 1, clientX: 115, clientY: 250 });
+    listeners.get('pointerup')({ pointerId: 1 });
+    assert.equal(view.yaw, 45);
+    assert.equal(view.pitch, 80, 'pitch must clamp to maxPitch');
+    assert.ok(changes >= 1);
+    listeners.get('dblclick')();
+    assert.equal(view.yaw, 30);
+    assert.equal(view.pitch, 20);
+    ctrl.destroy();
+  });
+});
+
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
   it('exports all 3 bundles with zero link, SSOT, or syntax errors', () => {
     withTempDir('mousepad-export-', dir => {
@@ -2002,6 +2132,9 @@ describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
 
       const s1 = execFileSync(process.execPath, [path.join(REPO_ROOT, 'export', 'export-skill.mjs'), '--out', skillOut, '--force'], { encoding: 'utf8' });
       assert.match(s1, /Integrity check: PASS/);
+      for (const f of ['2d-diagrams-and-flows.md', '3d-projection-and-meshes.md', 'interactive-canvas.md']) {
+        assert.ok(fs.existsSync(path.join(skillOut, 'mousepad', 'references', 'rules', 'visualization', f)), `missing exported visual sub-guide ${f}`);
+      }
 
       const s2 = execFileSync(process.execPath, [path.join(REPO_ROOT, 'export', 'export-plugin.mjs'), '--target', 'antigravity', '--out', agyOut, '--force'], { encoding: 'utf8' });
       assert.match(s2, /Integrity check: PASS/);

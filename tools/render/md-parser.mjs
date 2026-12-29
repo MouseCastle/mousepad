@@ -80,6 +80,7 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   let assumptions = '';
   let conclusion = '';
   let openQuestion = '';
+  let isRoot = false;
 
   const fmMatch = rawMd.match(/^---\n([\s\S]*?)\n---\n?/);
   if (fmMatch) {
@@ -92,6 +93,8 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
         parentRelHtml = path.relative(rootDir, absP).replace(/\\/g, '/').replace(/\.md$/i, '.html');
       }
     }
+    const rm = fm.match(/^root\s*:\s*['"]?(true|yes|1)['"]?\s*$/mi);
+    if (rm) isRoot = true;
     const im = fm.match(/^(?:intent|question|purpose)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
     if (im) intent = im[1].trim();
     const km = fm.match(/^(?:kind|type)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
@@ -116,6 +119,10 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   const firstH2Idx = rawMd.search(/\n##\s+/);
   const headerSlice = firstH2Idx !== -1 ? rawMd.slice(0, firstH2Idx) : rawMd.slice(0, 1200);
 
+  if (!isRoot) {
+    const rootBullet = headerSlice.match(/^[-*]\s*\*\*(?:루트\s*문서|Root)\*\*\s*:\s*`?(true|yes|1)`?\s*$/mi);
+    if (rootBullet) isRoot = true;
+  }
   if (!parentRelHtml) {
     const parentBullet = headerSlice.match(/^[-*]\s*\*\*(?:상위\s*문서|상위\s*장|부모\s*문서|Parent)\*\*\s*:\s*\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)/mi);
     if (parentBullet) {
@@ -170,7 +177,7 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
 
   const lang = detectDocLang(rawMd, explicitLang || fmLang);
   const ui = getUiStrings(lang);
-  return { rawMd, parentRelHtml, intent, devLoop, contrast, notation, assumptions, conclusion, openQuestion, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
+  return { rawMd, parentRelHtml, isRoot, intent, devLoop, contrast, notation, assumptions, conclusion, openQuestion, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
 }
 
 function parseTableRow(r) {
@@ -328,7 +335,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   const docDir = path.dirname(absPath);
   const rawMdOrig = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
   const {
-    rawMd, parentRelHtml, intent, devLoop, contrast,
+    rawMd, parentRelHtml, isRoot, intent, devLoop, contrast,
     notation, assumptions, conclusion, openQuestion, kind: docKind, lang: docLang, ui
   } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang);
 
@@ -887,7 +894,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
 
   return {
     absPath, htmlPath, relKey, group, title: docTitle,
-    parentRelHtml, intent, devLoop, contrast, notation, assumptions, conclusion, openQuestion, kind: docKind, lang: docLang, rawMd: rawMdOrig,
+    parentRelHtml, isRoot, intent, devLoop, contrast, notation, assumptions, conclusion, openQuestion, kind: docKind, lang: docLang, rawMd: rawMdOrig,
     toc, predicts, figures, relatedDocs, mainHtml, appendixHtml, refs, refOrder, terms, diagnostics, warnings
   };
 }

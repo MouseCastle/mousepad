@@ -8,11 +8,11 @@
 
 - **Verified understanding first**: Ground explanations in actually read files, behavior, or specifications, and record the target version/revision when historical context matters. Choose whichever representation best communicates the logic—simplified diagrams or clearly labeled pseudocode are often clearer than quoting entire production functions.
 - **Outside-in flow**: Start from Public API / CLI / `main()` entry points and trace end-to-end execution → design philosophy & invariants → module ownership boundaries. Never start a large codebase from low-level helpers, and never expose methodology labels (`top-down analysis`, `Step 1 doc`) in titles or prose.
-- **No layer bleeding**: Keep `overview.md` at architectural boundaries, entry symbols, and state ownership. Push internal pass names, helper details, and micro-optimizations into child deep-dive docs (`architecture/<subsystem>.md`).
+- **No layer bleeding**: Keep the root architectural guide (e.g., `<repo>-architecture.md` or `overview.md`) at architectural boundaries, entry symbols, and state ownership. Push internal pass names, helper details, and micro-optimizations into child deep-dive docs (`architecture/<subsystem>.md`).
 
 ## 2. Required Elements
 
-- **Root overview (`overview.md`)**: (1) Purpose & top-level boundaries, (2) Entry points & optional **Dev-Loop** (`C6`: build, single-test, debug/trace entry — optionally mirrored in header `- **Dev-Loop**: ...` so `llms.txt` indexes it automatically), (3) Main execution spine (with optional `#ref-*` snapshot excerpts), (4) Design conventions & implicit invariants, (5) Module responsibility boundaries & edit risks, (6) Follow-up prompt table (`architecture/<subsystem>.md` & `architecture/extend-<feature>.md`).
+- **Root architectural guide (`<repo>-architecture.md` or `overview.md`)**: (1) Purpose & top-level boundaries, (2) Entry points & optional **Dev-Loop** (`C6`: build, single-test, debug/trace entry — optionally mirrored in header `- **Dev-Loop**: ...` so `llms.txt` indexes it automatically), (3) Main execution spine (with optional `#ref-*` snapshot excerpts), (4) Design conventions & implicit invariants, (5) Module responsibility boundaries & edit risks, (6) Follow-up prompt table (`architecture/<subsystem>.md` & `architecture/extend-<feature>.md`).
 - **Child deep dive (`architecture/<topic>.md`)**: Link to parent (`상위 문서` / `탐구 의도`), internal state/data transitions, and implicit contracts / breakage risks.
 
 ## 3. Optional Citation & Diagram Conventions

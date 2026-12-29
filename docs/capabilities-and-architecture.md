@@ -9,7 +9,7 @@ This reference collects the detailed SVG/Canvas primitives, offline HTML rendere
 ### 1.1 Composable SVG Primitives (`tools/visual/svg-primitives.mjs`)
 Zero-dependency Node ESM helpers with dark-mode CSS variable synchronization and an automated layout collision linter:
 
-- **Coordinate frames & math**: `axisFrame` (`originAxes`, `showXTicks`, `showYTicks`, `plotFn`, `plotParametric`, `shadeBetween`, `dropGuides`, `transformedGrid`, `vector`), `angleMark`, Catmull-Rom `smoothCurve`, `clipRect`
+- **Coordinate frames, flows & 3D**: `axisFrame` (`originAxes`, `showXTicks`, `showYTicks`, `plotFn`, `plotParametric`, `shadeBetween`, `dropGuides`, `transformedGrid`, `vector`), `angleMark`, Catmull-Rom `smoothCurve`, `massFlow` (proportional curved concentration ribbons), zero-dep `scene3D` (`axes3D`, `wireframe`, `polygon3D`, `surfaceMesh`, `vector3D`, `point3D`, Painter-sorted `flush`), `clipRect`
 - **Multi-view & layout composition**: `layoutRow`, `layoutCol`, `linkValue`, `linkZoom`, `stageFrame`, `braceSpan`, `treeDiagram`
 - **Timelines & causal diagrams**: Arbitrary-domain `timelineTrack` (with cross-time causal connectors), `curvedFlow`, DAG-scheduled `flowWave`, `opNode`, `tensorSlab`, `tensorGrid`, `memoryStrip`
 - **Interactive SVG coupling**: `focusGroup({ step, tip, ref, highlight })` links SVG elements to inline step emphasis, tooltips, and document-local `#ref-*` excerpt drawers.
@@ -18,6 +18,7 @@ Zero-dependency Node ESM helpers with dark-mode CSS variable synchronization and
 Zero-dependency client-side helpers for standalone offline HTML demos:
 
 - `createPlotFrame()` (including `shadeBetween`) for coordinate-mapped mathematical or scientific plots
+- `createScene3D()` & `bindOrbitDrag()` (backed by shared pure-math [`tools/visual/math3d.mjs`](../tools/visual/math3d.mjs)) for interactive 3D wireframes, surface meshes, and pointer/touch orbit controls
 - `bindControls()` for parameter sliders and toggles
 - `createPlayback()` for play/pause/step/reset loops
 - `bindMousepadTheme()` for automatic light/dark theme synchronization
@@ -53,10 +54,10 @@ Zero-dependency client-side helpers for standalone offline HTML demos:
 | Area | Path | Role |
 | :--- | :--- | :--- |
 | **Core Protocol** | [`AGENTS.md`](../AGENTS.md), [`rules/00-core.md`](../rules/00-core.md) | Authored knowledge snapshot model, 3-tier reader inference, logical build-up, depth floor, active retention, incremental book chain |
-| **Category Rules** | [`rules/categories/`](../rules/categories/) | 3 pillars (`general-study`, `engineering`, optional software `library-study` & `code-analysis`) + cross-cutting `visualization` |
+| **Category & Visual Rules** | [`rules/categories/`](../rules/categories/), [`rules/visualization/`](../rules/visualization/) | 3 pillars (`general-study`, `engineering`, optional software `library-study` & `code-analysis`), `visualization` routing hub, and on-demand visual sub-guides (`2d-diagrams-and-flows`, `3d-projection-and-meshes`, `interactive-canvas`) |
 | **Composable Patterns** | [`rules/patterns/`](../rules/patterns/) | Narrative arcs (`A1–A5`), reinforcement blocks (`R1–R5`), visual archetypes (`V1–V6`), and category patterns (`G1–G5`, `E1–E5`, `L1–L6`, `C1–C6`) |
 | **Copy-Editing** | [`rules/language/`](../rules/language/) | Korean ([`ko.md`](../rules/language/ko.md)) and English ([`en.md`](../rules/language/en.md)) prose discipline |
-| **Visual & Render Tools** | [`tools/`](../tools/) | Dark-synced non-box SVG primitives + linter (`tools/visual/svg-primitives.mjs`), HiDPI Canvas (`tools/visual/canvas-primitives.js`), offline HTML & book renderer (`tools/render/`) |
+| **Visual & Render Tools** | [`tools/`](../tools/) | Dark-synced SVG primitives + linter (`svg-primitives.mjs`), HiDPI Canvas (`canvas-primitives.js`), pure-math 3D core (`math3d.mjs`), offline HTML & book renderer (`tools/render/`) |
 | **Quality Gate & Tests** | [`checklists/quality-gate.md`](../checklists/quality-gate.md), [`test/`](../test/) | Pre-delivery self-audit checklist, `--strict` internal checks, and `npm test` (34 tests) |
 | **Packaging** | [`export/`](../export/README.md) | Automated Skill (`SKILL.md`) & Plugin (`plugin.json`) exporters with link, SSOT, and JS syntax verification |
 

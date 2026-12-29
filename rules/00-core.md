@@ -45,11 +45,12 @@ Invariant qualitative standards across all categories. Adapt section count and s
 
 ## 5. Scope Sizing & Incremental Book Chain
 
-- **Small / medium scope**: Write a single complete `overview.md` autonomously without asking.
+- **Small / medium scope**: Write a single complete document named with a **descriptive topic slug** (e.g., `monty-hall.md`, `cuda-coalescing.md`, `kv-cache-budget.md`) autonomously without asking.
 - **Large scope**: Only when 3+ independent subsystems or massive references would break single-doc flow, ask briefly before writing: *(1) Overview first → expand on demand, (2) Split upfront, or (3) Compressed 1-doc summary*.
 - **Incremental Book Chain (Growing Personal Textbook)**:
-  - Keep every document **self-contained**; never create artificial glue documents or force an `index.md` hub when growing from `overview.md`.
+  - Keep every document **self-contained**; never create artificial glue documents or force an `index.md` or `overview.md` hub when growing from a topic-slug root document.
   - Incremental authoring extends, refines, qualifies, or revisits authored knowledge (adding chapters, prerequisites, examples, experiments, or requested revisions) while leaving existing chapters untouched unless explicitly asked to edit them.
+  - When multiple top-level `.md` files exist in a book directory without a single obvious root, optionally mark the root document with YAML `root: true` or a header bullet (`- **루트 문서**: true` / `- **Root**: true`). When a single parentless top-level `.md` file has child chapters pointing to it, the renderer detects it as the root automatically regardless of filename.
   - When attaching a child `.md` into a book tree, include `- **상위 문서**:` *(or `- **Parent**:`)* with a relative link to its parent `.md` (or YAML `parent:`). All other handoff bullets are **optional**—use whichever help future readers and authors:
     - `- **탐구 의도**:` *(or `**Intent**:`)* — triggering question or goal
     - `- **문서 성격**:` (`개요`/`원리`/`레시피`/`레퍼런스`/`분석` — auto-inferred when omitted)

@@ -11,6 +11,8 @@
  *   <script> block. Do NOT load external CDNs.
  */
 
+import { createCamera3D, isFinitePt3, sampleSurfaceQuads, sortPainterItems } from './math3d.mjs';
+
 export function cssVar(name, fallback) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
@@ -692,4 +694,333 @@ export function createPlayback({
     setTime
   };
 }
+
+const FALLBACK_3D_PALETTE = {
+  bg: '#FFFFFF',
+  ink: '#1E293B',
+  sub: '#64748B',
+  slate: '#475569',
+  blue: '#2563EB',
+  blueFill: '#EFF6FF',
+  blueEdge: '#60A5FA',
+  orange: '#D97706'
+};
+
+/**
+ * Zero-dependency pure-math 3D Canvas 2D scene synced with readPalette().
+ * Supports project, axes3D, wireframe, polygon3D, surfaceMesh, vector3D, point3D, and Painter-sorted flush().
+ */
+export function createScene3D(ctx, x, y, w, h, {
+  projection = 'perspective',
+  yaw = 38,
+  pitch = 24,
+  distance = 5.5,
+  fov = 45,
+  bounds = [-1, 1],
+  clip = true,
+  lightDir = [0.45, 0.75, 0.5]
+} = {}) {
+  const P = (typeof document !== 'undefined' && typeof getComputedStyle === 'function')
+    ? readPalette()
+    : FALLBACK_3D_PALETTE;
+  const cam = createCamera3D(x, y, w, h, { projection, yaw, pitch, distance, fov, bounds, lightDir });
+  const items = [];
+  const labels = [];
+
+  const project = (px, py, pz) => cam.project(px, py, pz);
+
+  const addLine = (a3, b3, { color = P.slate, w: sw = 1.4, dash = false, opacity = 1, arrow = false } = {}) => {
+    if (!isFinitePt3(a3) || !isFinitePt3(b3)) return;
+    const p1 = project(a3[0], a3[1], a3[2]);
+    const p2 = project(b3[0], b3[1], b3[2]);
+    if (!p1 || !p2) return;
+    items.push({ kind: 'line', depth: (p1.depth + p2.depth) / 2, p1, p2, color, sw, dash, opacity, arrow });
+  };
+
+  const polygon3D = (pts3D, {
+    fill = P.blueFill,
+    stroke = P.blueEdge,
+    strokeW = 0.9,
+    opacity = 0.9,
+    shade = true
+  } = {}) => {
+    if (!Array.isArray(pts3D) || pts3D.length < 3) return;
+    const proj = [];
+    let depthSum = 0;
+    for (const pt of pts3D) {
+      if (!isFinitePt3(pt)) return;
+      const p = project(pt[0], pt[1], pt[2]);
+      if (!p) return;
+      proj.push(p);
+      depthSum += p.depth;
+    }
+    const tint = shade ? cam.computeShadeTint(pts3D) : null;
+    items.push({
+      kind: 'poly',
+      depth: depthSum / proj.length,
+      proj, fill, stroke, strokeW,
+      opacity: Number.isFinite(Number(opacity)) ? Number(opacity) : 0.9,
+      tint
+    });
+  };
+
+  const wireframe = (vertices, edges, { color = P.slate, w: sw = 1.3, dash = false, opacity = 0.9 } = {}) => {
+    if (!Array.isArray(vertices) || !Array.isArray(edges)) return;
+    for (const edge of edges) {
+      if (!Array.isArray(edge) || edge.length < 2) continue;
+      addLine(vertices[edge[0]], vertices[edge[1]], { color, w: sw, dash, opacity });
+    }
+  };
+
+  const axes3D = ({ len = 1.2, labels: axLabels = ['x', 'y', 'z'], origin = [0, 0, 0], color = P.sub } = {}) => {
+    const L = Number.isFinite(Number(len)) ? Number(len) : 1.2;
+    const o = isFinitePt3(origin) ? origin : [0, 0, 0];
+    const tips = [
+      [o[0] + L, o[1], o[2]],
+      [o[0], o[1] + L, o[2]],
+      [o[0], o[1], o[2] + L]
+    ];
+    tips.forEach((tip, idx) => {
+      addLine(o, tip, { color, w: 1.4, arrow: true, opacity: 0.95 });
+      const lbl = axLabels && axLabels[idx];
+      if (lbl) {
+        const lp = project(tip[0] * 1.08, tip[1] * 1.08, tip[2] * 1.08);
+        if (lp) labels.push({ x: lp.sx + 5, y: lp.sy, text: lbl, color });
+      }
+    });
+  };
+
+  const surfaceMesh = (fn, {
+    xDomain = [-1, 1],
+    yDomain = [-1, 1],
+    steps = 16,
+    fill = P.blueFill,
+    stroke = P.blueEdge,
+    strokeW = 0.75,
+    opacity = 0.88,
+    shade = true,
+    wireframe: showWire = true
+  } = {}) => {
+    const quads = sampleSurfaceQuads(fn, { xDomain, yDomain, steps });
+    for (const quad of quads) {
+      polygon3D(quad, {
+        fill,
+        stroke: showWire ? stroke : null,
+        strokeW: showWire ? strokeW : 0,
+        opacity,
+        shade
+      });
+    }
+  };
+
+  const vector3D = (from, to, { color = P.orange, w: sw = 2.0, label = null } = {}) => {
+    if (!isFinitePt3(from) || !isFinitePt3(to)) return;
+    addLine(from, to, { color, w: sw, arrow: true, opacity: 1 });
+    if (label) {
+      const p2 = project(to[0], to[1], to[2]);
+      if (p2) labels.push({ x: p2.sx + 6, y: p2.sy - 4, text: label, color });
+    }
+  };
+
+  const point3D = (pt, { r = 4, fill = P.orange, stroke = P.bg, label = null } = {}) => {
+    if (!isFinitePt3(pt)) return;
+    const p = project(pt[0], pt[1], pt[2]);
+    if (!p) return;
+    items.push({ kind: 'point', depth: p.depth - 0.01, p, r, fill, stroke });
+    if (label) labels.push({ x: p.sx + r + 5, y: p.sy - 4, text: label, color: fill });
+  };
+
+  const flush = () => {
+    if (!ctx) {
+      items.length = 0;
+      labels.length = 0;
+      return new Box(x, y, w, h);
+    }
+    const sorted = sortPainterItems(items);
+    ctx.save();
+    if (clip) {
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+    }
+    for (const it of sorted) {
+      if (it.kind === 'poly') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(it.proj[0].sx, it.proj[0].sy);
+        for (let k = 1; k < it.proj.length; k++) ctx.lineTo(it.proj[k].sx, it.proj[k].sy);
+        ctx.closePath();
+        ctx.globalAlpha = it.opacity;
+        ctx.fillStyle = it.fill;
+        ctx.fill();
+        if (it.tint) {
+          ctx.globalAlpha = Math.min(0.45, it.tint.alpha * it.opacity);
+          ctx.fillStyle = it.tint.color;
+          ctx.fill();
+        }
+        if (it.stroke && it.stroke !== 'none' && it.strokeW > 0) {
+          ctx.globalAlpha = Math.min(1, it.opacity + 0.1);
+          ctx.strokeStyle = it.stroke;
+          ctx.lineWidth = it.strokeW;
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (it.kind === 'line') {
+        ctx.save();
+        ctx.globalAlpha = it.opacity;
+        if (it.arrow) {
+          drawPolylineArrow(ctx, [[it.p1.sx, it.p1.sy], [it.p2.sx, it.p2.sy]], it.color, {
+            lineWidth: it.sw,
+            dashed: Boolean(it.dash),
+            head: true
+          });
+        } else {
+          ctx.strokeStyle = it.color;
+          ctx.lineWidth = it.sw;
+          ctx.lineCap = 'round';
+          ctx.setLineDash(it.dash ? [4, 3] : []);
+          ctx.beginPath();
+          ctx.moveTo(it.p1.sx, it.p1.sy);
+          ctx.lineTo(it.p2.sx, it.p2.sy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (it.kind === 'point') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(it.p.sx, it.p.sy, it.r, 0, Math.PI * 2);
+        ctx.fillStyle = it.fill;
+        ctx.fill();
+        ctx.strokeStyle = it.stroke;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.save();
+    ctx.font = '700 11.5px Pretendard, -apple-system, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    for (const lb of labels) {
+      ctx.fillStyle = lb.color;
+      ctx.fillText(lb.text, lb.x, lb.y);
+    }
+    ctx.restore();
+    ctx.restore();
+    items.length = 0;
+    labels.length = 0;
+    return new Box(x, y, w, h);
+  };
+
+  return { project, axes3D, wireframe, polygon3D, surfaceMesh, vector3D, point3D, flush };
+}
+
+/**
+ * Bind pointer/mouse/touch drag orbit rotation for a 3D canvas view state `{ yaw, pitch }`.
+ * Supports smooth pitch clamping and double-click reset to initial view.
+ */
+export function bindOrbitDrag(canvas, state, onChange, {
+  sensitivity = 0.45,
+  minPitch = -85,
+  maxPitch = 85
+} = {}) {
+  const initYaw = Number.isFinite(Number(state?.yaw)) ? Number(state.yaw) : 38;
+  const initPitch = Number.isFinite(Number(state?.pitch)) ? Number(state.pitch) : 24;
+  if (state) {
+    state.yaw = initYaw;
+    state.pitch = initPitch;
+  }
+  if (!canvas || typeof canvas.addEventListener !== 'function') {
+    return {
+      reset() {
+        if (state) { state.yaw = initYaw; state.pitch = initPitch; }
+        if (typeof onChange === 'function') onChange(state);
+      },
+      destroy() {}
+    };
+  }
+
+  if (canvas.style) {
+    canvas.style.touchAction = 'none';
+    if (!canvas.style.cursor) canvas.style.cursor = 'grab';
+  }
+
+  let dragging = false;
+  let activePointerId = null;
+  let lastX = 0;
+  let lastY = 0;
+
+  const clampPitch = v => Math.max(minPitch, Math.min(maxPitch, v));
+
+  const startDrag = (cx, cy, pid = null) => {
+    dragging = true;
+    activePointerId = pid;
+    lastX = cx;
+    lastY = cy;
+    if (canvas.style) canvas.style.cursor = 'grabbing';
+  };
+
+  const moveDrag = (cx, cy) => {
+    if (!dragging || !state) return;
+    const dx = cx - lastX;
+    const dy = cy - lastY;
+    lastX = cx;
+    lastY = cy;
+    state.yaw = (Number(state.yaw) || 0) + dx * sensitivity;
+    state.pitch = clampPitch((Number(state.pitch) || 0) + dy * sensitivity);
+    if (typeof onChange === 'function') onChange(state);
+  };
+
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    activePointerId = null;
+    if (canvas.style) canvas.style.cursor = 'grab';
+  };
+
+  const onPointerDown = (e) => {
+    if (e.isPrimary === false) return;
+    startDrag(e.clientX, e.clientY, e.pointerId ?? null);
+    if (typeof canvas.setPointerCapture === 'function' && e.pointerId != null) {
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
+    }
+  };
+  const onPointerMove = (e) => {
+    if (!dragging) return;
+    if (activePointerId != null && e.pointerId != null && e.pointerId !== activePointerId) return;
+    moveDrag(e.clientX, e.clientY);
+  };
+  const onPointerUp = (e) => {
+    if (activePointerId != null && e.pointerId != null && e.pointerId !== activePointerId) return;
+    endDrag();
+  };
+  const onDblClick = () => reset();
+
+  const reset = () => {
+    if (state) {
+      state.yaw = initYaw;
+      state.pitch = initPitch;
+    }
+    if (typeof onChange === 'function') onChange(state);
+  };
+
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerUp);
+  canvas.addEventListener('dblclick', onDblClick);
+
+  return {
+    reset,
+    destroy() {
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('dblclick', onDblClick);
+    }
+  };
+}
+
 

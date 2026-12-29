@@ -15,6 +15,8 @@
  *   const { svg, warnings } = c.render();
  */
 
+import { createCamera3D, isFinitePt3, sampleSurfaceQuads, sortPainterItems } from './math3d.mjs';
+
 export const FONT_SANS = "Pretendard, 'Malgun Gothic', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif";
 export const FONT_MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 export const MIN_FONT_PX = 11;
@@ -2324,6 +2326,385 @@ export class SvgCanvas {
     else if (via === 'h') { const mx = (p1[0] + p2[0]) / 2; pts = [p1, [mx, p1[1]], [mx, p2[1]], p2]; }
     else { const my = (p1[1] + p2[1]) / 2; pts = [p1, [p1[0], my], [p2[0], my], p2]; }
     this.arrow(pts, rest);
+  }
+
+  /**
+   * Proportional curved flow / concentration ribbons (Sankey-style mass flow).
+   * Spec: { sources: [{ id, label, value, color?, fill?, edge? }], targets: [{ id, label, value?, color?, fill?, edge? }], flows: [{ from, to, value, color?, fill?, opacity?, label? }] }
+   */
+  massFlow(x, y, w, h, spec, {
+    orientation = 'horizontal',
+    bandW = 16,
+    gap = 12,
+    opacity = 0.36,
+    stroke = null,
+    strokeW = 0.8,
+    labelSize = 11,
+    rx = 4
+  } = {}) {
+    if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) {
+      this.warnings.push('massFlow: invalid/non-finite bounds');
+      return new Box(x, y, w, h);
+    }
+    const sources = Array.isArray(spec?.sources) ? spec.sources : [];
+    const targets = Array.isArray(spec?.targets) ? spec.targets : [];
+    const flows = Array.isArray(spec?.flows) ? spec.flows : [];
+    if (!sources.length || !targets.length || !flows.length) {
+      this.warnings.push('massFlow: sources, targets, and flows must be non-empty');
+      return new Box(x, y, w, h);
+    }
+
+    const validFlows = [];
+    const outSum = new Map();
+    const inSum = new Map();
+    flows.forEach((f, idx) => {
+      const v = (f && f.value !== undefined && f.value !== null && f.value !== '') ? Number(f.value) : NaN;
+      if (!f || !f.from || !f.to || !Number.isFinite(v) || v <= 0) {
+        this.warnings.push(`massFlow: invalid/non-finite flow value at index ${idx}`);
+        return;
+      }
+      validFlows.push({ ...f, _v: v });
+      outSum.set(f.from, (outSum.get(f.from) || 0) + v);
+      inSum.set(f.to, (inSum.get(f.to) || 0) + v);
+    });
+    if (!validFlows.length) return new Box(x, y, w, h);
+
+    const resolveNodes = (list, sumMap, role) => {
+      const res = [];
+      list.forEach((n, idx) => {
+        const hasExplicit = n && n.value !== undefined && n.value !== null && n.value !== '';
+        const v = hasExplicit ? Number(n.value) : (sumMap.get(n?.id) || 0);
+        if (!n || !n.id || !Number.isFinite(v) || v <= 0) {
+          this.warnings.push(`massFlow: invalid/non-finite ${role} value at index ${idx}`);
+          return;
+        }
+        res.push({ ...n, _v: v });
+      });
+      return res;
+    };
+
+    const srcNodes = resolveNodes(sources, outSum, 'source');
+    const tgtNodes = resolveNodes(targets, inSum, 'target');
+    if (!srcNodes.length || !tgtNodes.length) return new Box(x, y, w, h);
+
+    const isHoriz = orientation !== 'vertical';
+    const srcTotal = srcNodes.reduce((a, n) => a + n._v, 0);
+    const tgtTotal = tgtNodes.reduce((a, n) => a + n._v, 0);
+    const maxTotal = Math.max(srcTotal, tgtTotal);
+    if (!Number.isFinite(maxTotal) || maxTotal <= 0) return new Box(x, y, w, h);
+
+    const sz = Math.max(MIN_FONT_PX, labelSize);
+    if (isHoriz) {
+      const maxSrcLbl = Math.max(0, ...srcNodes.map(n => n.label ? estimateTextWidth(n.label, sz) : 0));
+      const maxTgtLbl = Math.max(0, ...tgtNodes.map(n => n.label ? estimateTextWidth(n.label, sz) : 0));
+      const leftPad = maxSrcLbl > 0 ? Math.min(w * 0.28, maxSrcLbl + 12) : 0;
+      const rightPad = maxTgtLbl > 0 ? Math.min(w * 0.28, maxTgtLbl + 12) : 0;
+      const srcX = x + leftPad;
+      const tgtX = x + w - rightPad - bandW;
+      const availSrcH = Math.max(12, h - gap * Math.max(0, srcNodes.length - 1));
+      const availTgtH = Math.max(12, h - gap * Math.max(0, tgtNodes.length - 1));
+      const unitScale = Math.min(availSrcH / srcTotal, availTgtH / tgtTotal);
+
+      const layoutSide = (nodes, bx, side) => {
+        const totalDrawH = nodes.reduce((a, n) => a + n._v * unitScale, 0) + gap * Math.max(0, nodes.length - 1);
+        let cy = y + (h - totalDrawH) / 2;
+        const map = new Map();
+        for (const n of nodes) {
+          const bh = Math.max(4, n._v * unitScale);
+          const fill = n.fill || PALETTE.blueFill;
+          const edge = n.edge || n.color || PALETTE.blueEdge;
+          this.els.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${bandW.toFixed(1)}" height="${bh.toFixed(1)}" rx="${rx}" fill="${fill}" stroke="${edge}" stroke-width="1.2"/>`);
+          if (n.label) {
+            const ty = cy + (bh - sz * 1.1) / 2;
+            if (side === 'left' && leftPad > 4) {
+              this.text(x, ty, n.label, { size: sz, color: n.color || PALETTE.ink, bold: true, align: 'r', w: leftPad - 8 });
+            } else if (side === 'right' && rightPad > 4) {
+              this.text(bx + bandW + 8, ty, n.label, { size: sz, color: n.color || PALETTE.ink, bold: true, align: 'l', w: rightPad - 8 });
+            }
+          }
+          map.set(n.id, { x: bx, y: cy, h: bh, v: n._v, cursor: cy, node: n });
+          cy += bh + gap;
+        }
+        return map;
+      };
+
+      const srcMap = layoutSide(srcNodes, srcX, 'left');
+      const tgtMap = layoutSide(tgtNodes, tgtX, 'right');
+      const x1 = srcX + bandW;
+      const x2 = tgtX;
+      const midX = (x1 + x2) / 2;
+
+      for (const f of validFlows) {
+        const s = srcMap.get(f.from);
+        const t = tgtMap.get(f.to);
+        if (!s || !t) {
+          this.warnings.push(`massFlow: unknown flow endpoint "${f.from}" -> "${f.to}"`);
+          continue;
+        }
+        const sh = (f._v / s.v) * s.h;
+        const th = (f._v / t.v) * t.h;
+        const sy0 = s.cursor, sy1 = sy0 + sh;
+        const ty0 = t.cursor, ty1 = ty0 + th;
+        s.cursor = sy1;
+        t.cursor = ty1;
+        if (![x1, x2, midX, sy0, sy1, ty0, ty1].every(Number.isFinite)) continue;
+        const d =
+          `M ${x1.toFixed(1)} ${sy0.toFixed(1)} ` +
+          `C ${midX.toFixed(1)} ${sy0.toFixed(1)}, ${midX.toFixed(1)} ${ty0.toFixed(1)}, ${x2.toFixed(1)} ${ty0.toFixed(1)} ` +
+          `L ${x2.toFixed(1)} ${ty1.toFixed(1)} ` +
+          `C ${midX.toFixed(1)} ${ty1.toFixed(1)}, ${midX.toFixed(1)} ${sy1.toFixed(1)}, ${x1.toFixed(1)} ${sy1.toFixed(1)} Z`;
+        const fill = f.fill || f.color || s.node.edge || PALETTE.blue;
+        const op = Number.isFinite(Number(f.opacity)) ? Number(f.opacity) : opacity;
+        const stAttr = (f.stroke || stroke) ? ` stroke="${f.stroke || stroke}" stroke-width="${strokeW}"` : '';
+        this.els.push(`<path d="${d}" fill="${fill}" fill-opacity="${op.toFixed(2)}"${stAttr}/>`);
+        if (f.label) {
+          const ly = (sy0 + sy1 + ty0 + ty1) / 4 - sz * 0.55;
+          this.ctext(midX, ly, f.label, { size: sz, color: f.color || PALETTE.navy, bold: true });
+        }
+      }
+    } else {
+      // Vertical top-to-bottom mass flow
+      const topPad = sz + 8;
+      const botPad = sz + 8;
+      const srcY = y + topPad;
+      const tgtY = y + h - botPad - bandW;
+      const availSrcW = Math.max(12, w - gap * Math.max(0, srcNodes.length - 1));
+      const availTgtW = Math.max(12, w - gap * Math.max(0, tgtNodes.length - 1));
+      const unitScale = Math.min(availSrcW / srcTotal, availTgtW / tgtTotal);
+
+      const layoutRowSide = (nodes, by, side) => {
+        const totalDrawW = nodes.reduce((a, n) => a + n._v * unitScale, 0) + gap * Math.max(0, nodes.length - 1);
+        let cx = x + (w - totalDrawW) / 2;
+        const map = new Map();
+        for (const n of nodes) {
+          const bw = Math.max(6, n._v * unitScale);
+          const fill = n.fill || PALETTE.blueFill;
+          const edge = n.edge || n.color || PALETTE.blueEdge;
+          this.els.push(`<rect x="${cx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bandW.toFixed(1)}" rx="${rx}" fill="${fill}" stroke="${edge}" stroke-width="1.2"/>`);
+          if (n.label) {
+            const ly = side === 'top' ? y : (by + bandW + 4);
+            this.ctext(cx + bw / 2, ly, n.label, { size: sz, color: n.color || PALETTE.ink, bold: true });
+          }
+          map.set(n.id, { x: cx, y: by, w: bw, v: n._v, cursor: cx, node: n });
+          cx += bw + gap;
+        }
+        return map;
+      };
+
+      const srcMap = layoutRowSide(srcNodes, srcY, 'top');
+      const tgtMap = layoutRowSide(tgtNodes, tgtY, 'bottom');
+      const y1 = srcY + bandW;
+      const y2 = tgtY;
+      const midY = (y1 + y2) / 2;
+
+      for (const f of validFlows) {
+        const s = srcMap.get(f.from);
+        const t = tgtMap.get(f.to);
+        if (!s || !t) {
+          this.warnings.push(`massFlow: unknown flow endpoint "${f.from}" -> "${f.to}"`);
+          continue;
+        }
+        const sw = (f._v / s.v) * s.w;
+        const tw = (f._v / t.v) * t.w;
+        const sx0 = s.cursor, sx1 = sx0 + sw;
+        const tx0 = t.cursor, tx1 = tx0 + tw;
+        s.cursor = sx1;
+        t.cursor = tx1;
+        if (![y1, y2, midY, sx0, sx1, tx0, tx1].every(Number.isFinite)) continue;
+        const d =
+          `M ${sx0.toFixed(1)} ${y1.toFixed(1)} ` +
+          `C ${sx0.toFixed(1)} ${midY.toFixed(1)}, ${tx0.toFixed(1)} ${midY.toFixed(1)}, ${tx0.toFixed(1)} ${y2.toFixed(1)} ` +
+          `L ${tx1.toFixed(1)} ${y2.toFixed(1)} ` +
+          `C ${tx1.toFixed(1)} ${midY.toFixed(1)}, ${sx1.toFixed(1)} ${midY.toFixed(1)}, ${sx1.toFixed(1)} ${y1.toFixed(1)} Z`;
+        const fill = f.fill || f.color || s.node.edge || PALETTE.blue;
+        const op = Number.isFinite(Number(f.opacity)) ? Number(f.opacity) : opacity;
+        const stAttr = (f.stroke || stroke) ? ` stroke="${f.stroke || stroke}" stroke-width="${strokeW}"` : '';
+        this.els.push(`<path d="${d}" fill="${fill}" fill-opacity="${op.toFixed(2)}"${stAttr}/>`);
+        if (f.label) {
+          const lx = (sx0 + sx1 + tx0 + tx1) / 4;
+          this.ctext(lx, midY - sz * 0.55, f.label, { size: sz, color: f.color || PALETTE.navy, bold: true });
+        }
+      }
+    }
+    return new Box(x, y, w, h);
+  }
+
+  /**
+   * Zero-dependency pure-math 3D projection scene inside (x, y, w, h).
+   * Buffers faces/edges/vectors/points and emits Painter-sorted SVG elements on `flush()`.
+   */
+  scene3D(x, y, w, h, {
+    projection = 'perspective',
+    yaw = 38,
+    pitch = 24,
+    distance = 5.5,
+    fov = 45,
+    bounds = [-1, 1],
+    clip = true,
+    lightDir = [0.45, 0.75, 0.5]
+  } = {}) {
+    const self = this;
+    const cam = createCamera3D(x, y, w, h, { projection, yaw, pitch, distance, fov, bounds, lightDir });
+    const items = [];
+    const labels = [];
+
+    const project = (px, py, pz) => cam.project(px, py, pz);
+
+    const addLine = (a3, b3, { color = PALETTE.slate, w: sw = 1.4, dash = false, opacity = 1, arrow = false } = {}) => {
+      if (!isFinitePt3(a3) || !isFinitePt3(b3)) return;
+      const p1 = project(a3[0], a3[1], a3[2]);
+      const p2 = project(b3[0], b3[1], b3[2]);
+      if (!p1 || !p2) return;
+      items.push({
+        kind: 'line',
+        depth: (p1.depth + p2.depth) / 2,
+        p1, p2, color, sw, dash, opacity, arrow
+      });
+    };
+
+    const polygon3D = (pts3D, {
+      fill = PALETTE.blueFill,
+      stroke = PALETTE.blueEdge,
+      strokeW = 0.9,
+      opacity = 0.9,
+      shade = true
+    } = {}) => {
+      if (!Array.isArray(pts3D) || pts3D.length < 3) return;
+      const proj = [];
+      let depthSum = 0;
+      for (const pt of pts3D) {
+        if (!isFinitePt3(pt)) return;
+        const p = project(pt[0], pt[1], pt[2]);
+        if (!p) return;
+        proj.push(p);
+        depthSum += p.depth;
+      }
+      const tint = shade ? cam.computeShadeTint(pts3D) : null;
+      items.push({
+        kind: 'poly',
+        depth: depthSum / proj.length,
+        proj, fill, stroke, strokeW,
+        opacity: Number.isFinite(Number(opacity)) ? Number(opacity) : 0.9,
+        tint
+      });
+    };
+
+    const wireframe = (vertices, edges, { color = PALETTE.slate, w: sw = 1.3, dash = false, opacity = 0.9 } = {}) => {
+      if (!Array.isArray(vertices) || !Array.isArray(edges)) return;
+      for (const edge of edges) {
+        if (!Array.isArray(edge) || edge.length < 2) continue;
+        const a = vertices[edge[0]];
+        const b = vertices[edge[1]];
+        addLine(a, b, { color, w: sw, dash, opacity });
+      }
+    };
+
+    const axes3D = ({ len = 1.2, labels: axLabels = ['x', 'y', 'z'], origin = [0, 0, 0], color = PALETTE.sub } = {}) => {
+      const L = Number.isFinite(Number(len)) ? Number(len) : 1.2;
+      const o = isFinitePt3(origin) ? origin : [0, 0, 0];
+      const tips = [
+        [o[0] + L, o[1], o[2]],
+        [o[0], o[1] + L, o[2]],
+        [o[0], o[1], o[2] + L]
+      ];
+      tips.forEach((tip, idx) => {
+        addLine(o, tip, { color, w: 1.4, arrow: true, opacity: 0.95 });
+        const lbl = axLabels && axLabels[idx];
+        if (lbl) {
+          const lp = project(tip[0] * 1.08, tip[1] * 1.08, tip[2] * 1.08);
+          if (lp) labels.push({ x: lp.sx + 4, y: lp.sy - 7, text: lbl, color, size: 11.5, bold: true });
+        }
+      });
+    };
+
+    const surfaceMesh = (fn, {
+      xDomain = [-1, 1],
+      yDomain = [-1, 1],
+      steps = 16,
+      fill = PALETTE.blueFill,
+      stroke = PALETTE.blueEdge,
+      strokeW = 0.75,
+      opacity = 0.88,
+      shade = true,
+      wireframe: showWire = true
+    } = {}) => {
+      const quads = sampleSurfaceQuads(fn, { xDomain, yDomain, steps });
+      for (const quad of quads) {
+        polygon3D(quad, {
+          fill,
+          stroke: showWire ? stroke : 'none',
+          strokeW: showWire ? strokeW : 0,
+          opacity,
+          shade
+        });
+      }
+    };
+
+    const vector3D = (from, to, { color = PALETTE.orange, w: sw = 2.0, label = null } = {}) => {
+      if (!isFinitePt3(from) || !isFinitePt3(to)) return;
+      addLine(from, to, { color, w: sw, arrow: true, opacity: 1 });
+      if (label) {
+        const p2 = project(to[0], to[1], to[2]);
+        if (p2) labels.push({ x: p2.sx + 6, y: p2.sy - 8, text: label, color, size: 11.5, bold: true });
+      }
+    };
+
+    const point3D = (pt, { r = 4, fill = PALETTE.orange, stroke = PALETTE.bg, label = null } = {}) => {
+      if (!isFinitePt3(pt)) return;
+      const p = project(pt[0], pt[1], pt[2]);
+      if (!p) return;
+      items.push({ kind: 'point', depth: p.depth - 0.01, p, r, fill, stroke });
+      if (label) {
+        labels.push({ x: p.sx + r + 5, y: p.sy - 7, text: label, color: fill, size: 11, bold: true });
+      }
+    };
+
+    const flush = () => {
+      const sorted = sortPainterItems(items);
+      const emitAll = () => {
+        for (const it of sorted) {
+          if (it.kind === 'poly') {
+            const ptsStr = it.proj.map(p => `${p.sx.toFixed(1)},${p.sy.toFixed(1)}`).join(' ');
+            const stAttr = it.stroke && it.stroke !== 'none'
+              ? ` stroke="${it.stroke}" stroke-width="${it.strokeW}" stroke-linejoin="round"`
+              : ' stroke="none"';
+            self.els.push(`<polygon points="${ptsStr}" fill="${it.fill}" fill-opacity="${it.opacity.toFixed(2)}"${stAttr}/>`);
+            if (it.tint) {
+              const tintOp = Math.min(0.45, it.tint.alpha * it.opacity);
+              self.els.push(`<polygon points="${ptsStr}" fill="${it.tint.color}" fill-opacity="${tintOp.toFixed(3)}" stroke="none"/>`);
+            }
+          } else if (it.kind === 'line') {
+            const dashAttr = it.dash ? ` stroke-dasharray="${typeof it.dash === 'string' ? it.dash : '4,3'}"` : '';
+            const dx = it.p2.sx - it.p1.sx, dy = it.p2.sy - it.p1.sy;
+            const L = Math.hypot(dx, dy);
+            let x2 = it.p2.sx, y2 = it.p2.sy;
+            if (it.arrow && L > 6) {
+              const hl = 7, hw = 3.6;
+              const ux = dx / L, uy = dy / L;
+              const px = -uy, py = ux;
+              x2 = it.p2.sx - ux * hl;
+              y2 = it.p2.sy - uy * hl;
+              self.els.push(`<line x1="${it.p1.sx.toFixed(1)}" y1="${it.p1.sy.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${it.color}" stroke-width="${it.sw}" stroke-opacity="${it.opacity.toFixed(2)}" stroke-linecap="round"${dashAttr}/>`);
+              self.els.push(`<polygon points="${it.p2.sx.toFixed(1)},${it.p2.sy.toFixed(1)} ${(x2 + px * hw).toFixed(1)},${(y2 + py * hw).toFixed(1)} ${(x2 - px * hw).toFixed(1)},${(y2 - py * hw).toFixed(1)}" fill="${it.color}" fill-opacity="${it.opacity.toFixed(2)}"/>`);
+            } else {
+              self.els.push(`<line x1="${it.p1.sx.toFixed(1)}" y1="${it.p1.sy.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${it.color}" stroke-width="${it.sw}" stroke-opacity="${it.opacity.toFixed(2)}" stroke-linecap="round"${dashAttr}/>`);
+            }
+          } else if (it.kind === 'point') {
+            self.els.push(`<circle cx="${it.p.sx.toFixed(1)}" cy="${it.p.sy.toFixed(1)}" r="${it.r}" fill="${it.fill}" stroke="${it.stroke}" stroke-width="1.3"/>`);
+          }
+        }
+        for (const lb of labels) {
+          self.text(lb.x, lb.y, lb.text, { size: lb.size, color: lb.color, bold: lb.bold, track: false });
+        }
+      };
+      if (clip) self.clipRect(x, y, w, h, emitAll);
+      else emitAll();
+      items.length = 0;
+      labels.length = 0;
+      return new Box(x, y, w, h);
+    };
+
+    return { project, axes3D, wireframe, polygon3D, surfaceMesh, vector3D, point3D, flush };
   }
 
   render() {
