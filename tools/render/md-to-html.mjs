@@ -15,6 +15,7 @@ import { parseDocument, cleanMetadataText } from './md-parser.mjs';
 import { renderHtmlPage } from './html-template.mjs';
 import { buildBookNavScript } from './book-nav-runtime.mjs';
 import { getUiStrings } from './ui-locale.mjs';
+import { findInvalidSvgGeometry } from '../visual/svg-primitives.mjs';
 
 const GROUP_ORDER = ['Overview', 'Architecture', 'Guide', 'Concepts', 'Demos'];
 const GROUP_LABELS = {
@@ -74,6 +75,11 @@ function auditInteractiveDemo(rawHtml) {
   }
   if (/<canvas\b/i.test(rawHtml) && !/<(?:button|input|select)\b/i.test(rawHtml)) {
     warnings.push('interactive <canvas> demo missing step/play/parameter controls (<button>, <input>, or <select>)');
+  }
+  for (const sm of rawHtml.matchAll(/<svg\b[\s\S]*?<\/svg>/gi)) {
+    for (const bad of findInvalidSvgGeometry(sm[0])) {
+      warnings.push(`svg geometry lint: inline <svg> invalid non-finite SVG attribute (${bad})`);
+    }
   }
   return warnings;
 }

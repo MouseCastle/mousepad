@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatLangLabel, highlightLine } from '../tools/render/highlight.mjs';
-import { renderTex } from '../tools/render/tex-math.mjs';
+import { renderTex, findUnknownTexCommands } from '../tools/render/tex-math.mjs';
 import { renderTarget } from '../tools/render/md-to-html.mjs';
 import { SvgCanvas, PALETTE } from '../tools/visual/svg-primitives.mjs';
 
@@ -1885,6 +1885,110 @@ Both $v_{avg}$ and $T$ double, so $d$ quadruples.
       assert.ok(searchSrc.includes('$d = v_{avg} * T$'), 'search-index.js must preserve math asterisks');
       assert.ok(searchSrc.includes('$q^*$'), 'search-index.js must preserve $q^*$');
       assert.ok(searchSrc.includes('$A * B > 0$'), 'search-index.js must preserve $A * B > 0$');
+    });
+  });
+});
+
+describe('Suite 15: v0.4.3 Hotfix — Non-Finite SVG Geometry & TeX Symbols / --strict Guards', () => {
+  it('propBar() warns and emits 0 NaN when segment value is missing, non-finite, or negative', () => {
+    const c = new SvgCanvas(600, 180);
+    c.propBar(40, 60, 500, 36, [
+      { label: 'Missing value' },
+      { label: 'Finite', value: 50 }
+    ]);
+    const { svg, warnings } = c.render();
+    assert.ok(warnings.some(w => /propBar:.*invalid\/non-finite segment value at index 0/i.test(w)), `expected propBar warning, got: ${warnings.join('; ')}`);
+    assert.equal(svg.includes('NaN'), false, `SVG must not contain NaN:\n${svg}`);
+  });
+
+  it('axisFrame() supports hLines { y } and vLines { x } shorthands and warns without NaN on invalid entries', () => {
+    const okCanvas = new SvgCanvas(720, 360);
+    okCanvas.axisFrame(60, 40, 600, 260, {
+      xMin: 0, xMax: 20, yMin: 0, yMax: 100,
+      hLines: [{ y: 50, label: 'Half' }],
+      vLines: [{ x: 10, label: 'Mid' }]
+    });
+    const okOut = okCanvas.render();
+    assert.equal(okOut.warnings.length, 0, `expected 0 warnings, got: ${okOut.warnings.join('; ')}`);
+    assert.equal(okOut.svg.includes('NaN'), false, 'valid { y } / { x } lines must not emit NaN');
+
+    const badCanvas = new SvgCanvas(720, 360);
+    badCanvas.axisFrame(60, 40, 600, 260, {
+      xMin: 0, xMax: 20, yMin: 0, yMax: 100,
+      hLines: [{}],
+      vLines: [{ x: Number.NaN }]
+    });
+    const badOut = badCanvas.render();
+    assert.ok(badOut.warnings.some(w => /axisFrame: non-finite hLine value/i.test(w)), `expected hLine warning, got: ${badOut.warnings.join('; ')}`);
+    assert.ok(badOut.warnings.some(w => /axisFrame: non-finite vLine value/i.test(w)), `expected vLine warning, got: ${badOut.warnings.join('; ')}`);
+    assert.equal(badOut.svg.includes('NaN'), false, 'invalid hLines/vLines must be skipped without NaN');
+  });
+
+  it('SvgCanvas.render() catches injected NaN and Infinity geometry attributes', () => {
+    const c = new SvgCanvas(400, 200);
+    c.els.push('<rect x="10" y="20" width="NaN" height="30"/>');
+    c.els.push('<line x1="0" y1="Infinity" x2="100" y2="50"/>');
+    const { warnings } = c.render();
+    assert.ok(warnings.some(w => /invalid non-finite SVG attribute: width="NaN"/.test(w)), `expected width=NaN warning, got: ${warnings.join('; ')}`);
+    assert.ok(warnings.some(w => /invalid non-finite SVG attribute: y1="Infinity"/.test(w)), `expected y1=Infinity warning, got: ${warnings.join('; ')}`);
+  });
+
+  it('renderTex() renders \\mid, logic/set/delimiter symbols, and \\binom{n}{k} cleanly and reports unknown commands', () => {
+    const condProb = renderTex('P(O_3 \\mid C_1)');
+    assert.ok(condProb.includes('∣'), `expected ∣ in ${condProb}`);
+    assert.equal(condProb.includes('>mid<'), false, `\\mid must never leak literal mid: ${condProb}`);
+
+    const symbols = renderTex('A \\iff B \\implies x \\in \\emptyset \\land \\langle u, v \\rangle = \\binom{n}{k}');
+    assert.ok(symbols.includes('⇔'), 'expected \\iff -> ⇔');
+    assert.ok(symbols.includes('⇒'), 'expected \\implies -> ⇒');
+    assert.ok(symbols.includes('∅'), 'expected \\emptyset -> ∅');
+    assert.ok(symbols.includes('∧'), 'expected \\land -> ∧');
+    assert.ok(symbols.includes('⟨') && symbols.includes('⟩'), 'expected \\langle/\\rangle');
+    assert.ok(symbols.includes('class="m-binom"'), 'expected \\binom markup');
+    assert.deepEqual(findUnknownTexCommands('P(O_3 \\mid C_1) + \\binom{n}{k}'), []);
+    assert.deepEqual(findUnknownTexCommands('P(A \\definitelyUnknownCmd B)'), ['definitelyUnknownCmd']);
+  });
+
+  it('md-to-html.mjs --strict fails on non-finite SVG attributes and unknown TeX commands, and passes on valid \\mid + valid SVG', () => {
+    withTempDir('mousepad-strict-v043-', dir => {
+      // (a) Invalid local SVG containing width="NaN"
+      const badSvgPath = path.join(dir, 'bad.svg');
+      fs.writeFileSync(badSvgPath, '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect x="10" y="10" width="NaN" height="20"/></svg>', 'utf8');
+      const mdBadSvg = path.join(dir, 'bad-svg.md');
+      fs.writeFileSync(mdBadSvg, '# Bad SVG\n\n![Broken](./bad.svg)\n', 'utf8');
+      assert.throws(
+        () => renderTarget(mdBadSvg, path.join(dir, 'bad-svg.html'), { quiet: true, strict: true }),
+        /invalid non-finite SVG attribute.*width="NaN"/
+      );
+
+      // (a2) Invalid inline <svg> containing y1="NaN"
+      const mdInlineSvg = path.join(dir, 'inline-svg.md');
+      fs.writeFileSync(mdInlineSvg, '# Inline Bad SVG\n\n<svg width="100" height="100"><line x1="0" y1="NaN" x2="100" y2="NaN"/></svg>\n', 'utf8');
+      assert.throws(
+        () => renderTarget(mdInlineSvg, path.join(dir, 'inline-svg.html'), { quiet: true, strict: true }),
+        /invalid non-finite SVG attribute.*y1="NaN"/
+      );
+
+      // (b) Unsupported TeX macro
+      const mdBadTex = path.join(dir, 'bad-tex.md');
+      fs.writeFileSync(mdBadTex, '# Bad TeX\n\nFormula: $P(A \\definitelyUnknownCmd B)$\n', 'utf8');
+      assert.throws(
+        () => renderTarget(mdBadTex, path.join(dir, 'bad-tex.html'), { quiet: true, strict: true }),
+        /unknown TeX command: \\definitelyUnknownCmd/
+      );
+
+      // (c) Valid \mid + valid SVG passes --strict with 0 warnings
+      const goodSvgPath = path.join(dir, 'good.svg');
+      const c = new SvgCanvas(400, 140);
+      c.propBar(20, 40, 360, 30, [{ label: 'Stay', value: 1 }, { label: 'Switch', value: 2 }]);
+      fs.writeFileSync(goodSvgPath, c.render().svg, 'utf8');
+      const mdGood = path.join(dir, 'good.md');
+      fs.writeFileSync(mdGood, '# Monty Hall\n\nConditional probability: $P(O_3 \\mid C_1) = \\frac{1}{2}$ and $\\binom{3}{1} = 3$.\n\n![Valid bar](./good.svg)\n', 'utf8');
+      const res = renderTarget(mdGood, path.join(dir, 'good.html'), { quiet: true, strict: true });
+      assert.equal(res.warnings.length, 0);
+      const renderedHtml = fs.readFileSync(path.join(dir, 'good.html'), 'utf8');
+      assert.ok(renderedHtml.includes('∣'), 'rendered HTML must contain ∣ for \\mid');
+      assert.equal(renderedHtml.includes('>mid<'), false, 'rendered HTML must not leak literal mid');
     });
   });
 });

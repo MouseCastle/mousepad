@@ -9,6 +9,7 @@ import path from 'path';
 import { escHtml, formatLangLabel, highlightCode, highlightLine, renderCodeBlock, slugify } from './highlight.mjs';
 import { renderTex } from './tex-math.mjs';
 import { detectDocLang, getUiStrings } from './ui-locale.mjs';
+import { findInvalidSvgGeometry } from '../visual/svg-primitives.mjs';
 
 export function resolveDocKind(rawKind, relKey, ui = getUiStrings('ko')) {
   const k = ui.kinds;
@@ -443,6 +444,9 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   const brokenDocLinks = [];
   const forbiddenMarkers = [];
   const svgWarnings = [];
+  const svgGeometryWarnings = [];
+  const unknownTexCmds = new Set();
+  const texOpts = { onUnknownCmd: (cmd) => unknownTexCmds.add(cmd) };
 
   function countLooseAnimateMotions(svgText) {
     const tokenRe = /<g\b[^>]*>|<\/g>|<animateMotion\b/gi;
@@ -467,8 +471,8 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
     const mathSpans = [];
     let s = str.replace(/`([^`]+)`/g, (_, c) => `\x00CODE${codeSpans.push(c) - 1}\x00`);
     s = s.replace(/\\\$/g, '\x00DOLLAR\x00');
-    s = s.replace(/\$\$([^$\n]+?)\$\$/g, (_, tex) => `\x00MATH${mathSpans.push(renderTex(tex, true)) - 1}\x00`);
-    s = s.replace(/\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (_, tex) => `\x00MATH${mathSpans.push(renderTex(tex, false)) - 1}\x00`);
+    s = s.replace(/\$\$([^$\n]+?)\$\$/g, (_, tex) => `\x00MATH${mathSpans.push(renderTex(tex, true, texOpts)) - 1}\x00`);
+    s = s.replace(/\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (_, tex) => `\x00MATH${mathSpans.push(renderTex(tex, false, texOpts)) - 1}\x00`);
     s = escHtml(s);
 
     s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, rawLabel, target) => {
@@ -587,7 +591,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
       if (line.trim().startsWith('$$')) {
         const trimmed = line.trim();
         if (trimmed.length > 4 && trimmed.endsWith('$$')) {
-          out.push(renderTex(trimmed.slice(2, -2), true));
+          out.push(renderTex(trimmed.slice(2, -2), true, texOpts));
           i++;
           continue;
         }
@@ -601,7 +605,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
           if (endRest) buf.push(endRest);
           i++;
         }
-        out.push(renderTex(buf.join('\n'), true));
+        out.push(renderTex(buf.join('\n'), true, texOpts));
         continue;
       }
 
@@ -672,6 +676,9 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
           const loosePulses = countLooseAnimateMotions(mediaHtml);
           if (loosePulses >= 3) {
             svgWarnings.push(`${src}: ${loosePulses} independent <animateMotion> pulses detected; prefer flowWave() for multi-edge causal flow`);
+          }
+          for (const bad of findInvalidSvgGeometry(mediaHtml)) {
+            svgGeometryWarnings.push(`${src}: invalid non-finite SVG attribute (${bad})`);
           }
           for (const rm of mediaHtml.matchAll(/\bdata-ref=["']([^"']+)["']/g)) {
             const refId = rm[1].trim().replace(/^#/, '');
@@ -820,6 +827,14 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
     }
   }
 
+  // Audit inline <svg> blocks written directly in Markdown (outside fenced code blocks)
+  const mainNoCode = mainMd.replace(/```[\s\S]*?```/g, '');
+  for (const sm of mainNoCode.matchAll(/<svg\b[\s\S]*?<\/svg>/gi)) {
+    for (const bad of findInvalidSvgGeometry(sm[0])) {
+      svgGeometryWarnings.push(`inline <svg>: invalid non-finite SVG attribute (${bad})`);
+    }
+  }
+
   const unusedRefs = refOrder.filter(id => !usedRefs.has(id));
   const unusedTerms = Object.keys(terms).filter(id => !usedTerms.has(id));
   const diagnostics = {
@@ -829,7 +844,9 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
     unusedTerms,
     brokenDocLinks: [...new Set(brokenDocLinks)],
     forbiddenMarkers,
-    svgWarnings
+    svgWarnings,
+    svgGeometryWarnings: [...new Set(svgGeometryWarnings)],
+    unknownTexCommands: []
   };
   const warnings = [];
   for (const id of diagnostics.unresolvedRefs) warnings.push(`unresolved #${id} (missing definition under Reference Code)`);
@@ -839,6 +856,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   for (const p of diagnostics.brokenDocLinks) warnings.push(`broken relative .md link: ${p}`);
   for (const m of diagnostics.forbiddenMarkers) warnings.push(`quality gate marker: ${m}`);
   for (const sw of diagnostics.svgWarnings) warnings.push(`svg animation lint: ${sw}`);
+  for (const sg of diagnostics.svgGeometryWarnings) warnings.push(`svg geometry lint: ${sg}`);
 
   const printRefsHtml = Object.values(refs).map(r =>
     `<section class="print-ref-item">
@@ -854,8 +872,11 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   }
 
   const printTermsHtml = Object.values(terms)
-    .map(t => `<li><strong>${escHtml(t.term)}</strong>: ${renderInline(t.def)}</li>`)
+    .map(t => `<li><strong>${escHtml(t.term)}</strong>: ${t.defHtml}</li>`)
     .join('\n');
+
+  diagnostics.unknownTexCommands = [...unknownTexCmds];
+  for (const cmd of diagnostics.unknownTexCommands) warnings.push(`unknown TeX command: \\${cmd}`);
 
   const appendixHtml = (printRefsHtml || printTermsHtml)
     ? `<section class="print-appendix">

@@ -754,10 +754,35 @@ export class SvgCanvas {
 
   /** Horizontal proportional segmented bar (for latency, memory, cost breakdowns). */
   propBar(x, y, w, h, segments, { rx = 5, size = 11 } = {}) {
-    const total = segments.reduce((acc, s) => acc + s.value, 0) || 1;
+    if (!Array.isArray(segments) || segments.length === 0) {
+      this.warnings.push('propBar: empty or invalid segments list');
+      return new Box(x, y, w, h);
+    }
+    if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) {
+      this.warnings.push('propBar: invalid/non-finite bar dimensions');
+      return new Box(x, y, w, h);
+    }
+    let hasInvalid = false;
+    const values = [];
+    segments.forEach((seg, idx) => {
+      const raw = seg && seg.value;
+      const v = (raw === undefined || raw === null || raw === '') ? NaN : Number(raw);
+      if (!Number.isFinite(v) || v < 0) {
+        this.warnings.push(`propBar: invalid/non-finite segment value at index ${idx}`);
+        hasInvalid = true;
+      } else {
+        values.push(v);
+      }
+    });
+    if (hasInvalid) return new Box(x, y, w, h);
+    const total = values.reduce((acc, v) => acc + v, 0);
+    if (!Number.isFinite(total) || total <= 0) {
+      this.warnings.push('propBar: segment values sum to non-positive total');
+      return new Box(x, y, w, h);
+    }
     let cx = x;
     segments.forEach((seg, idx) => {
-      const sw = (seg.value / total) * w;
+      const sw = (values[idx] / total) * w;
       const fill = seg.fill || PALETTE.blueFill;
       const edge = seg.edge || PALETTE.blueEdge;
       const color = seg.color || PALETTE.ink;
@@ -1829,7 +1854,13 @@ export class SvgCanvas {
 
     // Optional threshold reference lines
     for (const hl of (hLines || [])) {
-      const gy = mapY(hl.value);
+      const rawVal = hl ? (hl.value ?? hl.y) : undefined;
+      const numVal = (rawVal === undefined || rawVal === null || rawVal === '') ? NaN : Number(rawVal);
+      const gy = Number.isFinite(numVal) ? mapY(numVal) : NaN;
+      if (!Number.isFinite(numVal) || !Number.isFinite(gy)) {
+        this.warnings.push('axisFrame: non-finite hLine value');
+        continue;
+      }
       const col = hl.color || PALETTE.orange;
       this.line(px, gy, px + pw, gy, { color: col, w: 1.3, dash: hl.dash !== false ? '5,4' : false, track: false });
       if (hl.label) {
@@ -1837,7 +1868,13 @@ export class SvgCanvas {
       }
     }
     for (const vl of (vLines || [])) {
-      const gx = mapX(vl.value);
+      const rawVal = vl ? (vl.value ?? vl.x) : undefined;
+      const numVal = (rawVal === undefined || rawVal === null || rawVal === '') ? NaN : Number(rawVal);
+      const gx = Number.isFinite(numVal) ? mapX(numVal) : NaN;
+      if (!Number.isFinite(numVal) || !Number.isFinite(gx)) {
+        this.warnings.push('axisFrame: non-finite vLine value');
+        continue;
+      }
       const col = vl.color || PALETTE.teal;
       this.line(gx, py, gx, py + ph, { color: col, w: 1.3, dash: vl.dash !== false ? '5,4' : false, track: false });
       if (vl.label) {
@@ -2368,6 +2405,33 @@ export class SvgCanvas {
       `<rect x="0.5" y="0.5" width="${this.W - 1}" height="${this.H - 1}" fill="none" stroke="${PALETTE.hair}" rx="10"/>` +
       this.els.join('') +
       `</svg>\n`;
+    for (const bad of findInvalidSvgGeometry(svg)) {
+      this.warnings.push(`invalid non-finite SVG attribute: ${bad}`);
+    }
     return { svg, warnings: this.warnings.slice() };
   }
+}
+
+const SVG_GEOM_ATTR_RE = /\b(x|y|width|height|x1|y1|x2|y2|cx|cy|r|rx|ry|d|points|viewBox|transform)\s*=\s*(["'])([^"']*)\2/g;
+const NON_FINITE_TOKEN_RE = /\b(?:NaN|Infinity|undefined)\b/;
+
+/**
+ * Scan an SVG string for geometry/transform attributes containing NaN, Infinity, or undefined.
+ * Returns deduplicated `attr="value"` snippets (capped cleanly at `limit`).
+ */
+export function findInvalidSvgGeometry(svgText, limit = 10) {
+  if (!svgText || typeof svgText !== 'string') return [];
+  const found = [];
+  const seen = new Set();
+  for (const m of svgText.matchAll(SVG_GEOM_ATTR_RE)) {
+    const attr = m[1];
+    const val = m[3];
+    if (!NON_FINITE_TOKEN_RE.test(val)) continue;
+    const snippet = `${attr}="${val.length > 48 ? `${val.slice(0, 45)}...` : val}"`;
+    if (seen.has(snippet)) continue;
+    seen.add(snippet);
+    found.push(snippet);
+    if (found.length >= limit) break;
+  }
+  return found;
 }

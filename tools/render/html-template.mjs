@@ -371,6 +371,24 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   }
   .m-num { padding: 0 4px 2px; border-bottom: 1.2px solid currentColor; }
   .m-den { padding: 2px 4px 0; }
+  .m-binom {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    margin: 0 0.14em;
+    gap: 1px;
+  }
+  .m-binom > .m-delim { font-size: 1.65em; line-height: 1; font-weight: 300; }
+  .m-binom-stack {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.12;
+    font-size: 0.88em;
+    padding: 0 2px;
+  }
+  .m-binom-top { padding-bottom: 1px; }
+  .m-binom-bot { padding-top: 1px; }
   .m-sqrt-wrap {
     position: relative;
     display: inline-block;
