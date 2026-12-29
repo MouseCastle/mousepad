@@ -6,20 +6,24 @@ Single Source of Truth (SSOT) for AI agents and human readers (Codex, Claude Cod
 
 ## 1. Execution Protocol
 
-Before authoring a document, follow this order:
+Before authoring a document, follow this streamlined order:
 
-1. **Classify & scope**:
+1. **Classify, scope & check handoff**:
    - Route the topic across the 3 pillars (`General Study`, `General Engineering`, `SW Engineering` — optional domain) + cross-cutting `Visualization` (multi-pillar allowed).
    - Infer reader level (Tiers 1–3) directly from prompt vocabulary/granularity without asking (`rules/00-core.md` §2).
-   - Judge scope (single doc vs multi-doc split vs incremental book chain — `rules/00-core.md` §5), output format (`.md` + `.html` vs standalone `<canvas>` vs hybrid — §4), and output language (`ko`/`en`).
-2. **Load core & language rules**: Read [`rules/00-core.md`](./rules/00-core.md) and the matching copy-editing rule ([`rules/language/ko.md`](./rules/language/ko.md) or [`rules/language/en.md`](./rules/language/en.md)).
-3. **Load matching category & pattern rules**: Load only the needed category rules (`rules/categories/`) and composable patterns ([`rules/patterns/core.md`](./rules/patterns/core.md) + category pattern). Vary patterns across chapters so documents never feel templated. (`templates/` are optional skeletons.)
-4. **Use built-in visual & render tools**: When diagrams, interactive explorers, or offline HTML clarify the explanation, consult [`rules/categories/visualization.md`](./rules/categories/visualization.md) and compose with `tools/visual/svg-primitives.mjs`, `tools/visual/canvas-primitives.js`, and `tools/render/md-to-html.mjs`.
-5. **Self-verify**: Run `md-to-html.mjs --strict` to verify internal document integrity (links, local anchors, glossary definitions, SVGs, offline demos), review against [`checklists/quality-gate.md`](./checklists/quality-gate.md) and the language copy-editing guide, and visually inspect rendered SVG/HTML output whenever a browser or screenshot tool is available.
+   - Judge scope (single topic-slug doc vs multi-doc split vs incremental book chain — `rules/00-core.md` §5), output format (`.md` + `.html` vs standalone `<canvas>` vs hybrid — §4), and output language (`ko`/`en`).
+   - If the user pastes a `<!-- mousepad-handoff/1 -->` block, read `llms.txt` (if present) and the referenced chapter `.md`, skip re-explaining `Got it` items, resolve `Fuzzy` items first, and attach the new child chapter with `parent` + typed `relation` (`breaks` / `generalizes` / `deepens` / `applies`).
+2. **Single-Turn Parallel Rule Load**: Load only the needed rules **in parallel in one turn**—[`rules/00-core.md`](./rules/00-core.md) + matching copy-editing rule ([`rules/language/ko.md`](./rules/language/ko.md) or [`rules/language/en.md`](./rules/language/en.md)) + matching category/pattern rules (`rules/categories/`, [`rules/patterns/core.md`](./rules/patterns/core.md)) + only the matching visual sub-guide from [`rules/categories/visualization.md`](./rules/categories/visualization.md) when visuals are planned. Vary patterns across chapters; `templates/` are optional.
+3. **API Quick-Reference First & Single Batch SVG Script**:
+   - Rely on the Quick-Reference tables and examples in `rules/visualization/*.md`; do **not** sequentially read all of `tools/visual/svg-primitives.mjs` or `tools/visual/canvas-primitives.js`—inspect a specific function only when needed.
+   - When authoring multiple SVGs for one document, generate all of them in **one temporary batch script** and inspect all `render().warnings` together before cleanup.
+4. **Tiered Self-Verify**:
+   - Run `node tools/render/md-to-html.mjs <input.md|dir> --strict` (optionally add `--pedagogy` for learning-chapter completeness checks) and review against [`checklists/quality-gate.md`](./checklists/quality-gate.md).
+   - Standard 2D/prose chapters pass once `SvgCanvas.render().warnings.length === 0` and `--strict` pass; reserve browser Light/Dark screenshot inspection for dense multi-panel diagrams, 3D projections (`scene3D`), or newly authored interactive `<canvas>` demos.
 
 ### First-Run Smoke Check
 - If `mousepad` was auto-loaded without a concrete topic yet (or the user asked to verify installation), briefly offer a 1-shot Monty Hall Hello World guide + convergence simulator and run it only after confirmation.
-- If the user already specified a concrete topic, skip this prompt and start Steps 1–5 immediately.
+- If the user already specified a concrete topic, skip this prompt and start Steps 1–4 immediately.
 
 ## 2. Routing Table (3 Pillars + Cross-Cutting Visualization)
 

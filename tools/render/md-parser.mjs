@@ -81,6 +81,30 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   let conclusion = '';
   let openQuestion = '';
   let isRoot = false;
+  let relation = null;
+
+  const parseLearningRelation = (rawVal) => {
+    if (!rawVal) return null;
+    const cleaned = cleanMetadataText(String(rawVal)).trim();
+    if (!cleaned) return null;
+    let head = cleaned;
+    let note = '';
+    const sepM = cleaned.match(/^([^—–:\-(]+?)\s*(?:[—–:]|\s-\s|\()\s*(.+)$/);
+    if (sepM) {
+      head = sepM[1].trim();
+      note = sepM[2].trim();
+      if (cleaned.includes('(') && note.endsWith(')')) note = note.slice(0, -1).trim();
+    }
+    const norm = head.toLowerCase().replace(/`/g, '').replace(/\s+/g, ' ').trim();
+    const compact = norm.replace(/[\s_-]+/g, '');
+    let kind = null;
+    if (/^(?:breaks|breaksassumption|counterexample|가정깨기|반례)$/.test(compact)) kind = 'breaks';
+    else if (/^(?:generalizes|generalize|extends|일반화|확장)$/.test(compact)) kind = 'generalizes';
+    else if (/^(?:deepens|deepen|derivation|심화|유도)$/.test(compact)) kind = 'deepens';
+    else if (/^(?:applies|apply|application|적용|응용)$/.test(compact)) kind = 'applies';
+    if (!kind) return null;
+    return { kind, note };
+  };
 
   const fmMatch = rawMd.match(/^---\n([\s\S]*?)\n---\n?/);
   if (fmMatch) {
@@ -95,6 +119,8 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
     }
     const rm = fm.match(/^root\s*:\s*['"]?(true|yes|1)['"]?\s*$/mi);
     if (rm) isRoot = true;
+    const relm = fm.match(/^(?:relation|branch)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
+    if (relm) relation = parseLearningRelation(relm[1]);
     const im = fm.match(/^(?:intent|question|purpose)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
     if (im) intent = im[1].trim();
     const km = fm.match(/^(?:kind|type)\s*:\s*['"]?(.+?)['"]?\s*$/mi);
@@ -122,6 +148,10 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
   if (!isRoot) {
     const rootBullet = headerSlice.match(/^[-*]\s*\*\*(?:루트\s*문서|Root)\*\*\s*:\s*`?(true|yes|1)`?\s*$/mi);
     if (rootBullet) isRoot = true;
+  }
+  if (!relation) {
+    const relBullet = headerSlice.match(/^[-*]\s*\*\*(?:연결\s*성격|분기\s*성격|학습\s*관계|Relation|Branch)\*\*\s*:\s*(.+)$/mi);
+    if (relBullet) relation = parseLearningRelation(relBullet[1]);
   }
   if (!parentRelHtml) {
     const parentBullet = headerSlice.match(/^[-*]\s*\*\*(?:상위\s*문서|상위\s*장|부모\s*문서|Parent)\*\*\s*:\s*\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)/mi);
@@ -177,7 +207,7 @@ function extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang = nu
 
   const lang = detectDocLang(rawMd, explicitLang || fmLang);
   const ui = getUiStrings(lang);
-  return { rawMd, parentRelHtml, isRoot, intent, devLoop, contrast, notation, assumptions, conclusion, openQuestion, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
+  return { rawMd, parentRelHtml, isRoot, relation, intent, devLoop, contrast, notation, assumptions, conclusion, openQuestion, kind: resolveDocKind(rawKind, relKey, ui), lang, ui };
 }
 
 function parseTableRow(r) {
@@ -335,7 +365,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
   const docDir = path.dirname(absPath);
   const rawMdOrig = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
   const {
-    rawMd, parentRelHtml, isRoot, intent, devLoop, contrast,
+    rawMd, parentRelHtml, isRoot, relation, intent, devLoop, contrast,
     notation, assumptions, conclusion, openQuestion, kind: docKind, lang: docLang, ui
   } = extractHeaderMeta(rawMdOrig, docDir, rootDir, relKey, explicitLang);
 
@@ -553,12 +583,26 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
       if (!line.trim() || /^<a\s+id="[^"]+"><\/a>\s*$/.test(line.trim())) { i++; continue; }
       if (/^---+\s*$/.test(line.trim())) { out.push('<hr class="section-rule"/>'); i++; continue; }
 
-      if (/^<details(?:\s+open)?>\s*$/i.test(line.trim())) {
-        const isOpen = /\bopen\b/i.test(line.trim());
+      const detailsOpenM = line.trim().match(/^<details(?:\s+open)?>([\s\S]*)$/i);
+      if (detailsOpenM) {
+        const openTag = line.trim().slice(0, line.trim().indexOf('>') + 1);
+        const isOpen = /\bopen\b/i.test(openTag);
+        const restAfterOpen = detailsOpenM[1];
         const buf = [];
-        i++;
-        while (i < lines.length && !/^<\/details>\s*$/i.test(lines[i].trim())) { buf.push(lines[i]); i++; }
-        if (i < lines.length) i++;
+        const inlineCloseIdx = restAfterOpen.search(/<\/details>\s*$/i);
+        if (inlineCloseIdx !== -1) {
+          buf.push(restAfterOpen.slice(0, inlineCloseIdx));
+          i++;
+        } else {
+          if (restAfterOpen.trim()) buf.push(restAfterOpen);
+          i++;
+          while (i < lines.length && !/<\/details>\s*$/i.test(lines[i].trim())) { buf.push(lines[i]); i++; }
+          if (i < lines.length) {
+            const beforeClose = lines[i].replace(/<\/details>\s*$/i, '');
+            if (beforeClose.trim()) buf.push(beforeClose);
+            i++;
+          }
+        }
         const rawInner = buf.join('\n').trim();
         let summaryText = ui.deepDiveDefault;
         let bodyText = rawInner;
@@ -807,6 +851,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
         i++;
       }
       if (p.length) out.push(`<p>${renderInline(p.join(' '))}</p>`);
+      else i++;
     }
     return out.join('\n');
   }
@@ -894,7 +939,7 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
 
   return {
     absPath, htmlPath, relKey, group, title: docTitle,
-    parentRelHtml, isRoot, intent, devLoop, contrast, notation, assumptions, conclusion, openQuestion, kind: docKind, lang: docLang, rawMd: rawMdOrig,
+    parentRelHtml, isRoot, relation, intent, devLoop, contrast, notation, assumptions, conclusion, openQuestion, kind: docKind, lang: docLang, rawMd: rawMdOrig,
     toc, predicts, figures, relatedDocs, mainHtml, appendixHtml, refs, refOrder, terms, diagnostics, warnings
   };
 }

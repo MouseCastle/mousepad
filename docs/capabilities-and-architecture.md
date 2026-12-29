@@ -36,16 +36,17 @@ Zero-dependency client-side helpers for standalone offline HTML demos:
   - `file:///`-safe `search-index.js` powering `Ctrl/Cmd+K` Book Omnibox
   - Inherited book-wide `#term-*` glossary resolution across parent and sibling chapters
   - Automatic `demos/*.html` `[Interactive]` tree indexing
-  - Enriched `llms.txt` handoff index: book outline, clickable chapter `Sections`, embedded `Figures`, cross-document `Related` links, optional `Notation`, `Assumptions`, `Conclusion` (direct section links for multi-line conclusion sections; verbatim preservation for explicit single-line metadata), `Open Question`, and canonical glossary — preserving mathematical operators, asterisks, superscripts, inline code, and Unicode symbols verbatim.
-- **`--strict` internal integrity validation**: Checks **document-internal integrity only** — broken `#ref-*`, `#term-*`, SVG `data-ref`, or relative `.md` links; unused local definitions; unfinished placeholder markers; scattered `flowPulse()` calls; and `demos/*.html` offline CDN, theme, or control issues. External source repositories or external file freshness are never required.
+  - Enriched `llms.txt` handoff index: book outline, typed learning branch edges (`breaks` / `generalizes` / `deepens` / `applies` + `## Assumption & Learning Branches`), clickable chapter `Sections`, embedded `Figures`, cross-document `Related` links, optional `Notation`, `Assumptions`, `Conclusion` (direct section links for multi-line conclusion sections; verbatim preservation for explicit single-line metadata), `Open Question`, and canonical glossary — preserving mathematical operators, asterisks, superscripts, inline code, and Unicode symbols verbatim.
+- **`--strict` & optional `--pedagogy` validation**: `--strict` checks **document-internal integrity only** — broken `#ref-*`, `#term-*`, SVG `data-ref`, or relative `.md` links; non-finite SVG attributes (`NaN`/`Infinity`/`undefined`); unknown TeX commands; unused local definitions; unfinished placeholder markers; scattered `flowPulse()` calls; and `demos/*.html` offline CDN, theme, or control issues. Optional `--pedagogy` audits learning chapters for explicit assumptions, conclusion, active-recall `Predict` cards, and continuity cues while automatically exempting `reference`/`recipe` docs.
 
 ---
 
-## 3. Active Retention Layer (Zero LMS Bloat)
+## 3. Active Retention & Continuous Learning Loop (Zero LMS Bloat)
 
 - Pure-Markdown `<details><summary>Predict: ...</summary>` (or `예측: ...`) blocks upgrade into calm predict-before-reveal cards (`Got it` / `Fuzzy` with timestamps stored locally in `localStorage`).
+- **1-Click `Continue Learning` (`mousepad-handoff/1`)**: Copies a structured continuation prompt carrying `Got it` (mastered), `Fuzzy` (needs clarity), `Unanswered` predicts, chapter assumptions/conclusions/open questions, and `llms.txt` pointer so the next agent session resumes without repeating mastered material.
 - 3-track follow-up prompt cards (Deep Dive, Extension, Retrieval / Break-It).
-- Book Navigator `Recall Queue` (`Fuzzy` → `Unanswered` → `7d+ review`), book-wide `Copy Fuzzy Review Prompt`, and portable `Export / Import Progress (.json)`.
+- Book Navigator `Recall Queue` (`Fuzzy` → `Unanswered` → `7d+ review`), typed branch badges (`breaks` / `generalizes` / `deepens` / `applies`), book-wide `Copy Fuzzy Review Prompt`, and portable `Export / Import Progress (.json)`.
 
 ---
 

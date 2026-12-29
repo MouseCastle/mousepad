@@ -391,6 +391,15 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         .bn-kind.is-recipe { color: var(--teal); background: var(--teal-fill); border-color: rgba(15,118,110,0.24); }
         .bn-kind.is-reference { color: var(--sub); background: var(--bg-soft); border-color: var(--border); }
         .bn-kind.is-analysis { color: var(--navy); background: var(--bg-soft); border-color: var(--border); }
+        .bn-rel {
+          display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px;
+          font-size: 9.5px; font-weight: 700; font-family: var(--mono); letter-spacing: 0.01em;
+          border: 1px solid var(--border); color: var(--sub); background: var(--bg-soft);
+        }
+        .bn-rel.is-breaks { color: var(--orange); background: var(--orange-fill); border-color: var(--orange-edge); }
+        .bn-rel.is-generalizes { color: var(--teal); background: var(--teal-fill); border-color: var(--teal-edge); }
+        .bn-rel.is-deepens { color: var(--plum); background: var(--plum-fill); border-color: var(--plum-edge); }
+        .bn-rel.is-applies { color: var(--blue); background: var(--blue-fill); border-color: var(--blue-edge); }
         .bn-st {
           font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px;
           flex-shrink: 0;
@@ -1189,6 +1198,11 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
         const kindPill = node.kindLabel
           ? '<span class="bn-kind is-' + esc(node.kind || 'concept') + '">' + esc(node.kindLabel) + '</span>'
           : '';
+        const relPill = (node.relation && node.relation.kind)
+          ? '<span class="bn-rel is-' + esc(node.relation.kind) + '"' +
+            (node.relation.note ? ' title="' + esc(node.relation.note) + '"' : '') + '>' +
+            esc(node.relation.kind) + '</span>'
+          : '';
         const fCount = fuzzyCounts.get(node.id) || 0;
         const fuzzyPill = fCount > 0
           ? '<span class="bn-fuzzy-dot" title="' + esc(U.fuzzyBadgePrefix + fCount) + '">● ' + fCount + '</span>'
@@ -1203,6 +1217,7 @@ window.__MOUSEPAD_NAV__ = ${safeManifest};
               '<span class="bn-node-badges">' +
                 '<span class="bn-num">' + esc(node.num || '') + (isCur ? esc(U.currentTag) : '') + '</span>' +
                 kindPill +
+                relPill +
                 fuzzyPill +
               '</span>' +
               '<span class="bn-st is-' + st + '">' + statusGlyph(st) + ' ' + statusLabel(st) + '</span>' +

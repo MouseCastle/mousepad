@@ -8,7 +8,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatLangLabel, highlightLine } from '../tools/render/highlight.mjs';
 import { renderTex, findUnknownTexCommands } from '../tools/render/tex-math.mjs';
-import { renderTarget } from '../tools/render/md-to-html.mjs';
+import { renderTarget, auditPedagogicalCompleteness } from '../tools/render/md-to-html.mjs';
+import { buildLearnerHandoffPrompt } from '../tools/render/html-template.mjs';
 import { SvgCanvas, PALETTE } from '../tools/visual/svg-primitives.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2120,6 +2121,169 @@ describe('Suite 16: v0.5.0-a Phase 1 — Topic-Slug Roots, Modular Visualization
     assert.equal(view.yaw, 30);
     assert.equal(view.pitch, 20);
     ctrl.destroy();
+  });
+});
+
+describe('Suite 17: v0.5.0-b Phase 2 — Learning Branch Edges, Learner State Handoff & --pedagogy Audit', () => {
+  it('parses typed learning relations (YAML + ko/en bullets), indexes llms.txt branches, and exposes relation in nav.js', () => {
+    withTempDir('mousepad-rel-v050b-', dir => {
+      fs.writeFileSync(path.join(dir, 'monty-hall.md'), '# Monty Hall\n\n- **Assumptions**: Host knows where the car is.\n\nRoot doc.\n', 'utf8');
+      fs.mkdirSync(path.join(dir, 'branches'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'branches', 'ignorant-host.md'),
+        '# 무지한 진행자\n\n- **상위 문서**: [Monty Hall](../monty-hall.md)\n- **연결 성격**: 가정 깨기 — 진행자가 답을 모르고 문을 여는 경우\n\n본문.\n',
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(dir, 'branches', 'n-doors.md'),
+        '---\nparent: ../monty-hall.md\nrelation: generalizes — N개의 문으로 일반화\n---\n# N-Door Generalization\n\nBody.\n',
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(dir, 'branches', 'bayes-proof.md'),
+        '# Bayes Proof\n\n- **Parent**: [Monty Hall](../monty-hall.md)\n- **Relation**: deepens — 조건부 확률 유도\n\nBody.\n',
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(dir, 'branches', 'ab-testing.md'),
+        '---\nparent: ../monty-hall.md\nbranch: applies (online A/B stopping)\n---\n# A/B Testing\n\nBody.\n',
+        'utf8'
+      );
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true });
+      const nodeById = id => res.manifest.nodes.find(n => n.id === id);
+      assert.deepEqual(nodeById('branches/ignorant-host.html').relation, {
+        kind: 'breaks',
+        note: '진행자가 답을 모르고 문을 여는 경우'
+      });
+      assert.deepEqual(nodeById('branches/n-doors.html').relation, {
+        kind: 'generalizes',
+        note: 'N개의 문으로 일반화'
+      });
+      assert.deepEqual(nodeById('branches/bayes-proof.html').relation, {
+        kind: 'deepens',
+        note: '조건부 확률 유도'
+      });
+      assert.deepEqual(nodeById('branches/ab-testing.html').relation, {
+        kind: 'applies',
+        note: 'online A/B stopping'
+      });
+
+      const llms = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.ok(llms.includes('- Relation: `breaks` (from [Monty Hall](./monty-hall.md)) — 진행자가 답을 모르고 문을 여는 경우'));
+      assert.ok(llms.includes('## Assumption & Learning Branches'));
+      assert.ok(llms.includes('- [Monty Hall](./monty-hall.md) --[breaks]--> [무지한 진행자](./branches/ignorant-host.md): 진행자가 답을 모르고 문을 여는 경우'));
+      assert.ok(llms.includes('- [Monty Hall](./monty-hall.md) --[generalizes]--> [N-Door Generalization](./branches/n-doors.md): N개의 문으로 일반화'));
+      assert.ok(llms.includes('- [Monty Hall](./monty-hall.md) --[deepens]--> [Bayes Proof](./branches/bayes-proof.md): 조건부 확률 유도'));
+      assert.ok(llms.includes('- [Monty Hall](./monty-hall.md) --[applies]--> [A/B Testing](./branches/ab-testing.md): online A/B stopping'));
+
+      const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
+      assert.ok(navJs.includes('bn-rel is-'));
+      new vm.Script(navJs);
+    });
+  });
+
+  it('builds deterministic mousepad-handoff/1 prompts and embeds copyHandoffBtn + DOC_META continuation fields in ko/en HTML', () => {
+    const prompt = buildLearnerHandoffPrompt({
+      relHtml: 'monty-hall.html',
+      relMd: 'monty-hall.md',
+      title: 'Monty Hall',
+      multiPage: true,
+      assumptions: 'Host knows the car location.',
+      conclusion: 'Switching doubles the win probability to 2/3.',
+      openQuestion: 'What if the host picks randomly?',
+      predicts: [
+        { id: 'p1', question: 'Why is stay 1/3?' },
+        { id: 'p2', question: 'Why does host knowledge concentrate 2/3?' },
+        { id: 'p3', question: 'What happens with 100 doors?' }
+      ]
+    }, {
+      'monty-hall.html': {
+        p1: { status: 'gotit', q: 'Why is stay 1/3?' },
+        p2: { status: 'fuzzy', q: 'Why does host knowledge concentrate 2/3?' }
+      }
+    });
+    assert.ok(prompt.startsWith('<!-- mousepad-handoff/1 -->'));
+    assert.ok(prompt.includes('- **Chapter**: `monty-hall.md` (Monty Hall)'));
+    assert.ok(prompt.includes('- **Book Index**: `llms.txt`'));
+    assert.ok(prompt.includes('- **Assumptions**: Host knows the car location.'));
+    assert.ok(prompt.includes('- **Conclusion**: Switching doubles the win probability to 2/3.'));
+    assert.ok(prompt.includes('- **Mastered (Got it — skip re-explaining)**: "Why is stay 1/3?"'));
+    assert.ok(prompt.includes('- **Needs Clarity (Fuzzy — resolve first)**: "Why does host knowledge concentrate 2/3?"'));
+    assert.ok(prompt.includes('- **Unanswered Predicts**: "What happens with 100 doors?"'));
+    assert.ok(prompt.includes('- **Open Question**: What if the host picks randomly?'));
+    assert.ok(prompt.includes('parent: ./monty-hall.md'));
+
+    withTempDir('mousepad-handoff-html-', dir => {
+      const enMd = path.join(dir, 'monty.md');
+      fs.writeFileSync(
+        enMd,
+        '# Monty Hall\n\n- **Assumptions**: Host knows.\n- **Conclusion**: Switch wins 2/3.\n- **Open Question**: Ignorant host?\n\n<details><summary>Predict: Does switching help?</summary>\n\nYes.\n\n</details>\n',
+        'utf8'
+      );
+      const koMd = path.join(dir, 'monty-ko.md');
+      fs.writeFileSync(koMd, '# 몬티홀 문제\n\n- **가정**: 진행자가 답을 안다.\n\n설명 본문입니다.\n', 'utf8');
+
+      renderTarget(enMd, path.join(dir, 'monty.html'), { quiet: true, strict: true, lang: 'en' });
+      renderTarget(koMd, path.join(dir, 'monty-ko.html'), { quiet: true, strict: true, lang: 'ko' });
+
+      const enHtml = fs.readFileSync(path.join(dir, 'monty.html'), 'utf8');
+      assert.ok(enHtml.includes('id="copyHandoffBtn"'));
+      assert.ok(enHtml.includes('Continue Learning'));
+      assert.ok(enHtml.includes('id="copyReviewBtn"'), 'existing copyReviewBtn must remain intact');
+      assert.ok(enHtml.includes('"assumptions":"Host knows."'));
+      assert.ok(enHtml.includes('"openQuestion":"Ignorant host?"'));
+      checkInlineScripts(enHtml);
+
+      const koHtml = fs.readFileSync(path.join(dir, 'monty-ko.html'), 'utf8');
+      assert.ok(koHtml.includes('id="copyHandoffBtn"'));
+      assert.ok(koHtml.includes('다음 학습 이어가기'));
+      checkInlineScripts(koHtml);
+    });
+  });
+
+  it('supports optional --pedagogy audit, exempts reference/recipe docs, and leaves plain --strict unchanged', () => {
+    withTempDir('mousepad-pedagogy-', dir => {
+      const bareStudy = path.join(dir, 'bare-concept.md');
+      fs.writeFileSync(bareStudy, '# Bare Concept\n\nJust a short explanation without anchors.\n', 'utf8');
+
+      // Plain --strict passes with 0 warnings
+      const plainStrict = renderTarget(bareStudy, path.join(dir, 'bare-concept.html'), { quiet: true, strict: true });
+      assert.equal(plainStrict.warnings.length, 0);
+
+      // --pedagogy (non-strict) reports 4 advisory warnings
+      const pedOnly = renderTarget(bareStudy, path.join(dir, 'bare-concept.html'), { quiet: true, pedagogy: true });
+      assert.equal(pedOnly.warnings.length, 4, `expected 4 pedagogy warnings, got: ${pedOnly.warnings.join('; ')}`);
+
+      // --strict --pedagogy fails cleanly via CLI
+      const cliFail = spawnSync(
+        process.execPath,
+        [path.join(REPO_ROOT, 'tools', 'render', 'md-to-html.mjs'), bareStudy, '--strict', '--pedagogy'],
+        { encoding: 'utf8' }
+      );
+      assert.notEqual(cliFail.status, 0);
+      assert.match(cliFail.stderr, /pedagogy: missing/);
+
+      // Complete learning chapter passes --strict --pedagogy with 0 warnings
+      const fullStudy = path.join(dir, 'full-concept.md');
+      fs.writeFileSync(
+        fullStudy,
+        '# Full Concept\n\n- **Assumptions**: Constant acceleration.\n- **Conclusion**: Stopping distance scales with $v^2$.\n- **Open Question**: How does reaction time shift the curve?\n\n<details><summary>Predict: What happens if speed doubles?</summary>\n\nBraking distance quadruples.\n\n</details>\n',
+        'utf8'
+      );
+      const fullRes = renderTarget(fullStudy, path.join(dir, 'full-concept.html'), { quiet: true, strict: true, pedagogy: true });
+      assert.equal(fullRes.warnings.length, 0);
+
+      // Pure reference and recipe docs are automatically exempt from --pedagogy
+      const refDoc = path.join(dir, 'api-reference.md');
+      fs.writeFileSync(refDoc, '# API Reference\n\n- **Kind**: reference\n\nFunction signatures.\n', 'utf8');
+      const recipeDoc = path.join(dir, 'setup-recipe.md');
+      fs.writeFileSync(recipeDoc, '# Setup Recipe\n\n- **Kind**: recipe\n\nStep 1, Step 2.\n', 'utf8');
+      assert.equal(renderTarget(refDoc, path.join(dir, 'api-reference.html'), { quiet: true, strict: true, pedagogy: true }).warnings.length, 0);
+      assert.equal(renderTarget(recipeDoc, path.join(dir, 'setup-recipe.html'), { quiet: true, strict: true, pedagogy: true }).warnings.length, 0);
+      assert.deepEqual(auditPedagogicalCompleteness({ kind: { code: 'reference' } }), []);
+      assert.deepEqual(auditPedagogicalCompleteness({ kind: { code: 'recipe' } }), []);
+    });
   });
 });
 

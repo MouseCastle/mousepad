@@ -5,6 +5,67 @@ import { escHtml } from './highlight.mjs';
 import { getUiStrings } from './ui-locale.mjs';
 
 const safeJson = obj => JSON.stringify(obj).replace(/</g, '\\u003c');
+
+/**
+ * Build a deterministic `mousepad-handoff/1` Markdown continuation prompt
+ * from document metadata and localStorage review state.
+ */
+export function buildLearnerHandoffPrompt(meta, reviewStore = {}) {
+  const m = meta || {};
+  const store = (reviewStore && typeof reviewStore === 'object') ? reviewStore : {};
+  const docKey = m.relHtml || 'doc';
+  const relMd = m.relMd || String(docKey).replace(/\.html$/i, '.md');
+  const title = m.title || relMd;
+  const pageStore = store[docKey] || {};
+  const predicts = Array.isArray(m.predicts) ? m.predicts : [];
+
+  const gotit = [];
+  const fuzzy = [];
+  const unanswered = [];
+  const seenIds = new Set();
+
+  for (const p of predicts) {
+    if (!p || !p.id) continue;
+    seenIds.add(p.id);
+    const entry = pageStore[p.id];
+    const q = (entry && entry.q) || p.question || p.id;
+    if (entry && entry.status === 'gotit') gotit.push(`"${q}"`);
+    else if (entry && entry.status === 'fuzzy') fuzzy.push(`"${q}"`);
+    else unanswered.push(`"${q}"`);
+  }
+  for (const [pid, entry] of Object.entries(pageStore)) {
+    if (seenIds.has(pid) || !entry) continue;
+    const q = entry.q || pid;
+    if (entry.status === 'gotit') gotit.push(`"${q}"`);
+    else if (entry.status === 'fuzzy') fuzzy.push(`"${q}"`);
+  }
+  if (m.multiPage) {
+    for (const [otherDocId, entries] of Object.entries(store)) {
+      if (otherDocId === docKey || !entries || typeof entries !== 'object') continue;
+      const otherMd = otherDocId.replace(/\.html$/i, '.md');
+      for (const [pid, entry] of Object.entries(entries)) {
+        if (entry && entry.status === 'fuzzy') {
+          fuzzy.push(`\`${otherMd}\`: "${entry.q || pid}"`);
+        }
+      }
+    }
+  }
+
+  const lines = [
+    '<!-- mousepad-handoff/1 -->',
+    `- **Chapter**: \`${relMd}\` (${title})`
+  ];
+  if (m.multiPage) lines.push('- **Book Index**: `llms.txt`');
+  if (m.assumptions) lines.push(`- **Assumptions**: ${m.assumptions}`);
+  if (m.conclusion) lines.push(`- **Conclusion**: ${m.conclusion}`);
+  lines.push(`- **Mastered (Got it — skip re-explaining)**: ${gotit.length ? gotit.join('; ') : 'none'}`);
+  lines.push(`- **Needs Clarity (Fuzzy — resolve first)**: ${fuzzy.length ? fuzzy.join('; ') : 'none'}`);
+  if (unanswered.length) lines.push(`- **Unanswered Predicts**: ${unanswered.join('; ')}`);
+  if (m.openQuestion) lines.push(`- **Open Question**: ${m.openQuestion}`);
+  lines.push(`- **Next Step**: Continue from here with a new child chapter (\`parent: ./${relMd}\`, \`relation: breaks | generalizes | deepens | applies\`): `);
+  return lines.join('\n');
+}
+
 export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } = {}) {
   const ui = getUiStrings(doc.lang);
   const tocHtml = doc.toc.length
@@ -13,6 +74,12 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
   const hasRefs = doc.refOrder.length > 0;
   const docMeta = {
     relHtml: doc.relHtml,
+    relMd: doc.relKey || String(doc.relHtml || '').replace(/\.html$/i, '.md'),
+    title: doc.title || '',
+    assumptions: doc.assumptions || '',
+    conclusion: doc.conclusion || '',
+    openQuestion: doc.openQuestion || '',
+    predicts: (doc.predicts || []).map(p => ({ id: p.id, question: p.question })),
     group: doc.group,
     isIndex: isIndexPage,
     rootPrefix: doc.rootPrefix,
@@ -1016,6 +1083,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false } =
     <div class="sidebar-actions">
       <button type="button" class="tool-btn" id="themeToggle"><span>${escHtml(ui.themeToggle)}</span><span id="themeBadge">Light</span></button>
       <button type="button" class="tool-btn" id="copyMdBtn" title="${escHtml(ui.copyMdTitle)}"><span>${escHtml(ui.copyMd)}</span><span id="copyMdBadge">MD</span></button>
+      <button type="button" class="tool-btn" id="copyHandoffBtn" title="${escHtml(ui.copyHandoffTitle)}"><span>${escHtml(ui.copyHandoff)}</span><span id="copyHandoffBadge">→</span></button>
       <button type="button" class="tool-btn" id="copyReviewBtn" title="${escHtml(ui.copyReviewTitle)}" hidden><span>${escHtml(ui.copyReview)}</span><span class="review-count-badge" id="copyReviewBadge">0</span></button>
       <button type="button" class="tool-btn" id="printBtn"><span>${escHtml(ui.printPdf)}</span><span>Ctrl+P</span></button>
     </div>
@@ -1789,6 +1857,24 @@ ${multiPage ? `<script src="${escHtml(doc.rootPrefix)}search-index.js"></script>
         rvTimer = setTimeout(() => {
           copyReviewBtn.classList.remove('is-copied');
           syncReviewUi();
+        }, 1800);
+      });
+    });
+  }
+  ${buildLearnerHandoffPrompt.toString().replace(/^export\s+/, '')}
+  const copyHandoffBtn = document.getElementById('copyHandoffBtn');
+  const copyHandoffBadge = document.getElementById('copyHandoffBadge');
+  if (copyHandoffBtn) {
+    let hoTimer = null;
+    copyHandoffBtn.addEventListener('click', () => {
+      const promptText = buildLearnerHandoffPrompt(DOC_META, loadReview());
+      copyPlainText(promptText).then(() => {
+        copyHandoffBtn.classList.add('is-copied');
+        if (copyHandoffBadge) copyHandoffBadge.textContent = UI.copied;
+        clearTimeout(hoTimer);
+        hoTimer = setTimeout(() => {
+          copyHandoffBtn.classList.remove('is-copied');
+          if (copyHandoffBadge) copyHandoffBadge.textContent = '→';
         }, 1800);
       });
     });

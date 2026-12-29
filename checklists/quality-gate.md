@@ -11,6 +11,7 @@ Run mechanical checks before delivering any rendered document, and use the expla
 ## 2. Explanatory Quality Review *(Adapt to Document Form)*
 - [ ] **Logical clarity & accuracy**: Prerequisites, intermediate reasoning, assumptions, and boundaries are clear; facts, formulas, and citations are verified; measured vs theoretical values are distinguished.
 - [ ] **Reader fit & prose**: Depth and terminology fit the intended audience (`ko`/`en` copy-editing hygiene—no hype, translationese, escape placeholders, or rendering-tool meta-labels).
-- [ ] **Visual communication *(when visuals are included)***: Chosen medium (static SVG vs interactive `<canvas>`) matches the insight; colorblind-safe palette; visually inspected rendered output when browser/screenshot tools are available.
+- [ ] **Visual communication *(when visuals are included)***: Chosen medium (static SVG vs interactive `<canvas>`) matches the insight; colorblind-safe palette. Standard 2D/prose chapters pass once `render().warnings === 0` and `--strict` pass; reserve browser Light/Dark screenshot inspection for dense multi-panel diagrams, 3D projections, or new interactive `<canvas>` demos.
+- [ ] **Optional pedagogical completeness *(learning chapters)***: Optionally run `md-to-html.mjs --pedagogy` to check assumptions, conclusion, active-recall `Predict` card, and continuity cues (reference/recipe docs exempt).
 - [ ] **Optional domain conventions *(when applicable)***: Library/language guides state target version and typed signatures; code analysis distinguishes illustrative pseudocode from verbatim `#ref-*` snapshot excerpts.
 

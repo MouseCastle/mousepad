@@ -217,6 +217,7 @@ export function buildNavManifest(docs, rootDir, indexDoc = null, bookLang = null
       kindLabel: d.kind ? d.kind.label : ui.kinds.concept,
       isRoot: Boolean(d.isRoot),
       isStaticDemo: Boolean(d.isStaticDemo),
+      relation: d.relation || null,
       parentId: null,
       intent: d.intent || '',
       devLoop: d.devLoop || '',
@@ -459,6 +460,7 @@ export function buildLlmsTxt(manifest, rootDir, docs = []) {
   );
   const SKIP_SECTION_RE = /^(?:glossary|reference\s+code|open\s+questions?|next\s+steps?|follow[\s-]?up|용어\s*정리|참조\s*코드|열린\s*질문|다음\s*질문|후속\s*탐구)$/i;
   const CONCLUSION_SECTION_RE = /^(?:\d+(?:\.\d+)*\.?\s+)?(?:key\s+conclusions?|conclusions?|takeaways?|핵심\s*결론|결론)$/i;
+  const branchEdges = [];
   for (const n of ordered) {
     const doc = docByRelHtml.get(n.id);
     const indent = '  '.repeat(n.depth || 0);
@@ -466,6 +468,21 @@ export function buildLlmsTxt(manifest, rootDir, docs = []) {
     const kindTag = n.kindLabel ? `[${n.kindLabel}] ` : '';
     const desc = n.intent ? `: ${n.intent}` : '';
     lines.push(`${indent}- ${numPrefix}${kindTag}[${n.title}](./${n.relMd})${desc}`);
+    const rel = (doc && doc.relation) || n.relation || null;
+    if (rel && rel.kind) {
+      const parentNode = n.parentId ? nodeMap.get(n.parentId) : null;
+      const parentRef = parentNode ? ` (from [${parentNode.title}](./${parentNode.relMd}))` : '';
+      lines.push(`${indent}  - Relation: \`${rel.kind}\`${parentRef}${rel.note ? ` — ${rel.note}` : ''}`);
+      if (parentNode) {
+        branchEdges.push(
+          `- [${parentNode.title}](./${parentNode.relMd}) --[${rel.kind}]--> [${n.title}](./${n.relMd})${rel.note ? `: ${rel.note}` : ''}`
+        );
+      } else {
+        branchEdges.push(
+          `- [Root] --[${rel.kind}]--> [${n.title}](./${n.relMd})${rel.note ? `: ${rel.note}` : ''}`
+        );
+      }
+    }
     const h2Items = (doc && Array.isArray(doc.toc))
       ? doc.toc.filter(h => h.level === 2 && !SKIP_SECTION_RE.test(String(h.text || '').trim()))
       : [];
@@ -505,6 +522,10 @@ export function buildLlmsTxt(manifest, rootDir, docs = []) {
     if (doc && doc.openQuestion) {
       lines.push(`${indent}  - Open Question: ${doc.openQuestion}`);
     }
+  }
+
+  if (branchEdges.length > 0) {
+    lines.push('', '## Assumption & Learning Branches', '', ...branchEdges);
   }
 
   // Canonical Glossary (non-inherited book-wide terms)
@@ -620,8 +641,49 @@ function removedSyncOptionError(flagName) {
   );
 }
 
+const PEDAGOGY_ASSUMPTION_RE = /(?:assumptions?|conditions?|boundar(?:y|ies)|preconditions?|scope|가정|전제|조건|성립|경계)/i;
+const PEDAGOGY_CONCLUSION_RE = /(?:conclusions?|takeaways?|key\s+summary|핵심\s*결론|결론|요약)/i;
+const PEDAGOGY_CONTINUITY_RE = /(?:open\s+questions?|follow[\s-]?up|next\s+(?:steps?|questions?)|further\s+reading|열린\s*질문|다음\s*(?:질문|단계)|후속\s*탐구)/i;
+
+/**
+ * Optional pedagogical completeness audit (`--pedagogy`).
+ * Exempts pure reference/recipe docs and static demos; checks 4 learning anchors on study chapters.
+ */
+export function auditPedagogicalCompleteness(doc) {
+  if (!doc || doc.isStaticDemo) return [];
+  const kindCode = doc.kind && doc.kind.code;
+  if (kindCode === 'reference' || kindCode === 'recipe') return [];
+
+  const tocTexts = (Array.isArray(doc.toc) ? doc.toc : []).map(h => String(h.text || ''));
+  const warnings = [];
+
+  const hasAssumptions = Boolean(doc.assumptions) || tocTexts.some(t => PEDAGOGY_ASSUMPTION_RE.test(t));
+  if (!hasAssumptions) {
+    warnings.push('pedagogy: missing explicit Assumptions / Scope (add `- **Assumptions**:` / `- **가정**:` or a boundary/condition section)');
+  }
+
+  const hasConclusion = Boolean(doc.conclusion) || tocTexts.some(t => PEDAGOGY_CONCLUSION_RE.test(t));
+  if (!hasConclusion) {
+    warnings.push('pedagogy: missing Conclusion / Takeaway (add `- **Conclusion**:` / `- **결론**:` or a `## Conclusion` / `## 결론` section)');
+  }
+
+  const hasPredict = Array.isArray(doc.predicts) && doc.predicts.length > 0;
+  if (!hasPredict) {
+    warnings.push('pedagogy: missing Active Recall card (add at least one `<details><summary>Predict: ...</summary>` or `예측:` block)');
+  }
+
+  const hasContinuity = Boolean(doc.openQuestion) ||
+    (Array.isArray(doc.relatedDocs) && doc.relatedDocs.length > 0) ||
+    tocTexts.some(t => PEDAGOGY_CONTINUITY_RE.test(t));
+  if (!hasContinuity) {
+    warnings.push('pedagogy: missing Continuity Cue (add `- **Open Question**:` / `- **열린 질문**:`, a related doc link, or a follow-up section)');
+  }
+
+  return warnings;
+}
+
 export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
-  const { quiet = false, lang = null, strict = false } = options || {};
+  const { quiet = false, lang = null, strict = false, pedagogy = false } = options || {};
   for (const [key, flag] of REMOVED_SYNC_OPTS) {
     if (options && options[key] !== undefined && options[key] !== null && options[key] !== false) {
       throw removedSyncOptionError(flag);
@@ -642,6 +704,9 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
     const depth = relHtml.split('/').length - 1;
     const rootPrefix = depth === 0 ? './' : '../'.repeat(depth);
     const warnings = d.warnings ? d.warnings.slice() : [];
+    if (pedagogy) {
+      warnings.push(...auditPedagogicalCompleteness(d));
+    }
     return { ...d, relHtml, rootPrefix, warnings };
   });
 
@@ -711,6 +776,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const args = process.argv.slice(2);
   let explicitLang = null;
   let strict = false;
+  let pedagogy = false;
   const positional = [];
   try {
     for (let i = 0; i < args.length; i++) {
@@ -721,6 +787,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         explicitLang = arg.slice('--lang='.length);
       } else if (arg === '--strict') {
         strict = true;
+      } else if (arg === '--pedagogy') {
+        pedagogy = true;
       } else if (/^--(?:repo|sync-refs|changed|git-diff)(?:=|$)/.test(arg)) {
         const flagName = arg.split('=')[0];
         throw removedSyncOptionError(flagName);
@@ -731,10 +799,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       }
     }
     if (!positional[0]) {
-      console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict]');
+      console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict] [--pedagogy]');
       process.exit(1);
     }
-    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict });
+    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict, pedagogy });
   } catch (err) {
     console.error(err.message);
     process.exit(1);
