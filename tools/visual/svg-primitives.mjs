@@ -74,8 +74,14 @@ export function estimateTextWidth(str, px) {
     const o = ch.codePointAt(0);
     if ((o >= 0xAC00 && o <= 0xD7A3) || (o >= 0x3000 && o <= 0x9FFF)) em += 0.96;
     else if (ch === ' ') em += 0.28;
-    else if ('→←↑↓·×≤≥①②③④⑤⑥⑦⑧⑨—▲▼'.includes(ch)) em += 0.9;
-    else if ((o >= 65 && o <= 90) || 'mwMW@%'.includes(ch)) em += 0.65;
+    else if (
+      (o >= 0x2190 && o <= 0x21FF) || // Arrows (→←↑↓↔⇒⇔...)
+      (o >= 0x2200 && o <= 0x22FF) || // Mathematical Operators (∈∉∀∃∑∏∫∂∇∞≈≠≡⊂⊆∪∩⊗⊕...)
+      (o >= 0x2100 && o <= 0x214F) || // Letterlike Symbols (ℝℤℕℂ...)
+      '·×±①②③④⑤⑥⑦⑧⑨—▲▼'.includes(ch)
+    ) em += 0.92;
+    else if ((o >= 0x0391 && o <= 0x03C9) || (o >= 0x1D2C && o <= 0x1D6A) || (o >= 0x2070 && o <= 0x209F)) em += 0.64; // Greek & super/subscripts (φ, ξ, ᵀ, ⁶...)
+    else if ((o >= 65 && o <= 90) || 'mwMW@%'.includes(ch)) em += 0.66;
     else em += 0.54;
   }
   return em * px;
@@ -294,7 +300,7 @@ export class SvgCanvas {
     return runs.length ? runs : [{ text: '', color: baseColor, bold: baseBold, mono: baseMono }];
   }
 
-  text(x, y, str, { size = 12.5, color = PALETTE.ink, bold = false, align = 'l', w = null, mono = false, track = true, opacity = 1, halo = false } = {}) {
+  text(x, y, str, { size = 12.5, color = PALETTE.ink, bold = false, align = 'l', w = null, mono = false, track = true, opacity = 1, halo = false, _isTick = false } = {}) {
     if (size < MIN_FONT_PX) this.warnings.push(`text ${size}px < ${MIN_FONT_PX}px: "${stripInlineMarks(str).slice(0, 24)}"`);
     const lines = String(str).split('\n');
     const lh = size * 1.38;
@@ -323,7 +329,7 @@ export class SvgCanvas {
     const visualH = (lines.length - 1) * lh + size * 0.92;
     const b = new Box(bxX, y, maxW, visualH);
     this._checkBounds(b, `text "${stripInlineMarks(str).slice(0, 18)}"`);
-    if (track) this._texts.push({ b, s: stripInlineMarks(str).replace(/\n/g, ' ').slice(0, 24) });
+    if (track) this._texts.push({ b, s: stripInlineMarks(str).replace(/\n/g, ' ').slice(0, 24), isTick: Boolean(_isTick) });
     return b;
   }
 
@@ -1825,7 +1831,7 @@ export class SvgCanvas {
       if (showXTicks) {
         this.line(gx, py + ph, gx, py + ph + 4, { color: PALETTE.border, w: 1.1, track: false });
         const lbl = xFormat ? xFormat(tv) : fmtNum(tv);
-        this.text(gx - 24, py + ph + 7, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'c', w: 48, track: false });
+        this.text(gx - 24, py + ph + 7, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'c', w: 48, track: true, _isTick: true });
       }
     }
     for (const tv of yt) {
@@ -1834,7 +1840,7 @@ export class SvgCanvas {
       if (showYTicks) {
         this.line(px - 4, gy, px, gy, { color: PALETTE.border, w: 1.1, track: false });
         const lbl = yFormat ? yFormat(tv) : fmtNum(tv);
-        this.text(x, gy - 6, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'r', w: pl - 8, track: false });
+        this.text(x, gy - 6, lbl, { size: MIN_FONT_PX, color: PALETTE.muted, mono: true, align: 'r', w: pl - 8, track: true, _isTick: true });
       }
     }
 
@@ -2433,21 +2439,40 @@ export class SvgCanvas {
         const totalDrawH = nodes.reduce((a, n) => a + n._v * unitScale, 0) + gap * Math.max(0, nodes.length - 1);
         let cy = y + (h - totalDrawH) / 2;
         const map = new Map();
+        const placedLabels = [];
         for (const n of nodes) {
           const bh = Math.max(4, n._v * unitScale);
           const fill = n.fill || PALETTE.blueFill;
           const edge = n.edge || n.color || PALETTE.blueEdge;
           this.els.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${bandW.toFixed(1)}" height="${bh.toFixed(1)}" rx="${rx}" fill="${fill}" stroke="${edge}" stroke-width="1.2"/>`);
           if (n.label) {
-            const ty = cy + (bh - sz * 1.1) / 2;
-            if (side === 'left' && leftPad > 4) {
-              this.text(x, ty, n.label, { size: sz, color: n.color || PALETTE.ink, bold: true, align: 'r', w: leftPad - 8 });
-            } else if (side === 'right' && rightPad > 4) {
-              this.text(bx + bandW + 8, ty, n.label, { size: sz, color: n.color || PALETTE.ink, bold: true, align: 'l', w: rightPad - 8 });
-            }
+            const minY = y;
+            const maxY = Math.max(minY, y + h - sz * 1.2);
+            const rawTy = cy + (bh - sz * 1.1) / 2;
+            const ty = Math.max(minY, Math.min(maxY, rawTy));
+            placedLabels.push({ node: n, ty, minY, maxY });
           }
           map.set(n.id, { x: bx, y: cy, h: bh, v: n._v, cursor: cy, node: n });
           cy += bh + gap;
+        }
+        // Enforce minimum vertical separation between adjacent labels on the same side
+        const minStep = sz * 1.35;
+        for (let idx = 1; idx < placedLabels.length; idx++) {
+          if (placedLabels[idx].ty < placedLabels[idx - 1].ty + minStep) {
+            placedLabels[idx].ty = Math.min(placedLabels[idx].maxY, placedLabels[idx - 1].ty + minStep);
+          }
+        }
+        for (let idx = placedLabels.length - 2; idx >= 0; idx--) {
+          if (placedLabels[idx].ty > placedLabels[idx + 1].ty - minStep) {
+            placedLabels[idx].ty = Math.max(placedLabels[idx].minY, placedLabels[idx + 1].ty - minStep);
+          }
+        }
+        for (const pl of placedLabels) {
+          if (side === 'left' && leftPad > 4) {
+            this.text(x, pl.ty, pl.node.label, { size: sz, color: pl.node.color || PALETTE.ink, bold: true, align: 'r', w: leftPad - 8 });
+          } else if (side === 'right' && rightPad > 4) {
+            this.text(bx + bandW + 8, pl.ty, pl.node.label, { size: sz, color: pl.node.color || PALETTE.ink, bold: true, align: 'l', w: rightPad - 8 });
+          }
         }
         return map;
       };
@@ -2762,6 +2787,7 @@ export class SvgCanvas {
   render() {
     for (let i = 0; i < this._texts.length; i++) {
       for (let j = i + 1; j < this._texts.length; j++) {
+        if (this._texts[i].isTick && this._texts[j].isTick) continue;
         const a = this._texts[i].b, b = this._texts[j].b;
         if (a.l < b.r - 2 && b.l < a.r - 2 && a.t < b.b - 2 && b.t < a.b - 2) {
           this.warnings.push(`text overlap: "${this._texts[i].s}" x "${this._texts[j].s}"`);

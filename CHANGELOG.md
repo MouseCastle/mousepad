@@ -2,6 +2,11 @@
 
 All notable changes to **MousePad** are documented in this file.
 
+## v0.5.2
+
+- **Prompt Card Inline LaTeX Preview**: Render inline math and emphasis inside `.pc-prompt-text` (flattening any nested `<a>` inside `role="button"` cards) while preserving raw LaTeX verbatim in `data-prompt` for clipboard pasting.
+- **SVG Label Boundary, Tick Collision & Width Estimation**: Clamped `massFlow()` thin-band label Y coordinates inside `[y, y + h - sz * 1.2]` with minimum sibling spacing; tracked `axisFrame()` X/Y tick labels for user-label overlap warnings without tick-vs-tick false positives; refined `estimateTextWidth()` coefficients for math operators, blackboard bold, Greek letters, superscripts/subscripts, and arrows.
+
 ## v0.5.1
 
 - **1-Click Open Question & Follow-Up Prompt Copy**: Automatically attach 1-click `.prompt-copy-btn[data-prompt]` buttons (with document context) to bullets under `## 열린 질문` / `## Open Question(s)` and top metadata `- **열린 질문**:` / `- **Open Question**:` bullets, wired via delegated click handling; unified the follow-up table last-column header rule (`프롬프트` / `Prompt`) across `rules/00-core.md` and category guides.

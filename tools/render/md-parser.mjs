@@ -796,11 +796,12 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
             }).filter(Boolean).join('');
             const trackMeta = `${rawTitle} ${(r[1] || '')} ${cleanPrompt}`;
             const isVerifyTrack = /(?:인출|검증|구술|의도적\s*파괴|파괴\s*실습|회상|반례|retrieval|verify|socratic|break-?it|recall|counterexample)/i.test(trackMeta);
+            const promptPreviewHtml = renderInline(cleanPrompt).replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, '$1');
             return (
               `<div class="prompt-card${isVerifyTrack ? ' is-verify' : ''}" role="button" tabindex="0" data-prompt="${escHtml(cleanPrompt)}" title="${escHtml(ui.copyPromptTitle)}">` +
                 `<div class="pc-head"><div class="pc-title">${renderInline(rawTitle)}</div><span class="pc-copy-pill">${escHtml(ui.copyPrompt)}</span></div>` +
                 (fieldsHtml ? `<div class="pc-fields">${fieldsHtml}</div>` : '') +
-                `<div class="pc-prompt"><span class="pc-prompt-mark" aria-hidden="true">›</span><span class="pc-prompt-text">${escHtml(cleanPrompt)}</span></div>` +
+                `<div class="pc-prompt"><span class="pc-prompt-mark" aria-hidden="true">›</span><span class="pc-prompt-text">${promptPreviewHtml}</span></div>` +
               `</div>`
             );
           }).join('\n');

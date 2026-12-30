@@ -2575,6 +2575,72 @@ describe('Suite 19: v0.5.1 Patch — Open Question Copy UI, 3D Label Auto-Offset
   });
 });
 
+describe('Suite 20: v0.5.2 Final Polish — Prompt Card Inline LaTeX, massFlow Label Clamp & Axis Tick Collision', () => {
+  it('renders inline LaTeX in .pc-prompt-text without nested <a> while preserving raw LaTeX in data-prompt', () => {
+    withTempDir('mousepad-v052-pcmath-', dir => {
+      const mdPath = path.join(dir, 'lie-groups.md');
+      fs.writeFileSync(mdPath, `# Lie Groups
+
+| 다음 주제 | 요청 프롬프트 |
+| :--- | :--- |
+| 회전군 심화 | \`$SO(3)$의 $\\exp/\\log$ 맵과 [SE(3)](./se3.md) 연결을 유도해줘.\` |
+`, 'utf8');
+      renderTarget(mdPath, path.join(dir, 'lie-groups.html'), { quiet: true, strict: false, lang: 'ko' });
+      const html = fs.readFileSync(path.join(dir, 'lie-groups.html'), 'utf8');
+      assert.ok(
+        html.includes('data-prompt="$SO(3)$의 $\\exp/\\log$ 맵과 [SE(3)](./se3.md) 연결을 유도해줘."'),
+        'data-prompt must preserve raw LaTeX for clipboard copy'
+      );
+      const previewM = html.match(/<span class="pc-prompt-text">([\s\S]*?)<\/span><\/div><\/div>/);
+      assert.ok(previewM, 'expected .pc-prompt-text markup');
+      assert.ok(previewM[1].includes('<span class="math-inline">'), 'expected inline LaTeX to render inside .pc-prompt-text');
+      assert.equal(previewM[1].includes('$SO(3)$'), false, 'raw $SO(3)$ must not leak into .pc-prompt-text');
+      assert.equal(/<a\b/i.test(previewM[1]), false, '.pc-prompt-text inside role="button" card must not contain nested <a> links');
+    });
+  });
+
+  it('clamps massFlow() thin top-node label Y inside [y, y + h] without overflowing above y', () => {
+    const c = new SvgCanvas(720, 260);
+    const boxY = 50;
+    const boxH = 180;
+    c.massFlow(30, boxY, 660, boxH, {
+      sources: [
+        { id: 'tiny', label: 'Tiny (2)', value: 2, fill: PALETTE.orangeFill, edge: PALETTE.orangeEdge },
+        { id: 'huge', label: 'Huge (134)', value: 134, fill: PALETTE.blueFill, edge: PALETTE.blueEdge }
+      ],
+      targets: [
+        { id: 'out1', label: 'Out A', value: 2 },
+        { id: 'out2', label: 'Out B', value: 134 }
+      ],
+      flows: [
+        { from: 'tiny', to: 'out1', value: 2, fill: PALETTE.orange },
+        { from: 'huge', to: 'out2', value: 134, fill: PALETTE.blue }
+      ]
+    });
+    const { svg, warnings } = c.render();
+    assert.equal(warnings.length, 0, `unexpected massFlow warnings: ${warnings.join('; ')}`);
+    const tinyText = c._texts.find(t => t.s.includes('Tiny (2)'));
+    assert.ok(tinyText, 'expected tracked Tiny (2) label');
+    assert.ok(tinyText.b.t >= boxY, `expected Tiny (2) label top (${tinyText.b.t}) >= massFlow y (${boxY})`);
+    assert.equal(svg.includes('NaN'), false);
+  });
+
+  it('detects user text overlapping axisFrame() X-axis tick labels via render().warnings', () => {
+    const c = new SvgCanvas(640, 320);
+    const ax = c.axisFrame(40, 20, 560, 240, {
+      xDomain: [0, 1], yDomain: [0, 1], xTicks: 4, yTicks: 4
+    });
+    // Place manual text directly over the X-axis tick row (y = baseY + 7)
+    const [midX, baseY] = ax.map(0.5, 0);
+    c.text(midX - 20, baseY + 7, 'Overlaps 0.5', { size: 11.5, color: PALETTE.orange });
+    const { warnings } = c.render();
+    assert.ok(
+      warnings.some(w => /text overlap:.*(?:0\.5|Overlaps 0\.5)/.test(w)),
+      `expected text overlap warning against X-axis tick 0.5, got: ${warnings.join('; ')}`
+    );
+  });
+});
+
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
   it('exports all 3 bundles with zero link, SSOT, or syntax errors', () => {
     withTempDir('mousepad-export-', dir => {
