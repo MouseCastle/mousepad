@@ -2641,6 +2641,364 @@ describe('Suite 20: v0.5.2 Final Polish — Prompt Card Inline LaTeX, massFlow L
   });
 });
 
+describe('Suite 21: v0.5.3 Hotfix — Book Bundle Chapter Hydration & TOC Scroll-Spy', () => {
+  it('hydrates .term-btn, [data-zoom-stage], .code-card, .ref-chip and rebuilds TOC scroll-spy on --bundle=book chapter mount & switch', () => {
+    withTempDir('mousepad-v053-hydrate-', dir => {
+      const fig = new SvgCanvas(360, 140, 'ch1_fig');
+      fig.box(20, 20, 120, 60, { label: 'Node A' });
+      fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'figs', 'ch1.svg'), fig.render().svg, 'utf8');
+
+      fs.writeFileSync(path.join(dir, 'ch1.md'), `# Chapter One
+
+See [AlphaTerm](#term-alpha) and [Loader](#ref-load).
+
+## First Section
+
+![Diagram](./figs/ch1.svg)
+
+\`\`\`js
+const alpha = 1;
+\`\`\`
+
+## Reference Code
+
+<a id="ref-load"></a>
+<details><summary><code>src/a.js:1-3</code> — Alpha loader</summary>
+
+\`\`\`js start=1
+export const alpha = 1;
+\`\`\`
+</details>
+
+## Glossary
+
+- <a id="term-alpha"></a>**AlphaTerm**: Definition from chapter one.
+`, 'utf8');
+
+      fs.writeFileSync(path.join(dir, 'ch2.md'), `# Chapter Two
+
+- **Parent**: [Chapter One](./ch1.md)
+
+See [BetaTerm](#term-beta).
+
+## Second Section
+
+\`\`\`js
+const beta = 2;
+\`\`\`
+
+## Glossary
+
+- <a id="term-beta"></a>**BetaTerm**: Definition from chapter two.
+`, 'utf8');
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true, lang: 'en', bundle: 'book', preload: 1 });
+      assert.equal(res.warnings.length, 0);
+      const html = fs.readFileSync(res.bundlePath, 'utf8');
+
+      // Extract embedded JSON payloads and main runtime script
+      const bundleChaptersJson = html.match(/<script type="application\/json" id="mousepad-bundle-chapters">([\s\S]*?)<\/script>/i)[1];
+      const docMetaScript = html.match(/<script>(window\.__MOUSEPAD_DOC_META__\s*=[\s\S]*?)<\/script>/i)[1];
+      const allJsScripts = [...html.matchAll(/<script(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]);
+      const mainRuntime = allJsScripts[allJsScripts.length - 1];
+      assert.ok(mainRuntime.includes('hydrateChapterContent(el)'));
+      assert.ok(mainRuntime.includes('rebuildTocScrollSpy(activeChapterEl)'));
+
+      // Minimal DOM harness verifying real runtime execution of --bundle=book hydration & chapter switch
+      const makeClassList = (init = '') => {
+        const set = new Set(init.split(/\s+/).filter(Boolean));
+        return {
+          add(...cls) { cls.forEach(c => set.add(c)); },
+          remove(...cls) { cls.forEach(c => set.delete(c)); },
+          contains(c) { return set.has(c); },
+          toggle(c, force) {
+            if (force === undefined) {
+              if (set.has(c)) { set.delete(c); return false; }
+              set.add(c); return true;
+            }
+            if (force) set.add(c); else set.delete(c);
+            return Boolean(force);
+          }
+        };
+      };
+
+      const makeEl = (tag, attrs = {}, children = []) => {
+        const listeners = new Map();
+        const el = {
+          tagName: tag.toUpperCase(),
+          id: attrs.id || '',
+          className: attrs.className || '',
+          classList: makeClassList(attrs.className || ''),
+          dataset: { ...(attrs.dataset || {}) },
+          attrs: { ...attrs },
+          style: {},
+          hidden: false,
+          textContent: attrs.textContent || '',
+          innerHTML: attrs.innerHTML || '',
+          offsetWidth: 200,
+          offsetHeight: 80,
+          children: [...children],
+          parentNode: null,
+          getAttribute(name) {
+            if (name === 'href') return this.attrs.href || '';
+            if (name === 'id') return this.id;
+            return this.attrs[name] ?? null;
+          },
+          setAttribute(name, val) {
+            this.attrs[name] = String(val);
+            if (name === 'id') this.id = String(val);
+            if (name.startsWith('data-')) {
+              const k = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+              this.dataset[k] = String(val);
+            }
+          },
+          removeAttribute(name) { delete this.attrs[name]; },
+          addEventListener(ev, fn) {
+            if (!listeners.has(ev)) listeners.set(ev, []);
+            listeners.get(ev).push(fn);
+          },
+          dispatchEvent(ev) {
+            const list = listeners.get(ev.type) || [];
+            for (const fn of list) fn(ev);
+          },
+          click() { this.dispatchEvent({ type: 'click', target: this, stopPropagation() {}, preventDefault() {} }); },
+          appendChild(child) {
+            if (child && child._isFragment) {
+              child.children.forEach(c => this.appendChild(c));
+              return child;
+            }
+            child.parentNode = this;
+            this.children.push(child);
+            return child;
+          },
+          prepend(child) {
+            child.parentNode = this;
+            this.children.unshift(child);
+          },
+          remove() {
+            if (!this.parentNode) return;
+            const idx = this.parentNode.children.indexOf(this);
+            if (idx !== -1) this.parentNode.children.splice(idx, 1);
+            this.parentNode = null;
+          },
+          contains(other) {
+            if (other === this) return true;
+            return this.children.some(c => c.contains && c.contains(other));
+          },
+          closest(sel) {
+            let cur = this;
+            while (cur) {
+              if (matchesSelector(cur, sel)) return cur;
+              cur = cur.parentNode;
+            }
+            return null;
+          },
+          getBoundingClientRect() { return { left: 40, top: 60, right: 120, bottom: 84, width: 80, height: 24 }; },
+          cloneNode() {
+            const copyChildren = this.children.map(c => c.cloneNode(true));
+            return makeEl(this.tagName, { ...this.attrs, id: this.id, className: this.className, dataset: { ...this.dataset }, textContent: this.textContent, innerHTML: this.innerHTML }, copyChildren);
+          },
+          querySelectorAll(sel) {
+            const res = [];
+            const walk = node => {
+              for (const c of node.children || []) {
+                if (matchesSelector(c, sel)) res.push(c);
+                walk(c);
+              }
+            };
+            walk(this);
+            return res;
+          },
+          querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+        };
+        children.forEach(c => { c.parentNode = el; });
+        return el;
+      };
+
+      const matchesSingle = (el, part) => {
+        const p = part.trim();
+        if (!p) return false;
+        if (p.startsWith('#')) return el.id === p.slice(1);
+        if (p === '.term-btn') return el.classList.contains('term-btn');
+        if (p === '.ref-chip') return el.classList.contains('ref-chip');
+        if (p === '.code-card') return el.classList.contains('code-card');
+        if (p === '.code-copy-btn') return el.classList.contains('code-copy-btn');
+        if (p === 'pre.prose-code code') return el.tagName === 'CODE';
+        if (p === '[data-zoom-stage]') return 'zoomStage' in el.dataset;
+        if (p === '[data-zoom-vp]') return 'zoomVp' in el.dataset;
+        if (p === '[data-zoom-canvas]') return 'zoomCanvas' in el.dataset;
+        if (p === '[data-zoom-label]') return 'zoomLabel' in el.dataset;
+        if (p === '[data-zoom="in"]') return el.dataset.zoom === 'in';
+        if (p === '[data-zoom="out"]') return el.dataset.zoom === 'out';
+        if (p === '[data-zoom="reset"]') return el.dataset.zoom === 'reset';
+        if (p === '[data-zoom="full"]') return el.dataset.zoom === 'full';
+        if (p === '.stage-caption') return el.classList.contains('stage-caption');
+        if (p === 'svg') return el.tagName === 'SVG';
+        if (p === 'h2[id]') return el.tagName === 'H2' && Boolean(el.id);
+        if (p === 'h3[id]') return el.tagName === 'H3' && Boolean(el.id);
+        if (p === '.toc-link' || p === '#tocNav .toc-link') return el.classList.contains('toc-link');
+        if (p.startsWith('template[data-bundle-chapter="')) {
+          const target = p.slice('template[data-bundle-chapter="'.length, -2);
+          return el.tagName === 'TEMPLATE' && el.dataset.bundleChapter === target;
+        }
+        return false;
+      };
+      const matchesSelector = (el, sel) => sel.split(',').some(part => matchesSingle(el, part));
+
+      // Build chapter template fragments mirroring ch1.html and ch2.html interactive elements
+      const ch1Frag = {
+        _isFragment: true,
+        children: [
+          makeEl('h2', { id: 'first-section', textContent: 'First Section' }),
+          makeEl('button', { className: 'term-btn', dataset: { term: 'term-alpha' }, textContent: 'AlphaTerm' }),
+          makeEl('button', { className: 'ref-chip', dataset: { ref: 'ref-load' }, textContent: 'Loader' }),
+          makeEl('figure', { dataset: { zoomStage: '' } }, [
+            makeEl('span', { className: 'stage-caption', textContent: 'Diagram' }),
+            makeEl('div', { dataset: { zoomVp: '' } }, [makeEl('div', { dataset: { zoomCanvas: '' } }, [makeEl('svg')])]),
+            makeEl('span', { dataset: { zoomLabel: '' }, textContent: '100%' }),
+            makeEl('button', { dataset: { zoom: 'in' } }),
+            makeEl('button', { dataset: { zoom: 'out' } }),
+            makeEl('button', { dataset: { zoom: 'reset' } }),
+            makeEl('button', { dataset: { zoom: 'full' } })
+          ]),
+          makeEl('div', { className: 'code-card' }, [
+            makeEl('button', { className: 'code-copy-btn', textContent: 'Copy' }),
+            makeEl('code', { textContent: 'const alpha = 1;' })
+          ])
+        ],
+        cloneNode() { return { _isFragment: true, children: this.children.map(c => c.cloneNode(true)) }; }
+      };
+      const ch2Frag = {
+        _isFragment: true,
+        children: [
+          makeEl('h2', { id: 'second-section', textContent: 'Second Section' }),
+          makeEl('button', { className: 'term-btn', dataset: { term: 'term-beta' }, textContent: 'BetaTerm' }),
+          makeEl('div', { className: 'code-card' }, [
+            makeEl('button', { className: 'code-copy-btn', textContent: 'Copy' }),
+            makeEl('code', { textContent: 'const beta = 2;' })
+          ])
+        ],
+        cloneNode() { return { _isFragment: true, children: this.children.map(c => c.cloneNode(true)) }; }
+      };
+
+      const tpl1 = makeEl('template', { dataset: { bundleChapter: 'ch1.html' } }); tpl1.content = ch1Frag;
+      const tpl2 = makeEl('template', { dataset: { bundleChapter: 'ch2.html' } }); tpl2.content = ch2Frag;
+
+      const byId = new Map();
+      const reg = (id, tag = 'div', extra = {}) => { const e = makeEl(tag, { id, ...extra }); byId.set(id, e); return e; };
+      const bundleHost = reg('bundleChapterHost');
+      const termPopover = reg('termPopover');
+      const tpTitle = reg('tpTitle');
+      const tpBody = reg('tpBody');
+      reg('declPopover'); reg('dpCode');
+      reg('floatWin'); reg('floatHead'); reg('fwLoc'); reg('fwStatus'); reg('fwTitle'); reg('fwCode'); reg('fwNote');
+      reg('fwPinBtn', 'button'); reg('fwCopyBtn', 'button'); reg('fwCloseBtn', 'button'); reg('fwPrevBtn', 'button'); reg('fwNextBtn', 'button');
+      reg('diagramLightbox'); reg('lbCaption'); reg('lbVp'); reg('lbCanvas'); reg('lbLabel');
+      reg('lbOut', 'button'); reg('lbIn', 'button'); reg('lbReset', 'button'); reg('lbClose', 'button');
+      reg('themeToggle', 'button'); reg('themeBadge', 'span');
+      reg('copyMdBtn', 'button'); reg('copyMdBadge', 'span');
+      reg('copyReviewBtn', 'button'); reg('copyReviewBadge', 'span');
+      reg('copyHandoffBtn', 'button'); reg('copyHandoffBadge', 'span');
+      reg('printBtn', 'button'); reg('mobileTitle', 'span'); reg('tocWrap');
+      const tocNav = reg('tocNav', 'nav');
+      // Keep tocNav.innerHTML updating toc-link children for rebuildTocScrollSpy
+      let tocHtmlVal = '';
+      Object.defineProperty(tocNav, 'innerHTML', {
+        get() { return tocHtmlVal; },
+        set(v) {
+          tocHtmlVal = String(v || '');
+          tocNav.children = [];
+          for (const m of tocHtmlVal.matchAll(/href="#([^"]+)"/g)) {
+            tocNav.appendChild(makeEl('a', { className: 'toc-link', href: '#' + m[1] }));
+          }
+        }
+      });
+      const bundleScriptEl = reg('mousepad-bundle-chapters', 'script', { textContent: bundleChaptersJson });
+      const rootDocEl = makeEl('body', {}, [bundleHost, tpl1, tpl2, tocNav, bundleScriptEl]);
+
+      const ioInstances = [];
+      class FakeIntersectionObserver {
+        constructor(cb) { this.cb = cb; this.observed = []; this.disconnected = false; ioInstances.push(this); }
+        observe(el) { this.observed.push(el); }
+        disconnect() { this.disconnected = true; }
+      }
+
+      const docListeners = new Map();
+      const documentMock = {
+        title: '',
+        documentElement: makeEl('html'),
+        body: rootDocEl,
+        getElementById(id) { return byId.get(id) || null; },
+        createElement(tag) { return makeEl(tag); },
+        querySelectorAll(sel) { return rootDocEl.querySelectorAll(sel); },
+        querySelector(sel) { return rootDocEl.querySelector(sel); },
+        addEventListener(ev, fn) { if (!docListeners.has(ev)) docListeners.set(ev, []); docListeners.get(ev).push(fn); }
+      };
+
+      const sandbox = {
+        window: null,
+        document: documentMock,
+        IntersectionObserver: FakeIntersectionObserver,
+        URLSearchParams,
+        CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+        navigator: {},
+        localStorage: { getItem: () => null, setItem: () => {} },
+        setTimeout, clearTimeout, console
+      };
+      sandbox.window = {
+        innerWidth: 1280, innerHeight: 800,
+        location: { hash: '' },
+        addEventListener() {},
+        dispatchEvent() {},
+        scrollTo() {},
+        getSelection() { return { toString: () => '' }; },
+        isSecureContext: false
+      };
+
+      vm.runInNewContext(`${docMetaScript}\n${mainRuntime}`, sandbox);
+
+      // 1) Chapter 1 mounted & hydrated
+      const ch1El = bundleHost.children.find(c => c.dataset.chapterId === 'ch1.html');
+      assert.ok(ch1El && !ch1El.hidden, 'ch1.html must be mounted and visible');
+      const ch1TermBtn = ch1El.querySelector('.term-btn');
+      const ch1Zoom = ch1El.querySelector('[data-zoom-stage]');
+      const ch1Ref = ch1El.querySelector('.ref-chip');
+      const ch1Code = ch1El.querySelector('.code-card');
+      assert.equal(ch1TermBtn.dataset.mpTermBound, '1');
+      assert.equal(ch1Zoom.dataset.mpZoomBound, '1');
+      assert.equal(ch1Ref.dataset.mpRefBound, '1');
+      assert.equal(ch1Code.dataset.mpCodeBound, '1');
+
+      // Clicking ch1 .term-btn opens #termPopover with Chapter 1's TERMS
+      ch1TermBtn.click();
+      assert.equal(termPopover.classList.contains('open'), true, 'ch1 .term-btn click must open #termPopover');
+      assert.equal(tpTitle.textContent, 'AlphaTerm');
+      assert.ok(tpBody.innerHTML.includes('Definition from chapter one'));
+      assert.equal(ioInstances.length, 1);
+      assert.deepEqual(ioInstances[0].observed.map(h => h.id), ['first-section']);
+
+      // 2) Switch to Chapter 2 -> previous popover closes, previous observer disconnects, ch2 hydrates & opens BetaTerm
+      assert.equal(sandbox.window.__MOUSEPAD_NAVIGATE__('ch2.html'), true);
+      assert.equal(termPopover.classList.contains('open'), false, 'switching chapters must close stale #termPopover');
+      assert.equal(ioInstances[0].disconnected, true, 'previous TOC IntersectionObserver must disconnect on chapter switch');
+      assert.equal(ioInstances.length, 2);
+      assert.deepEqual(ioInstances[1].observed.map(h => h.id), ['second-section']);
+
+      const ch2El = bundleHost.children.find(c => c.dataset.chapterId === 'ch2.html');
+      assert.ok(ch2El && !ch2El.hidden, 'ch2.html must be visible after switch');
+      const ch2TermBtn = ch2El.querySelector('.term-btn');
+      const ch2Code = ch2El.querySelector('.code-card');
+      assert.equal(ch2TermBtn.dataset.mpTermBound, '1');
+      assert.equal(ch2Code.dataset.mpCodeBound, '1');
+      ch2TermBtn.click();
+      assert.equal(termPopover.classList.contains('open'), true, 'ch2 .term-btn click must open #termPopover');
+      assert.equal(tpTitle.textContent, 'BetaTerm');
+      assert.ok(tpBody.innerHTML.includes('Definition from chapter two'));
+    });
+  });
+});
+
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
   it('exports all 3 bundles with zero link, SSOT, or syntax errors', () => {
     withTempDir('mousepad-export-', dir => {

@@ -1344,17 +1344,20 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
 
   // If this multi-page HTML file is opened standalone outside its folder (nav.js missing),
   // keep pure single-doc mode with zero broken links and show a gentle toast on cross-doc clicks.
-  if (!NAV && DOC_META.multiPage) {
-    const toast = document.getElementById('detachedToast');
-    let toastTimer = null;
-    function showDetachedToast(msg) {
-      if (!toast) return;
-      toast.textContent = msg;
-      toast.classList.add('open');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toast.classList.remove('open'), 2800);
-    }
-    document.querySelectorAll('a.cross-doc-link').forEach(a => {
+  const detachedToastEl = document.getElementById('detachedToast');
+  let detachedToastTimer = null;
+  function showDetachedToast(msg) {
+    if (!detachedToastEl) return;
+    detachedToastEl.textContent = msg;
+    detachedToastEl.classList.add('open');
+    clearTimeout(detachedToastTimer);
+    detachedToastTimer = setTimeout(() => detachedToastEl.classList.remove('open'), 2800);
+  }
+  function bindDetachedLinksIn(scopeEl) {
+    if (!scopeEl || NAV || !DOC_META || !DOC_META.multiPage) return;
+    scopeEl.querySelectorAll('a.cross-doc-link').forEach(a => {
+      if (a.dataset.mpDetachedBound === '1') return;
+      a.dataset.mpDetachedBound = '1';
       const target = a.dataset.docHref || a.getAttribute('href') || '';
       a.classList.add('is-detached');
       a.setAttribute('title', UI.detachedTitlePrefix + '(' + target + ') ' + UI.detachedTitleSuffix);
@@ -1500,18 +1503,23 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
     hideTimer = setTimeout(() => { if (!pinnedRef && !pointerInside) closeFloat(); }, IDLE_CLOSE_MS);
   }
 
-  document.querySelectorAll('.ref-chip').forEach(chip => {
-    chip.addEventListener('click', e => {
-      e.stopPropagation();
-      if (fw.classList.contains('open') && activeRef === chip.dataset.ref) {
-        closeFloat();
-      } else {
-        const keepPin = Boolean(pinnedRef);
-        pinnedRef = keepPin ? chip.dataset.ref : null;
-        openFloat(chip.dataset.ref, chip, { pinned: keepPin });
-      }
+  function bindRefChipsIn(scopeEl) {
+    if (!scopeEl) return;
+    scopeEl.querySelectorAll('.ref-chip').forEach(chip => {
+      if (chip.dataset.mpRefBound === '1') return;
+      chip.dataset.mpRefBound = '1';
+      chip.addEventListener('click', e => {
+        e.stopPropagation();
+        if (fw.classList.contains('open') && activeRef === chip.dataset.ref) {
+          closeFloat();
+        } else {
+          const keepPin = Boolean(pinnedRef);
+          pinnedRef = keepPin ? chip.dataset.ref : null;
+          openFloat(chip.dataset.ref, chip, { pinned: keepPin });
+        }
+      });
     });
-  });
+  }
 
   fw.addEventListener('mouseenter', () => { pointerInside = true; clearTimeout(hideTimer); });
   fw.addEventListener('mouseleave', () => { pointerInside = false; scheduleHide(); });
@@ -1621,7 +1629,11 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
   document.getElementById('lbClose').addEventListener('click', closeLightbox);
   lb.addEventListener('click', e => { if (e.target === lb) closeLightbox(); });
 
-  document.querySelectorAll('[data-zoom-stage]').forEach(stage => {
+  function bindZoomStagesIn(scopeEl) {
+    if (!scopeEl) return;
+    scopeEl.querySelectorAll('[data-zoom-stage]').forEach(stage => {
+      if (stage.dataset.mpZoomBound === '1') return;
+      stage.dataset.mpZoomBound = '1';
     const vp = stage.querySelector('[data-zoom-vp]');
     const canvas = stage.querySelector('[data-zoom-canvas]');
     const label = stage.querySelector('[data-zoom-label]');
@@ -1782,7 +1794,8 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
         });
       }
     }
-  });
+    });
+  }
 
   const pop = document.getElementById('termPopover');
   const tpTitle = document.getElementById('tpTitle');
@@ -1812,11 +1825,16 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
   }
   pop.addEventListener('mouseenter', () => { if (popHideTimer) { clearTimeout(popHideTimer); popHideTimer = null; } });
   pop.addEventListener('mouseleave', scheduleHideTerm);
-  document.querySelectorAll('.term-btn').forEach(btn => {
-    btn.addEventListener('mouseenter', () => showTerm(btn));
-    btn.addEventListener('mouseleave', scheduleHideTerm);
-    btn.addEventListener('click', e => { e.stopPropagation(); showTerm(btn); });
-  });
+  function bindTermButtonsIn(scopeEl) {
+    if (!scopeEl) return;
+    scopeEl.querySelectorAll('.term-btn').forEach(btn => {
+      if (btn.dataset.mpTermBound === '1') return;
+      btn.dataset.mpTermBound = '1';
+      btn.addEventListener('mouseenter', () => showTerm(btn));
+      btn.addEventListener('mouseleave', scheduleHideTerm);
+      btn.addEventListener('click', e => { e.stopPropagation(); showTerm(btn); });
+    });
+  }
   document.addEventListener('click', e => { if (!e.target.closest('#termPopover')) hideTerm(); });
 
   const declPop = document.getElementById('declPopover');
@@ -1836,22 +1854,27 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
     declPop.style.top = top + 'px';
   }
   function hideDecl() { if (declPop) declPop.classList.remove('open'); }
-  document.querySelectorAll('.param-item.is-fn[data-decl]').forEach(card => {
-    const head = card.querySelector('.param-head');
-    const args = card.querySelector('.param-args');
-    [head, args].filter(Boolean).forEach(el => {
-      el.addEventListener('mouseenter', () => showDecl(card));
-      el.addEventListener('mouseleave', hideDecl);
-    });
-    const moreBtn = card.querySelector('.pa-more');
-    if (moreBtn && args) {
-      moreBtn.addEventListener('click', e => {
-        e.stopPropagation();
-        args.classList.add('is-expanded');
-        hideDecl();
+  function bindParamDeclsIn(scopeEl) {
+    if (!scopeEl) return;
+    scopeEl.querySelectorAll('.param-item.is-fn[data-decl]').forEach(card => {
+      if (card.dataset.mpDeclBound === '1') return;
+      card.dataset.mpDeclBound = '1';
+      const head = card.querySelector('.param-head');
+      const args = card.querySelector('.param-args');
+      [head, args].filter(Boolean).forEach(el => {
+        el.addEventListener('mouseenter', () => showDecl(card));
+        el.addEventListener('mouseleave', hideDecl);
       });
-    }
-  });
+      const moreBtn = card.querySelector('.pa-more');
+      if (moreBtn && args) {
+        moreBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          args.classList.add('is-expanded');
+          hideDecl();
+        });
+      }
+    });
+  }
   window.addEventListener('scroll', hideDecl, { passive: true });
 
   function copyPlainText(text) {
@@ -1873,25 +1896,30 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
       resolve();
     });
   }
-  document.querySelectorAll('.code-card').forEach(box => {
-    const btn = box.querySelector('.code-copy-btn');
-    const codeEl = box.querySelector('pre.prose-code code');
-    if (!btn || !codeEl) return;
-    let timer = null;
-    btn.addEventListener('click', () => {
-      const text = codeEl.textContent || '';
-      if (!text) return;
-      copyPlainText(text).then(() => {
-        btn.classList.add('is-copied');
-        btn.textContent = UI.copied;
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          btn.classList.remove('is-copied');
-          btn.textContent = UI.codeCopy;
-        }, 1600);
+  function bindCodeCardsIn(scopeEl) {
+    if (!scopeEl) return;
+    scopeEl.querySelectorAll('.code-card').forEach(box => {
+      if (box.dataset.mpCodeBound === '1') return;
+      box.dataset.mpCodeBound = '1';
+      const btn = box.querySelector('.code-copy-btn');
+      const codeEl = box.querySelector('pre.prose-code code');
+      if (!btn || !codeEl) return;
+      let timer = null;
+      btn.addEventListener('click', () => {
+        const text = codeEl.textContent || '';
+        if (!text) return;
+        copyPlainText(text).then(() => {
+          btn.classList.add('is-copied');
+          btn.textContent = UI.copied;
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            btn.classList.remove('is-copied');
+            btn.textContent = UI.codeCopy;
+          }, 1600);
+        });
       });
     });
-  });
+  }
 
   const promptCopyTimers = new WeakMap();
   function triggerPromptCopy(el) {
@@ -1997,7 +2025,8 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
   const copyReviewBadge = document.getElementById('copyReviewBadge');
   function syncReviewUi() {
     const store = loadReview();
-    const curMap = store[DOC_KEY] || {};
+    const curKey = (DOC_META && DOC_META.relHtml) || DOC_KEY;
+    const curMap = store[curKey] || {};
     document.querySelectorAll('.predict-card[data-predict-id]').forEach(card => {
       const pid = card.dataset.predictId;
       const st = curMap[pid] && curMap[pid].status ? curMap[pid].status : '';
@@ -2013,26 +2042,6 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
       if (copyReviewBadge) copyReviewBadge.textContent = String(fuzzy.length);
     }
   }
-  document.querySelectorAll('.predict-card[data-predict-id]').forEach(card => {
-    const pid = card.dataset.predictId;
-    const q = card.dataset.predictQ || pid;
-    card.querySelectorAll('.predict-btn[data-predict-mark]').forEach(btn => {
-      btn.addEventListener('click', e => {
-        e.stopPropagation();
-        const mark = btn.dataset.predictMark;
-        const store = loadReview();
-        if (!store[DOC_KEY]) store[DOC_KEY] = {};
-        if (store[DOC_KEY][pid] && store[DOC_KEY][pid].status === mark) {
-          delete store[DOC_KEY][pid];
-          if (!Object.keys(store[DOC_KEY]).length) delete store[DOC_KEY];
-        } else {
-          store[DOC_KEY][pid] = { status: mark, q, ts: Date.now() };
-        }
-        saveReview(store);
-        syncReviewUi();
-      });
-    });
-  });
   if (copyReviewBtn) {
     let rvTimer = null;
     copyReviewBtn.addEventListener('click', () => {
@@ -2205,6 +2214,47 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
     });
   }
 
+  function hydrateChapterContent(scopeEl) {
+    if (!scopeEl) return;
+    bindDetachedLinksIn(scopeEl);
+    bindRefChipsIn(scopeEl);
+    bindZoomStagesIn(scopeEl);
+    bindTermButtonsIn(scopeEl);
+    bindParamDeclsIn(scopeEl);
+    bindCodeCardsIn(scopeEl);
+    bindPredictCardsIn(scopeEl);
+  }
+
+  let tocObserver = null;
+  function rebuildTocScrollSpy(activeRootEl) {
+    if (tocObserver) {
+      tocObserver.disconnect();
+      tocObserver = null;
+    }
+    if (typeof IntersectionObserver !== 'function') return;
+    const root = activeRootEl || document;
+    const headings = Array.from(root.querySelectorAll('h2[id], h3[id]'));
+    const tocLinks = new Map(
+      Array.from(document.querySelectorAll('#tocNav .toc-link, .toc-link'))
+        .map(a => {
+          const href = a.getAttribute('href') || '';
+          return [href.startsWith('#') ? href.slice(1) : href, a];
+        })
+        .filter(([id]) => Boolean(id))
+    );
+    if (!headings.length || !tocLinks.size) return;
+    tocObserver = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (en.isIntersecting) {
+          tocLinks.forEach(a => a.classList.remove('active'));
+          const link = tocLinks.get(en.target.id);
+          if (link) link.classList.add('active');
+        }
+      });
+    }, { rootMargin: '-12% 0px -72% 0px' });
+    headings.forEach(h => tocObserver.observe(h));
+  }
+
   function resolveBundleChapterKey(rawHref) {
     if (!BUNDLE_BOOK || !rawHref) return null;
     const clean = String(rawHref).split('#')[0].split('?')[0].replace(/^\\.\\//, '');
@@ -2219,6 +2269,9 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
     if (!BUNDLE_BOOK || !bundleHost) return false;
     const idx = BUNDLE_BOOK.order.indexOf(relHtml);
     if (idx === -1) return false;
+    hideTerm();
+    hideDecl();
+    if (fw && fw.classList.contains('open')) closeFloat();
     const keepSet = new Set(computePreloadWindow(idx, BUNDLE_BOOK.order.length, BUNDLE_BOOK.preloadK));
 
     // Unmount chapters outside [idx - k, idx + k] to keep DOM/memory O(1)
@@ -2231,6 +2284,7 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
     }
 
     // Mount missing chapters within preload window (demos are never preloaded)
+    let activeChapterEl = null;
     for (const wIdx of keepSet) {
       const key = BUNDLE_BOOK.order[wIdx];
       let el = mountedChapters.get(key);
@@ -2242,9 +2296,10 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
         if (tpl && tpl.content) el.appendChild(tpl.content.cloneNode(true));
         bundleHost.appendChild(el);
         mountedChapters.set(key, el);
-        bindPredictCardsIn(el);
+        hydrateChapterContent(el);
       }
       el.hidden = wIdx !== idx;
+      if (wIdx === idx) activeChapterEl = el;
     }
 
     activeBundleIdx = idx;
@@ -2264,6 +2319,7 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
       if (tocNav) tocNav.innerHTML = ch.tocHtml || '';
       if (tocWrap) tocWrap.hidden = !ch.tocHtml;
     }
+    rebuildTocScrollSpy(activeChapterEl);
     syncReviewUi();
     try { window.dispatchEvent(new CustomEvent('mousepad:chapter-change', { detail: { relHtml } })); } catch (_) {}
 
@@ -2328,21 +2384,10 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
   if (BUNDLE_BOOK) {
     window.addEventListener('hashchange', handleBundleHash);
     handleBundleHash();
+  } else {
+    hydrateChapterContent(document);
+    rebuildTocScrollSpy(document.querySelector('.prose') || document);
   }
-
-  // TOC active scroll-spy (tracks both H2 and H3 landmarks)
-  const headings = Array.from(document.querySelectorAll('.prose h2[id], .prose h3[id]'));
-  const tocLinks = new Map(Array.from(document.querySelectorAll('.toc-link')).map(a => [a.getAttribute('href').slice(1), a]));
-  const io = new IntersectionObserver(entries => {
-    entries.forEach(en => {
-      if (en.isIntersecting) {
-        tocLinks.forEach(a => a.classList.remove('active'));
-        const link = tocLinks.get(en.target.id);
-        if (link) link.classList.add('active');
-      }
-    });
-  }, { rootMargin: '-12% 0px -72% 0px' });
-  headings.forEach(h => io.observe(h));
 })();
 </script>
 </body>

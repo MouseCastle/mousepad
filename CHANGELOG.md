@@ -2,6 +2,11 @@
 
 All notable changes to **MousePad** are documented in this file.
 
+## v0.5.3
+
+- **Book Bundle Chapter Hydration (`hydrateChapterContent`)**: Consolidated all chapter-scoped interactive bindings (`.term-btn`, `[data-zoom-stage]` + SVG `focusGroup`, `.ref-chip`, `.param-item.is-fn[data-decl]`, `.code-card`, `.predict-card`, detached `a.cross-doc-link`) into an idempotent `hydrateChapterContent(scopeEl)` helper invoked on initial standalone load and on every `--bundle=book` `<template>` mount; close open term/decl/ref popovers cleanly on chapter switches.
+- **Dynamic TOC Scroll-Spy (`rebuildTocScrollSpy`)**: Extracted TOC `IntersectionObserver` into `rebuildTocScrollSpy(activeRootEl)` so switching chapters in `--bundle=book` disconnects the previous observer and tracks only the active visible chapter's headings.
+
 ## v0.5.2
 
 - **Prompt Card Inline LaTeX Preview**: Render inline math and emphasis inside `.pc-prompt-text` (flattening any nested `<a>` inside `role="button"` cards) while preserving raw LaTeX verbatim in `data-prompt` for clipboard pasting.
