@@ -19,4 +19,4 @@
 ## 3. Visuals, Glossary & Optional Follow-Up
 
 - Choose visual archetypes that match the concept ([`visualization.md`](./visualization.md)): 2-axis trade-off maps, pacing/tension curves, branching topologies, or decision flows.
-- Link recurring terminology via `#term-*` glossary popovers when helpful, render paired HTML via `md-to-html.mjs`, and optionally close with a follow-up prompt table (`concepts/<topic>.md` or `guide/workshop-<topic>.md`) when guiding further study.
+- Link recurring terminology via `#term-*` glossary popovers when helpful, render paired HTML via `md-to-html.mjs`, and optionally close with a follow-up prompt table (`concepts/<topic>.md` or `guide/workshop-<topic>.md`) — **the last column header must include `프롬프트` or `Prompt` (e.g., `요청 프롬프트`)** so rows auto-convert into 1-click copyable cards.

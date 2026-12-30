@@ -12,7 +12,7 @@
 
 ## 2. Required Elements
 
-- **Root architectural guide (`<repo>-architecture.md` or `overview.md`)**: (1) Purpose & top-level boundaries, (2) Entry points & optional **Dev-Loop** (`C6`: build, single-test, debug/trace entry — optionally mirrored in header `- **Dev-Loop**: ...` so `llms.txt` indexes it automatically), (3) Main execution spine (with optional `#ref-*` snapshot excerpts), (4) Design conventions & implicit invariants, (5) Module responsibility boundaries & edit risks, (6) Follow-up prompt table (`architecture/<subsystem>.md` & `architecture/extend-<feature>.md`).
+- **Root architectural guide (`<repo>-architecture.md` or `overview.md`)**: (1) Purpose & top-level boundaries, (2) Entry points & optional **Dev-Loop** (`C6`: build, single-test, debug/trace entry — optionally mirrored in header `- **Dev-Loop**: ...` so `llms.txt` indexes it automatically), (3) Main execution spine (with optional `#ref-*` snapshot excerpts), (4) Design conventions & implicit invariants, (5) Module responsibility boundaries & edit risks, (6) Follow-up prompt table (`architecture/<subsystem>.md` & `architecture/extend-<feature>.md`; **the last column header must include `프롬프트` or `Prompt`**, e.g., `요청 프롬프트`, for 1-click copyable card conversion).
 - **Child deep dive (`architecture/<topic>.md`)**: Link to parent (`상위 문서` / `탐구 의도`), internal state/data transitions, and implicit contracts / breakage risks.
 
 ## 3. Optional Citation & Diagram Conventions

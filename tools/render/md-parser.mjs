@@ -578,6 +578,17 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
     const lines = mdText.split('\n');
     const out = [];
     let i = 0;
+    let inOpenQuestionSec = false;
+    const OPEN_Q_HEADING_RE = /^(?:\d+(?:\.\d+)*\.?\s+)?(?:열린\s*질문|다음\s*질문|Open\s+Questions?)(?:$|[\s:：(\-—])/i;
+    const OPEN_Q_META_RE = /^\*\*(?:열린\s*질문|다음\s*질문|Open\s+Question)\*\*\s*:\s*(.+)$/i;
+    const buildOpenQuestionPrompt = (rawQuestion) => {
+      const q = cleanMetadataText(rawQuestion).trim();
+      if (!q) return '';
+      const docLabel = path.basename(relKey || 'doc.md');
+      return docLang === 'ko'
+        ? `이전 문서(${docLabel})의 열린 질문 이어서 설명해줘: ${q}`
+        : `Follow up on the open question from ${docLabel}: ${q}`;
+    };
     while (i < lines.length) {
       const line = lines[i];
       if (!line.trim() || /^<a\s+id="[^"]+"><\/a>\s*$/.test(line.trim())) { i++; continue; }
@@ -686,10 +697,14 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
         const plain = cleanMetadataText(rawText);
         const secId = slugify(plain);
         if (level === 1) {
+          inOpenQuestionSec = false;
           if (!hasDocTitle) { docTitle = plain; hasDocTitle = true; }
           out.push(`<h1 id="${escHtml(secId)}">${renderInline(rawText)}</h1>`);
         } else {
-          if (level === 2 || level === 3) toc.push({ id: secId, text: plain, level });
+          if (level === 2 || level === 3) {
+            toc.push({ id: secId, text: plain, level });
+            inOpenQuestionSec = OPEN_Q_HEADING_RE.test(plain);
+          }
           out.push(`<h${level} id="${escHtml(secId)}">${renderInline(rawText)}</h${level}>`);
         }
         i++;
@@ -828,7 +843,22 @@ export function parseDocument(entry, rootDir, explicitLang = null) {
                 k++;
                 continue;
               }
-              html += `<li>${renderInline(cur.text)}`;
+              const metaOqMatch = minIndent === baseIndent ? cur.text.match(OPEN_Q_META_RE) : null;
+              if (metaOqMatch) {
+                const promptText = buildOpenQuestionPrompt(metaOqMatch[1]);
+                const copyBtn = promptText
+                  ? ` <button type="button" class="prompt-copy-btn" data-prompt="${escHtml(promptText)}" title="${escHtml(ui.copyPromptTitle)}">${escHtml(ui.copyPrompt)}</button>`
+                  : '';
+                html += `<li class="open-q-meta">${renderInline(cur.text)}${copyBtn}`;
+              } else if (inOpenQuestionSec && minIndent === baseIndent) {
+                const promptText = buildOpenQuestionPrompt(cur.text);
+                const copyBtn = promptText
+                  ? `<button type="button" class="prompt-copy-btn" data-prompt="${escHtml(promptText)}" title="${escHtml(ui.copyPromptTitle)}">${escHtml(ui.copyPrompt)}</button>`
+                  : '';
+                html += `<li class="open-q-item"><span class="open-q-text">${renderInline(cur.text)}</span>${copyBtn}`;
+              } else {
+                html += `<li>${renderInline(cur.text)}`;
+              }
               k++;
               if (k < items.length && items[k].indent > minIndent) {
                 const sub = renderListSlice(items, k, items[k].indent);

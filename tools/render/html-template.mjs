@@ -726,6 +726,39 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
     background: var(--blue);
     color: #FFFFFF;
   }
+  .open-q-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .open-q-text { flex: 1 1 240px; min-width: 0; }
+  .prompt-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-left: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    color: var(--blue);
+    font: 600 11.2px/1.3 var(--font-sans);
+    cursor: pointer;
+    vertical-align: middle;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  .prompt-copy-btn:hover, .prompt-copy-btn:focus-visible {
+    border-color: var(--blue);
+    background: var(--blue-fill);
+    outline: none;
+  }
+  .prompt-copy-btn.is-copied {
+    border-color: var(--blue);
+    background: var(--blue);
+    color: #FFFFFF;
+  }
   .pc-fields {
     display: flex;
     flex-direction: column;
@@ -1860,31 +1893,42 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
     });
   });
 
-  document.querySelectorAll('.prompt-card[data-prompt]').forEach(card => {
-    const pill = card.querySelector('.pc-copy-pill');
-    let timer = null;
-    function triggerCopy() {
-      const sel = window.getSelection();
-      if (sel && sel.toString().trim().length > 0) return;
-      const text = card.dataset.prompt || '';
-      if (!text) return;
-      copyPlainText(text).then(() => {
-        card.classList.add('is-copied');
-        if (pill) pill.textContent = UI.copied;
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          card.classList.remove('is-copied');
-          if (pill) pill.textContent = UI.copyPrompt;
-        }, 1800);
-      });
-    }
-    card.addEventListener('click', triggerCopy);
-    card.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        triggerCopy();
-      }
+  const promptCopyTimers = new WeakMap();
+  function triggerPromptCopy(el) {
+    const sel = window.getSelection();
+    if (sel && sel.toString().trim().length > 0) return;
+    const text = el.dataset.prompt || '';
+    if (!text) return;
+    const pill = el.classList.contains('prompt-card') ? el.querySelector('.pc-copy-pill') : el;
+    copyPlainText(text).then(() => {
+      el.classList.add('is-copied');
+      if (pill) pill.textContent = UI.copied;
+      const prevTimer = promptCopyTimers.get(el);
+      if (prevTimer) clearTimeout(prevTimer);
+      promptCopyTimers.set(el, setTimeout(() => {
+        el.classList.remove('is-copied');
+        if (pill) pill.textContent = UI.copyPrompt;
+      }, 1800));
     });
+  }
+  document.addEventListener('click', e => {
+    const btn = e.target && e.target.closest ? e.target.closest('.prompt-copy-btn[data-prompt]') : null;
+    if (btn) {
+      e.preventDefault();
+      e.stopPropagation();
+      triggerPromptCopy(btn);
+      return;
+    }
+    const card = e.target && e.target.closest ? e.target.closest('.prompt-card[data-prompt]') : null;
+    if (card) triggerPromptCopy(card);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const card = e.target && e.target.closest ? e.target.closest('.prompt-card[data-prompt]') : null;
+    if (card) {
+      e.preventDefault();
+      triggerPromptCopy(card);
+    }
   });
 
   // Persist theme preference cleanly across independent HTML pages via localStorage

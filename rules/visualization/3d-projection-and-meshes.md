@@ -29,7 +29,7 @@ Options: `{ projection: 'perspective' | 'orthographic', yaw: 38, pitch: 24, dist
 | `s.wireframe(vertices, edges, { color, w, dash, opacity })` | Draw 3D silhouettes, bounding cages, and wireframe outlines |
 | `s.polygon3D(pts3D, { fill, stroke, strokeW, opacity, shade })` | Draw 3D faces or translucent cut planes with optional Lambert flat shading |
 | `s.surfaceMesh(fn, { xDomain, yDomain, steps, fill, stroke, opacity, shade, wireframe })` | Sample `z = fn(x, y)` or parametric `fn(u, v) -> [x, y, z]` into depth-sorted quads |
-| `s.vector3D(from, to, { color, w, label })` / `s.point3D(pt, { r, fill, label })` | Annotate gradients, normal vectors, optima, or sample points |
+| `s.vector3D(from, to, { color, w, label, labelDx, labelDy, halo })` / `s.point3D(pt, { r, fill, label, labelDx, labelDy, halo })` | Annotate gradients, normal vectors, optima, or sample points (auto-offsets outward along 2D vector direction with theme-safe `halo: true` by default) |
 | `s.flush()` | Painter-sort buffered faces/edges back-to-front and emit SVG or draw to Canvas |
 
 ## 4. Example: Static SVG Saddle Surface + Translucent Cut Plane
@@ -49,3 +49,5 @@ s.point3D([0, 0, 0], { r: 4.5, fill: PALETTE.orange, label: 'Saddle (0,0,0)' });
 s.flush();
 const { svg, warnings } = c.render();
 ```
+
+- **Tip**: When displaying numeric matrices or tensor readouts alongside 3D demos, style the readout box with `white-space: pre; font-family: var(--font-mono);` so columns stay aligned across updates.

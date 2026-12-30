@@ -2,6 +2,12 @@
 
 All notable changes to **MousePad** are documented in this file.
 
+## v0.5.1
+
+- **1-Click Open Question & Follow-Up Prompt Copy**: Automatically attach 1-click `.prompt-copy-btn[data-prompt]` buttons (with document context) to bullets under `## 열린 질문` / `## Open Question(s)` and top metadata `- **열린 질문**:` / `- **Open Question**:` bullets, wired via delegated click handling; unified the follow-up table last-column header rule (`프롬프트` / `Prompt`) across `rules/00-core.md` and category guides.
+- **3D Label Directional Auto-Offset & Theme-Safe Halo**: Updated `scene3D` (SVG) and `createScene3D` (Canvas) `vector3D()` to auto-offset labels outward along the projected 2D vector direction with smart alignment (`r`/`c`/`l`), added `labelDx`/`labelDy`/`halo` options to `vector3D()` and `point3D()`, and rendered theme-safe `var(--bg)` / `P.bg` halos in `flush()`.
+- **`plotFn()` Asymptote & Discontinuity Splitting**: Split `axisFrame().plotFn()` into separate `M` subpaths across non-finite values, extreme divergence, or adjacent asymptote jumps (`1/x`, `tan`, `sec`) to prevent spurious vertical lines; added concise 2D/3D authoring tips.
+
 ## v0.5.0
 
 Consolidates Phases 1–3 (`v0.5.0-a`, `v0.5.0-b`, `v0.5.0-c`) into the `v0.5.0` release while preserving **zero external npm/CDN dependencies**, **100% offline `file:///` execution**, and **full backward compatibility** with existing `overview.md` books and hand-written `demos/*.html` simulators.

@@ -813,21 +813,43 @@ export function createScene3D(ctx, x, y, w, h, {
     }
   };
 
-  const vector3D = (from, to, { color = P.orange, w: sw = 2.0, label = null } = {}) => {
+  const vector3D = (from, to, { color = P.orange, w: sw = 2.0, label = null, labelDx = null, labelDy = null, halo = true } = {}) => {
     if (!isFinitePt3(from) || !isFinitePt3(to)) return;
     addLine(from, to, { color, w: sw, arrow: true, opacity: 1 });
     if (label) {
+      const p1 = project(from[0], from[1], from[2]);
       const p2 = project(to[0], to[1], to[2]);
-      if (p2) labels.push({ x: p2.sx + 6, y: p2.sy - 4, text: label, color });
+      if (p2) {
+        let dx = labelDx, dy = labelDy, align = 'left';
+        if (dx === null || dy === null) {
+          const vx = p1 ? (p2.sx - p1.sx) : 1;
+          const vy = p1 ? (p2.sy - p1.sy) : -0.4;
+          const L = Math.hypot(vx, vy);
+          const ux = L > 1e-3 ? vx / L : 1;
+          const uy = L > 1e-3 ? vy / L : -0.4;
+          const pad = 10;
+          if (dx === null) dx = ux * pad;
+          if (dy === null) dy = uy * pad;
+          align = ux < -0.25 ? 'right' : (ux > 0.25 ? 'left' : 'center');
+        } else {
+          align = dx < -2 ? 'right' : (dx > 2 ? 'left' : 'center');
+        }
+        labels.push({ x: p2.sx + dx, y: p2.sy + dy, text: label, color, align, halo: halo !== false });
+      }
     }
   };
 
-  const point3D = (pt, { r = 4, fill = P.orange, stroke = P.bg, label = null } = {}) => {
+  const point3D = (pt, { r = 4, fill = P.orange, stroke = P.bg, label = null, labelDx = null, labelDy = null, halo = true } = {}) => {
     if (!isFinitePt3(pt)) return;
     const p = project(pt[0], pt[1], pt[2]);
     if (!p) return;
     items.push({ kind: 'point', depth: p.depth - 0.01, p, r, fill, stroke });
-    if (label) labels.push({ x: p.sx + r + 5, y: p.sy - 4, text: label, color: fill });
+    if (label) {
+      const dx = labelDx !== null ? labelDx : (r + 5);
+      const dy = labelDy !== null ? labelDy : -4;
+      const align = dx < -2 ? 'right' : (dx > 2 ? 'left' : 'center');
+      labels.push({ x: p.sx + dx, y: p.sy + dy, text: label, color: fill, align, halo: halo !== false });
+    }
   };
 
   const flush = () => {
@@ -901,8 +923,14 @@ export function createScene3D(ctx, x, y, w, h, {
     ctx.save();
     ctx.font = '700 11.5px Pretendard, -apple-system, sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
     for (const lb of labels) {
+      ctx.textAlign = lb.align || 'left';
+      if (lb.halo !== false && typeof ctx.strokeText === 'function') {
+        ctx.strokeStyle = P.bg;
+        ctx.lineWidth = 3.5;
+        ctx.lineJoin = 'round';
+        ctx.strokeText(lb.text, lb.x, lb.y);
+      }
       ctx.fillStyle = lb.color;
       ctx.fillText(lb.text, lb.x, lb.y);
     }

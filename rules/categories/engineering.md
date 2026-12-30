@@ -20,4 +20,4 @@
 
 - Pair with [`visualization.md`](./visualization.md) when geometric transforms, curves, state transitions, or dynamic simulations prove the insight faster than prose.
 - Link core terms via `[Term](#term-id)` to `## 용어 정리` / `## Glossary` when helpful, and render paired HTML via `md-to-html.mjs`.
-- Optionally close with a follow-up prompt table (`concepts/<topic>.md`, `guide/recipe-<usecase>.md`, or `architecture/<subsystem>.md`) when suggesting next exploration paths.
+- Optionally close with a follow-up prompt table (`concepts/<topic>.md`, `guide/recipe-<usecase>.md`, or `architecture/<subsystem>.md`) when suggesting next exploration paths — **the last column header must include `프롬프트` or `Prompt` (e.g., `요청 프롬프트`)** so `md-to-html.mjs` converts it into 1-click copyable cards.

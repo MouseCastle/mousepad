@@ -294,7 +294,7 @@ export class SvgCanvas {
     return runs.length ? runs : [{ text: '', color: baseColor, bold: baseBold, mono: baseMono }];
   }
 
-  text(x, y, str, { size = 12.5, color = PALETTE.ink, bold = false, align = 'l', w = null, mono = false, track = true, opacity = 1 } = {}) {
+  text(x, y, str, { size = 12.5, color = PALETTE.ink, bold = false, align = 'l', w = null, mono = false, track = true, opacity = 1, halo = false } = {}) {
     if (size < MIN_FONT_PX) this.warnings.push(`text ${size}px < ${MIN_FONT_PX}px: "${stripInlineMarks(str).slice(0, 24)}"`);
     const lines = String(str).split('\n');
     const lh = size * 1.38;
@@ -303,19 +303,20 @@ export class SvgCanvas {
     const anchor = align === 'c' ? 'middle' : (align === 'r' ? 'end' : 'start');
     const ax = align === 'c' ? x + bw / 2 : (align === 'r' ? x + bw : x);
     const opAttr = opacity < 1 ? ` opacity="${opacity}"` : '';
+    const haloAttr = halo ? ` paint-order="stroke" stroke="${PALETTE.bg}" stroke-width="3.5" stroke-linejoin="round"` : '';
 
     lines.forEach((ln, i) => {
       const base = y + i * lh + size * 0.82;
       const runs = this._parseRuns(ln, color, bold, mono);
       if (runs.length === 1 && !runs[0].mono && runs[0].color === color && runs[0].bold === bold) {
         const ff = mono ? FONT_MONO : FONT_SANS;
-        this.els.push(`<text x="${ax.toFixed(1)}" y="${base.toFixed(1)}" font-family="${ff}" font-size="${size}" font-weight="${bold ? 700 : 400}" fill="${color}" text-anchor="${anchor}"${opAttr}>${escXml(runs[0].text)}</text>`);
+        this.els.push(`<text x="${ax.toFixed(1)}" y="${base.toFixed(1)}" font-family="${ff}" font-size="${size}" font-weight="${bold ? 700 : 400}" fill="${color}" text-anchor="${anchor}"${opAttr}${haloAttr}>${escXml(runs[0].text)}</text>`);
       } else {
         const spans = runs.map(r => {
           const ff = r.mono ? ` font-family="${FONT_MONO}"` : '';
           return `<tspan fill="${r.color}" font-weight="${r.bold ? 700 : 400}"${ff}>${escXml(r.text)}</tspan>`;
         }).join('');
-        this.els.push(`<text x="${ax.toFixed(1)}" y="${base.toFixed(1)}" font-family="${mono ? FONT_MONO : FONT_SANS}" font-size="${size}" text-anchor="${anchor}" xml:space="preserve"${opAttr}>${spans}</text>`);
+        this.els.push(`<text x="${ax.toFixed(1)}" y="${base.toFixed(1)}" font-family="${mono ? FONT_MONO : FONT_SANS}" font-size="${size}" text-anchor="${anchor}" xml:space="preserve"${opAttr}${haloAttr}>${spans}</text>`);
       }
     });
     const bxX = align === 'l' || !w ? x : (align === 'c' ? x + (w - maxW) / 2 : x + w - maxW);
@@ -1922,21 +1923,44 @@ export class SvgCanvas {
       areaFill = null, areaTo = y0, areaOpacity = 0.28,
       label = '', labelAt = null, labelDy = -16, labelAlign = 'r'
     } = {}) => {
-      const pts = [];
+      const ySpan = Math.max(1e-9, Math.abs(y1 - y0));
+      const yMid = (y0 + y1) / 2;
+      const maxDev = 20 * ySpan;
+      const maxJump = 5 * ySpan;
+      const segments = [];
+      let curSeg = [];
+      let prevVy = null;
       const n = Math.max(4, samples);
       for (let i = 0; i <= n; i++) {
         const vx = xMin + ((xMax - xMin) * i) / n;
         const vy = fn(vx);
-        if (!Number.isFinite(vy)) continue;
-        pts.push(mapRaw(vx, vy));
+        const valid = Number.isFinite(vy) && Math.abs(vy - yMid) <= maxDev;
+        if (!valid) {
+          if (curSeg.length >= 2) segments.push(curSeg);
+          curSeg = [];
+          prevVy = null;
+          continue;
+        }
+        if (prevVy !== null && Math.abs(vy - prevVy) > maxJump) {
+          if (curSeg.length >= 2) segments.push(curSeg);
+          curSeg = [];
+        }
+        curSeg.push(mapRaw(vx, vy));
+        prevVy = vy;
       }
-      if (pts.length < 2) return [];
-      const d = pts.map(([ax, ay], i) => `${i === 0 ? 'M' : 'L'} ${ax.toFixed(1)},${ay.toFixed(1)}`).join(' ');
+      if (curSeg.length >= 2) segments.push(curSeg);
+      if (!segments.length) return [];
+      const d = segments
+        .map(seg => seg.map(([ax, ay], i) => `${i === 0 ? 'M' : 'L'} ${ax.toFixed(1)},${ay.toFixed(1)}`).join(' '))
+        .join(' ');
       withClip(clip, () => {
         if (areaFill) {
           const baseY = rawMapY(areaTo);
-          const first = pts[0], last = pts[pts.length - 1];
-          const areaD = `${d} L ${last[0].toFixed(1)},${baseY.toFixed(1)} L ${first[0].toFixed(1)},${baseY.toFixed(1)} Z`;
+          const areaD = segments.map(seg => {
+            const segD = seg.map(([ax, ay], i) => `${i === 0 ? 'M' : 'L'} ${ax.toFixed(1)},${ay.toFixed(1)}`).join(' ');
+            const first = seg[0], last = seg[seg.length - 1];
+            return `${segD} L ${last[0].toFixed(1)},${baseY.toFixed(1)} L ${first[0].toFixed(1)},${baseY.toFixed(1)} Z`;
+          }).join(' ');
           self.els.push(`<path d="${areaD}" fill="${areaFill}" opacity="${areaOpacity}" stroke="none"/>`);
         }
         self.path(d, { color, w: lw, dash, opacity });
@@ -1953,7 +1977,7 @@ export class SvgCanvas {
           });
         }
       }
-      return pts;
+      return segments.flat();
     };
 
     const shadeBetween = (fnTop, fnBot, {
@@ -2640,22 +2664,42 @@ export class SvgCanvas {
       }
     };
 
-    const vector3D = (from, to, { color = PALETTE.orange, w: sw = 2.0, label = null } = {}) => {
+    const vector3D = (from, to, { color = PALETTE.orange, w: sw = 2.0, label = null, labelDx = null, labelDy = null, halo = true } = {}) => {
       if (!isFinitePt3(from) || !isFinitePt3(to)) return;
       addLine(from, to, { color, w: sw, arrow: true, opacity: 1 });
       if (label) {
+        const p1 = project(from[0], from[1], from[2]);
         const p2 = project(to[0], to[1], to[2]);
-        if (p2) labels.push({ x: p2.sx + 6, y: p2.sy - 8, text: label, color, size: 11.5, bold: true });
+        if (p2) {
+          let dx = labelDx, dy = labelDy, align = 'l';
+          if (dx === null || dy === null) {
+            const vx = p1 ? (p2.sx - p1.sx) : 1;
+            const vy = p1 ? (p2.sy - p1.sy) : -0.6;
+            const L = Math.hypot(vx, vy);
+            const ux = L > 1e-3 ? vx / L : 1;
+            const uy = L > 1e-3 ? vy / L : -0.6;
+            const pad = 10;
+            if (dx === null) dx = ux * pad;
+            if (dy === null) dy = uy * pad - 6;
+            align = ux < -0.25 ? 'r' : (ux > 0.25 ? 'l' : 'c');
+          } else {
+            align = dx < -2 ? 'r' : (dx > 2 ? 'l' : 'c');
+          }
+          labels.push({ x: p2.sx + dx, y: p2.sy + dy, text: label, color, size: 11.5, bold: true, align, halo: halo !== false });
+        }
       }
     };
 
-    const point3D = (pt, { r = 4, fill = PALETTE.orange, stroke = PALETTE.bg, label = null } = {}) => {
+    const point3D = (pt, { r = 4, fill = PALETTE.orange, stroke = PALETTE.bg, label = null, labelDx = null, labelDy = null, halo = true } = {}) => {
       if (!isFinitePt3(pt)) return;
       const p = project(pt[0], pt[1], pt[2]);
       if (!p) return;
       items.push({ kind: 'point', depth: p.depth - 0.01, p, r, fill, stroke });
       if (label) {
-        labels.push({ x: p.sx + r + 5, y: p.sy - 7, text: label, color: fill, size: 11, bold: true });
+        const dx = labelDx !== null ? labelDx : (r + 5);
+        const dy = labelDy !== null ? labelDy : -7;
+        const align = dx < -2 ? 'r' : (dx > 2 ? 'l' : 'c');
+        labels.push({ x: p.sx + dx, y: p.sy + dy, text: label, color: fill, size: 11, bold: true, align, halo: halo !== false });
       }
     };
 
@@ -2694,7 +2738,15 @@ export class SvgCanvas {
           }
         }
         for (const lb of labels) {
-          self.text(lb.x, lb.y, lb.text, { size: lb.size, color: lb.color, bold: lb.bold, track: false });
+          self.text(lb.x, lb.y, lb.text, {
+            size: lb.size,
+            color: lb.color,
+            bold: lb.bold,
+            align: lb.align || 'l',
+            w: 0,
+            halo: lb.halo !== false,
+            track: false
+          });
         }
       };
       if (clip) self.clipRect(x, y, w, h, emitAll);

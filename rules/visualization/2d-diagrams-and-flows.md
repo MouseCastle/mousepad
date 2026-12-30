@@ -46,3 +46,4 @@ const { svg, warnings } = c.render();
 
 - Always inspect `c.render().warnings`: resolve text overlaps, out-of-bounds labels, border crossings, and any non-finite geometry warnings (`NaN`/`Infinity`).
 - Use `flowWave()` for multi-edge causal motion instead of scattering `≥3` independent `flowPulse()` calls.
+- When proportional magnitude comparison (bandwidth, traffic, probability mass, budget share) is the core insight, prefer `massFlow()` or `propBar()` over generic boxes with uniform single arrows.

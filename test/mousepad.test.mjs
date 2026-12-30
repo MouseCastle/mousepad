@@ -2457,6 +2457,124 @@ export function mount() {}
   });
 });
 
+describe('Suite 19: v0.5.1 Patch — Open Question Copy UI, 3D Label Auto-Offset/Halo & plotFn Asymptotes', () => {
+  it('attaches 1-click prompt-copy buttons to ## 열린 질문 / ## Open Question bullets and top metadata bullets with delegated click handler', () => {
+    withTempDir('mousepad-v051-openq-', dir => {
+      const koMd = path.join(dir, 'monty.md');
+      fs.writeFileSync(koMd, `# 몬티홀 확장
+
+- **열린 질문**: 진행자가 무작위로 문을 열면 승률은 어떻게 바뀌나?
+
+## 열린 질문
+
+- 문이 100개일 때 98개를 열어주면 승률은?
+- 진행자가 가끔만 답을 아는 혼합 전략은?
+`, 'utf8');
+      const enMd = path.join(dir, 'braking.md');
+      fs.writeFileSync(enMd, `# Braking Distance
+
+- **Open Question**: How does wet-road friction alter stopping distance?
+
+## Open Questions
+
+- What happens when reaction time is non-zero?
+`, 'utf8');
+
+      renderTarget(koMd, path.join(dir, 'monty.html'), { quiet: true, strict: true, lang: 'ko' });
+      renderTarget(enMd, path.join(dir, 'braking.html'), { quiet: true, strict: true, lang: 'en' });
+
+      const koHtml = fs.readFileSync(path.join(dir, 'monty.html'), 'utf8');
+      assert.ok(koHtml.includes('class="open-q-meta"'), 'top metadata open-question bullet must get open-q-meta class');
+      assert.ok(koHtml.includes('class="open-q-item"'), 'open-question section bullets must get open-q-item class');
+      assert.ok(
+        koHtml.includes('data-prompt="이전 문서(monty.md)의 열린 질문 이어서 설명해줘: 진행자가 무작위로 문을 열면 승률은 어떻게 바뀌나?"'),
+        'Korean top metadata open-question data-prompt must include document context'
+      );
+      assert.ok(
+        koHtml.includes('data-prompt="이전 문서(monty.md)의 열린 질문 이어서 설명해줘: 문이 100개일 때 98개를 열어주면 승률은?"'),
+        'Korean section open-question data-prompt must include document context'
+      );
+      assert.ok(koHtml.includes('.prompt-copy-btn[data-prompt]'), 'rendered HTML must wire click handler for .prompt-copy-btn[data-prompt]');
+      checkInlineScripts(koHtml);
+
+      const enHtml = fs.readFileSync(path.join(dir, 'braking.html'), 'utf8');
+      assert.ok(
+        enHtml.includes('data-prompt="Follow up on the open question from braking.md: How does wet-road friction alter stopping distance?"'),
+        'English top metadata open-question data-prompt must include document context'
+      );
+      assert.ok(
+        enHtml.includes('data-prompt="Follow up on the open question from braking.md: What happens when reaction time is non-zero?"'),
+        'English section open-question data-prompt must include document context'
+      );
+      assert.equal(/[\uAC00-\uD7A3]/.test(enHtml), false, 'English HTML with open-question copy buttons must contain zero Korean characters');
+      checkInlineScripts(enHtml);
+    });
+  });
+
+  it('places left-pointing 3D vector labels outward with text-anchor="end" and emits theme-safe halo in SVG and Canvas', async () => {
+    const c = new SvgCanvas(600, 360);
+    const s = c.scene3D(20, 20, 560, 320, { yaw: 38, pitch: 24 });
+    const pOrigin = s.project(0, 0, 0);
+    const pLeft = s.project(-1, 0, 0);
+    assert.ok(pLeft.sx < pOrigin.sx, 'expected (-1, 0, 0) to project left of origin');
+    s.vector3D([0, 0, 0], [-1, 0, 0], { label: 'v_left' });
+    s.point3D([0.5, 0.5, 0.2], { label: 'P0', labelDx: -8, labelDy: -6, halo: true });
+    s.flush();
+    const { svg, warnings } = c.render();
+    assert.equal(warnings.length, 0, `unexpected SVG warnings: ${warnings.join('; ')}`);
+    const leftTextM = svg.match(/<text\s+x="([^"]+)"[^>]*text-anchor="end"[^>]*paint-order="stroke"[^>]*stroke="var\(--bg[^"]*\)"[^>]*>v_left<\/text>/);
+    assert.ok(leftTextM, `expected outward right-aligned haloed v_left text in SVG:\n${svg}`);
+    assert.ok(Number(leftTextM[1]) < pLeft.sx, `expected v_left x (${leftTextM[1]}) < tip sx (${pLeft.sx.toFixed(1)})`);
+    assert.match(svg, /<text[^>]*text-anchor="end"[^>]*paint-order="stroke"[^>]*>P0<\/text>/);
+
+    // Verify Canvas createScene3D also draws strokeText halo and right-aligns leftward vector label
+    const mod = await import('../tools/visual/canvas-primitives.js');
+    const strokes = [];
+    const fills = [];
+    const mockCtx = {
+      save() {}, restore() {}, beginPath() {}, closePath() {}, rect() {}, clip() {},
+      moveTo() {}, lineTo() {}, arc() {}, fill() {}, stroke() {}, setLineDash() {},
+      strokeText(text, x, y) { strokes.push({ text, x, y, align: this.textAlign, strokeStyle: this.strokeStyle, lineWidth: this.lineWidth }); },
+      fillText(text, x, y) { fills.push({ text, x, y, align: this.textAlign }); }
+    };
+    const cs = mod.createScene3D(mockCtx, 20, 20, 560, 320, { yaw: 38, pitch: 24 });
+    const cpLeft = cs.project(-1, 0, 0);
+    cs.vector3D([0, 0, 0], [-1, 0, 0], { label: 'v_left' });
+    cs.flush();
+    assert.equal(strokes.length, 1);
+    assert.equal(strokes[0].text, 'v_left');
+    assert.equal(strokes[0].align, 'right');
+    assert.ok(strokes[0].x < cpLeft.sx);
+    assert.equal(strokes[0].lineWidth, 3.5);
+    assert.equal(fills.length, 1);
+  });
+
+  it('splits axisFrame().plotFn() into multiple M subpaths across NaN, Infinity, and asymptote jumps', () => {
+    const c = new SvgCanvas(640, 320);
+    const ax = c.axisFrame(40, 20, 560, 260, { xDomain: [-2, 2], yDomain: [-5, 5] });
+    // 1/x diverges and flips sign across x = 0
+    ax.plotFn(x => (Math.abs(x) < 1e-6 ? Number.NaN : 1 / x), { samples: 80 });
+    // tan(x) has asymptotes at +-pi/2
+    const c2 = new SvgCanvas(640, 320);
+    const ax2 = c2.axisFrame(40, 20, 560, 260, { xDomain: [-3, 3], yDomain: [-4, 4] });
+    ax2.plotFn(x => Math.tan(x), { samples: 120 });
+
+    const out1 = c.render();
+    assert.equal(out1.warnings.length, 0, `unexpected warnings: ${out1.warnings.join('; ')}`);
+    const path1 = out1.svg.match(/<path d="([^"]+)"[^>]*stroke="var\(--blue[^"]*\)"/);
+    assert.ok(path1, 'expected 1/x path');
+    const mCount1 = (path1[1].match(/\bM\s/g) || []).length;
+    assert.ok(mCount1 >= 2, `expected >= 2 M subpaths for 1/x, got ${mCount1}: ${path1[1]}`);
+
+    const out2 = c2.render();
+    assert.equal(out2.warnings.length, 0, `unexpected warnings: ${out2.warnings.join('; ')}`);
+    const path2 = out2.svg.match(/<path d="([^"]+)"[^>]*stroke="var\(--blue[^"]*\)"/);
+    assert.ok(path2, 'expected tan(x) path');
+    const mCount2 = (path2[1].match(/\bM\s/g) || []).length;
+    assert.ok(mCount2 >= 3, `expected >= 3 M subpaths for tan(x) on [-3, 3], got ${mCount2}: ${path2[1]}`);
+  });
+});
+
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
   it('exports all 3 bundles with zero link, SSOT, or syntax errors', () => {
     withTempDir('mousepad-export-', dir => {
