@@ -2,6 +2,12 @@
 
 All notable changes to **MousePad** are documented in this file.
 
+## v0.5.4
+
+- **Default-Collapsed Book Layout**: Collapsed `#sidebarDrawer` by default across all viewports so `.prose` centers cleanly like a book page (`max-width: 980px`, paragraph width `74ch`); added floating desktop toggle `#desktopMenuBtn` (`☰`, subtle `opacity: 0.55`, hidden on mobile/print), unified single-`.brand` slide-over drawer, and `[` / `Ctrl/⌘+B` keyboard shortcuts (plus `Esc` / backdrop / TOC click close).
+- **No Spec-Sheet Intros & YAML Frontmatter Default**: Updated `rules/00-core.md`, `rules/language/ko.md`, and `rules/language/en.md` so chapters open naturally like a book directly under `# Title`, placing machine-indexed book metadata (`root`, `parent`, `relation`, `intent`, `assumptions`, `notation`, `open_question`) in YAML Frontmatter by default (preserving legacy body bullets as backward-compatible fallback) and avoiding mechanical `Core Question` / `Watch Point` label stamping.
+- **Flexible Optional Building Blocks**: Rewrote `templates/{engineering,general-study,library-study,code-analysis}.md` as non-prescriptive authoring building blocks without spec-sheet bullets or forced numbered skeletons, and softened `Template:` labels in `rules/categories/*.md` to `Optional Blocks:`.
+
 ## v0.5.3
 
 - **Book Bundle Chapter Hydration (`hydrateChapterContent`)**: Consolidated all chapter-scoped interactive bindings (`.term-btn`, `[data-zoom-stage]` + SVG `focusGroup`, `.ref-chip`, `.param-item.is-fn[data-decl]`, `.code-card`, `.predict-card`, detached `a.cross-doc-link`) into an idempotent `hydrateChapterContent(scopeEl)` helper invoked on initial standalone load and on every `--bundle=book` `<template>` mount; close open term/decl/ref popovers cleanly on chapter switches.

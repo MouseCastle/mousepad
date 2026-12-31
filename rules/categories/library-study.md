@@ -2,7 +2,7 @@
 
 > Scope: Frameworks, SDKs, open-source packages, **programming language onboarding & paradigm shifts**, practical API recipes & references  
 > Lens: **Caller / Switcher** (how to use idioms and APIs safely and effectively). Separate internal source tracing into [`code-analysis.md`](./code-analysis.md).  
-> Patterns: [`rules/patterns/library-study.md`](../patterns/library-study.md) · [`rules/patterns/core.md`](../patterns/core.md) | Template: [`templates/library-study.md`](../../templates/library-study.md)
+> Patterns: [`rules/patterns/library-study.md`](../patterns/library-study.md) · [`rules/patterns/core.md`](../patterns/core.md) | Optional Blocks: [`templates/library-study.md`](../../templates/library-study.md)
 
 ## 1. Core Principles
 

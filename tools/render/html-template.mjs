@@ -264,14 +264,17 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
   }
 
   .shell {
-    display: grid;
-    grid-template-columns: 272px minmax(0, 1fr);
+    display: block;
     width: 100%;
     min-height: 100vh;
   }
   .sidebar {
-    position: sticky;
+    position: fixed;
+    left: 0;
     top: 0;
+    bottom: 0;
+    z-index: 120;
+    width: min(300px, 86vw);
     height: 100vh;
     padding: 20px 15px 18px 16px;
     border-right: 1px solid var(--hair);
@@ -280,6 +283,16 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
     gap: 14px;
     overflow-y: auto;
     background: var(--bg);
+    box-shadow: 8px 0 28px rgba(15, 23, 42, 0.24);
+    transform: translateX(-104%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.2s ease, visibility 0.2s ease;
+  }
+  .sidebar.is-drawer-open {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
   }
   .brand { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
   #breadcrumbSlot:empty, #bookFooterSlot:empty { display: none; }
@@ -372,10 +385,10 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
   .tool-btn:hover { border-color: var(--blue); color: var(--blue); }
 
   .prose {
-    padding: 40px clamp(30px, 4vw, 68px) 104px;
+    padding: 44px clamp(24px, 4vw, 56px) 104px;
     width: 100%;
-    max-width: 1460px;
-    margin: 0;
+    max-width: 980px;
+    margin: 0 auto;
   }
   /* Tier 1: Structural Headings (Editorial Rhythm & Tone-Mapped Accents) */
   .prose h1 { font-size: 31px; line-height: 1.3; margin: 0 0 18px; color: var(--navy); letter-spacing: -0.025em; }
@@ -392,7 +405,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
   .prose h2 + h3, .prose h2 + p + h3 { margin-top: 22px; }
   .prose h4 { font-size: 11.8px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; margin: 22px 0 8px; color: var(--muted); }
   .prose h5, .prose h6 { font-size: 13.8px; margin: 16px 0 6px; color: var(--sub); }
-  .prose > p, .prose > ul, .prose > ol { max-width: 92ch; }
+  .prose > p, .prose > ul, .prose > ol, .bundle-chapter > p, .bundle-chapter > ul, .bundle-chapter > ol { max-width: 74ch; }
   .prose p { margin: 0 0 18px; }
   .prose strong { color: var(--ink); font-weight: 700; }
   .prose ul, .prose ol { margin: 0 0 22px; padding-left: 24px; }
@@ -1142,6 +1155,34 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
   .print-appendix { display: none; }
 
   /* Mobile topbar + slide-over drawer + responsive touch polish */
+  /* Floating desktop contents/tools toggle (default-collapsed book layout) */
+  .desktop-menu-btn {
+    position: fixed;
+    top: 18px;
+    left: 18px;
+    z-index: 95;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    color: var(--ink);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.55;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+    transition: opacity 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  }
+  .desktop-menu-btn:hover, .desktop-menu-btn:focus-visible {
+    opacity: 1;
+    border-color: var(--blue);
+    color: var(--blue);
+    outline: none;
+  }
   .mobile-topbar {
     display: none;
     position: sticky; top: 0; z-index: 90;
@@ -1163,15 +1204,16 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
   }
   .drawer-backdrop {
     display: none; position: fixed; inset: 0; z-index: 115;
-    background: rgba(15, 23, 42, 0.48); backdrop-filter: blur(2px);
+    background: rgba(15, 23, 42, 0.42); backdrop-filter: blur(2px);
   }
   .drawer-backdrop.open { display: block; }
-  .drawer-head-row { display: none; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .drawer-head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
   .drawer-close-btn {
-    min-width: 36px; min-height: 36px; border-radius: 8px;
+    min-width: 34px; min-height: 34px; border-radius: 8px;
     border: 1px solid var(--border); background: var(--bg-panel); color: var(--ink);
-    font-size: 15px; cursor: pointer;
+    font-size: 14px; cursor: pointer;
   }
+  .drawer-close-btn:hover { border-color: var(--blue); color: var(--blue); }
 
   /* On-demand interactive demo modal (--bundle=page & --bundle=book) */
   .demo-modal {
@@ -1197,16 +1239,8 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
   .bundle-chapter[hidden] { display: none !important; }
 
   @media (max-width: 960px) {
-    .shell { grid-template-columns: 1fr; }
+    .desktop-menu-btn { display: none; }
     .mobile-topbar { display: flex; }
-    .sidebar { display: none; }
-    .sidebar.is-drawer-open {
-      display: flex; flex-direction: column;
-      position: fixed; left: 0; top: 0; bottom: 0; z-index: 120;
-      width: min(310px, 86vw); max-height: 100vh; height: 100vh;
-      overflow-y: auto; box-shadow: 8px 0 28px rgba(15, 23, 42, 0.28);
-    }
-    .sidebar.is-drawer-open .drawer-head-row { display: flex; }
     .prose { padding: 20px 16px 68px; max-width: 100%; overflow-x: hidden; }
   }
   @media (max-width: 780px) {
@@ -1219,7 +1253,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
   @media print {
     body { background: #FFFFFF; color: #0F172A; font-size: 11pt; }
     .shell { display: block; }
-    .mobile-topbar, .drawer-backdrop, .demo-modal, .sidebar, .float-win, .term-popover, .decl-popover, .stage-tools, .lightbox, .detached-toast, .pa-more-wrap, .pc-copy-pill, .code-copy-btn { display: none !important; }
+    .desktop-menu-btn, .mobile-topbar, .drawer-backdrop, .demo-modal, .sidebar, .float-win, .term-popover, .decl-popover, .stage-tools, .lightbox, .detached-toast, .pa-more-wrap, .pc-copy-pill, .prompt-copy-btn, .code-copy-btn { display: none !important; }
     .prompt-card { break-inside: avoid; box-shadow: none !important; transform: none !important; }
     .pa-arg.is-extra { display: inline !important; }
     .stage-canvas { transform: none !important; }
@@ -1235,6 +1269,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
 </style>
 </head>
 <body>
+<button type="button" class="desktop-menu-btn" id="desktopMenuBtn" aria-label="${escHtml(ui.desktopMenuAria)}" title="${escHtml(ui.desktopMenuTitle)}" aria-expanded="false">☰</button>
 <header class="mobile-topbar" id="mobileTopbar">
   <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="${escHtml(ui.mobileMenu)}" aria-expanded="false">☰ <span>${escHtml(ui.mobileMenu)}</span></button>
   <span class="mobile-topbar-title" id="mobileTitle">${escHtml(doc.title)}</span>
@@ -1246,7 +1281,6 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
       <div class="brand" style="margin:0;">mousepad</div>
       <button type="button" class="drawer-close-btn" id="drawerCloseBtn" aria-label="${escHtml(ui.mobileMenuClose)}">✕</button>
     </div>
-    <div class="brand">mousepad</div>
     <div class="toc-wrap" id="tocWrap"${tocHtml ? '' : ' hidden'}><div class="toc-label">${escHtml(ui.tocLabel)}</div><nav class="toc-nav" id="tocNav" aria-label="${escHtml(ui.tocAria)}">${tocHtml}</nav></div>
     ${hasRefs ? `<div class="sidebar-hint">${ui.refHint}</div>` : ''}
     <div class="sidebar-actions">
@@ -2084,9 +2118,10 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
   syncReviewUi();
   document.getElementById('printBtn').addEventListener('click', () => window.print());
 
-  // Mobile slide-over drawer (<= 960px / 780px viewports)
+  // Unified slide-over sidebar drawer (default collapsed on all viewports)
   const sidebarDrawer = document.getElementById('sidebarDrawer');
   const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+  const desktopMenuBtn = document.getElementById('desktopMenuBtn');
   const drawerCloseBtn = document.getElementById('drawerCloseBtn');
   const drawerBackdrop = document.getElementById('drawerBackdrop');
   function openMobileDrawer() {
@@ -2094,17 +2129,21 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
     sidebarDrawer.classList.add('is-drawer-open');
     if (drawerBackdrop) drawerBackdrop.classList.add('open');
     if (mobileMenuBtn) mobileMenuBtn.setAttribute('aria-expanded', 'true');
+    if (desktopMenuBtn) desktopMenuBtn.setAttribute('aria-expanded', 'true');
   }
   function closeMobileDrawer() {
     if (!sidebarDrawer) return;
     sidebarDrawer.classList.remove('is-drawer-open');
     if (drawerBackdrop) drawerBackdrop.classList.remove('open');
     if (mobileMenuBtn) mobileMenuBtn.setAttribute('aria-expanded', 'false');
+    if (desktopMenuBtn) desktopMenuBtn.setAttribute('aria-expanded', 'false');
   }
-  if (mobileMenuBtn) mobileMenuBtn.addEventListener('click', () => {
+  function toggleSidebarDrawer() {
     if (sidebarDrawer && sidebarDrawer.classList.contains('is-drawer-open')) closeMobileDrawer();
     else openMobileDrawer();
-  });
+  }
+  if (mobileMenuBtn) mobileMenuBtn.addEventListener('click', toggleSidebarDrawer);
+  if (desktopMenuBtn) desktopMenuBtn.addEventListener('click', toggleSidebarDrawer);
   if (drawerCloseBtn) drawerCloseBtn.addEventListener('click', closeMobileDrawer);
   if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeMobileDrawer);
   if (sidebarDrawer) {
@@ -2112,6 +2151,15 @@ ${isBookBundle ? inlineBookScriptsHtml : (multiPage ? `<script src="${escHtml(do
       if (e.target.closest('a.toc-link')) closeMobileDrawer();
     });
   }
+  document.addEventListener('keydown', e => {
+    const t = e.target;
+    const isEditable = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+    if (isEditable) return;
+    if ((e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey) || ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'b' || e.key === 'B'))) {
+      e.preventDefault();
+      toggleSidebarDrawer();
+    }
+  });
 
   // On-demand interactive demo modal (--bundle=page & --bundle=book)
   const demoModal = document.getElementById('demoModal');

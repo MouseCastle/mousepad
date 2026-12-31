@@ -2,7 +2,7 @@
 
 > Scope: CS, mathematics, signal processing, AI, distributed & hardware systems—principles, algorithms, equations, quantitative trade-offs  
 > Lens: **First-principles designer** (implementation-agnostic mechanisms). Pair with [`library-study.md`](./library-study.md) for specific library APIs or [`code-analysis.md`](./code-analysis.md) for source traces.  
-> Patterns: [`rules/patterns/engineering.md`](../patterns/engineering.md) · [`rules/patterns/core.md`](../patterns/core.md) | Template: [`templates/engineering.md`](../../templates/engineering.md)
+> Patterns: [`rules/patterns/engineering.md`](../patterns/engineering.md) · [`rules/patterns/core.md`](../patterns/core.md) | Optional Blocks: [`templates/engineering.md`](../../templates/engineering.md)
 
 ## 1. Build-Up Principles
 

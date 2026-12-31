@@ -1,36 +1,48 @@
-# [Topic / Domain] Conceptual Analysis
+# General Study & Conceptual — Optional Authoring Building Blocks
 
-<a id="top"></a>
-
-- **Subject**: `<work, phenomenon, or methodology>`
-- **Purpose**: `<1-sentence central question & takeaway>`
-
-## 1. Concrete Scene & Central Paradox
-> **Core Question**: Open from a real-world scene or tension—never a dictionary definition.
-
-## 2. Structural Anatomy & Competing Lenses
-> **Watch Point**: State what contrast or positioning to read from the figure below.
-
-<!-- Embed generated SVG here: ./figs/framework_map.svg -->
-
-- Ground principles in verified real cases, theorists, or works (avoid long invented stories).
-
-## 3. Where It Works & Where It Breaks
-| Boundary | Symptom | Underlying Cause |
-| :--- | :--- | :--- |
-| **Condition A** | ... | ... |
-
-## 4. Practitioner Diagnostic Questions
-1. Concrete question 1 for auditing real work or decisions.
-2. Concrete question 2.
-
-## 5. Next Exploration Directions
-| Topic | Scope | When to Read | Prompt |
-| :--- | :--- | :--- | :--- |
-| **Domain Deep Dive** | Deeper theory / comparative cases | Exploring `<subtopic>` | "Analyze `<subtopic>` with verified real cases into concepts/<subtopic>.md" |
-| **Applied Workshop** | Applying the framework to a real project | Auditing or designing `<artifact>` | "Create a step-by-step diagnostic workshop in guide/workshop-<topic>.md" |
+> **Not a rigid skeleton**: Choose section count, sequence, and headings freely to fit the subject like a chapter in a good non-fiction book. Open directly below `# Title` with a concrete scene, dilemma, or historical/real-world case—never open with spec-sheet bullets (`Purpose`, `Scope`, `Target`).
 
 ---
 
-## Glossary
-- <a id="term-lens"></a>**Core Concept**: Clear domain definition.
+## Optional YAML Frontmatter (Invisible in HTML, Indexed into `nav.js` & `llms.txt`)
+
+```yaml
+---
+root: true                # optional: mark book root when multiple top-level .md exist
+parent: ../topic.md       # optional: attach as a child chapter
+relation: breaks — relaxes the rational-actor assumption
+intent: Contrast two competing explanations of institutional change using concrete historical cases
+assumptions: Focus on post-1945 monetary institutions
+open_question: Which failure modes repeat when central banks face supply shocks?
+---
+```
+
+---
+
+## Composable Markdown Blocks (Auto-Upgraded by `md-to-html.mjs`)
+
+- **Opening prose**: Lead with a vivid real-world case, decision tension, or paradox before introducing abstract frameworks.
+- **Comparison tables**: Contrast competing schools, periods, or design lenses across concrete criteria without forcing engineering jargon.
+- **Visual explanations**: Embed dark-synced SVGs from `./figs/<slug>.svg` (standard Markdown image syntax) for timelines, trade-off maps, or causal flows.
+- **Collapsible context & active recall (`<details>`)**:
+  ```markdown
+  <details>
+  <summary>Primary source context and caveats</summary>
+  Background evidence, counter-interpretations, or historical footnotes.
+  </details>
+
+  <details>
+  <summary>Predict: Which incentive breaks first if transparency rises without enforcement?</summary>
+  Actors shift from visible rule-breaking to formal compliance with hollow metrics.
+  </details>
+  ```
+- **Inline glossary tooltips (`#term-*`)**: Link `[Concept](#term-concept)` in prose and define under `## Glossary` (or `## 용어 정리`):
+  ```markdown
+  - <a id="term-concept"></a>**Concept**: Plain-language definition grounded in context.
+  ```
+- **Optional follow-up prompt table** *(last column header must include `Prompt` or `프롬프트` for 1-click copyable cards)*:
+  ```markdown
+  | Next Inquiry | Angle | Prompt |
+  | :--- | :--- | :--- |
+  | Supply-Shock Counterexample | Challenge the baseline framework | `Test this framework against the 1970s stagflation episode and highlight where its predictions fail.` |
+  ```

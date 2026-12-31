@@ -2,7 +2,7 @@
 
 > Scope: Humanities, social sciences, economics, history, psychology, UX, game/product/narrative design, strategy & creative craft  
 > Lens: **Conceptual learner / craft practitioner**. Combine with [`engineering.md`](./engineering.md) only when quantitative rigor or algorithms are central.  
-> Patterns: [`rules/patterns/general-study.md`](../patterns/general-study.md) · [`rules/patterns/core.md`](../patterns/core.md) | Template: [`templates/general-study.md`](../../templates/general-study.md)
+> Patterns: [`rules/patterns/general-study.md`](../patterns/general-study.md) · [`rules/patterns/core.md`](../patterns/core.md) | Optional Blocks: [`templates/general-study.md`](../../templates/general-study.md)
 
 ## 1. Narrative & Balance Principles
 

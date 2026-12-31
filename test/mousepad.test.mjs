@@ -2999,6 +2999,75 @@ const beta = 2;
   });
 });
 
+describe('Suite 22: v0.5.4 — Default-Collapsed Book Layout, YAML Frontmatter & Flexible Templates', () => {
+  it('renders #sidebarDrawer collapsed by default with centered book prose, #desktopMenuBtn, and [ / Ctrl+B shortcuts', () => {
+    withTempDir('mousepad-v054-drawer-', dir => {
+      const mdPath = path.join(dir, 'chapter.md');
+      fs.writeFileSync(mdPath, '# Book Chapter\n\nOpening paragraph without spec-sheet bullets.\n\n## Section One\n\nBody text.\n', 'utf8');
+      renderTarget(mdPath, path.join(dir, 'chapter.html'), { quiet: true, strict: true, lang: 'en' });
+      const html = fs.readFileSync(path.join(dir, 'chapter.html'), 'utf8');
+
+      assert.match(html, /<aside class="sidebar" id="sidebarDrawer">/, 'sidebarDrawer must not start with is-drawer-open');
+      assert.ok(html.includes('id="desktopMenuBtn"') && html.includes('aria-expanded="false"'));
+      assert.ok(html.includes('max-width: 980px') && html.includes('margin: 0 auto'));
+      assert.ok(html.includes('max-width: 74ch'));
+      assert.ok(html.includes("e.key === '['") && html.includes("e.key === 'b'"), 'keyboard shortcuts [ and Ctrl/Cmd+B must be wired');
+      // Single .brand inside sidebarDrawer (no duplicate brand)
+      const drawerSlice = html.slice(html.indexOf('id="sidebarDrawer"'), html.indexOf('</aside>'));
+      assert.equal((drawerSlice.match(/class="brand"/g) || []).length, 1, 'sidebarDrawer must render .brand exactly once');
+      checkInlineScripts(html);
+    });
+  });
+
+  it('indexes YAML frontmatter (parent, relation, intent) into nav.js and llms.txt without exposing it in rendered prose HTML', () => {
+    withTempDir('mousepad-v054-yaml-', dir => {
+      fs.writeFileSync(path.join(dir, 'root-topic.md'), `---
+root: true
+intent: Establish the core intuition behind memory coalescing
+---
+# Memory Coalescing
+
+When threads in a warp read adjacent addresses, the memory controller serves them in one transaction.
+`, 'utf8');
+      fs.writeFileSync(path.join(dir, 'bank-conflicts.md'), `---
+parent: ./root-topic.md
+relation: deepens — shared memory 32-way banking mechanics
+intent: Explain why stride-2 shared-memory access serializes warp loads
+---
+# Shared Memory Bank Conflicts
+
+Shared memory splits into 32 parallel banks that can each serve one 32-bit word per cycle.
+`, 'utf8');
+
+      const res = renderTarget(dir, null, { quiet: true, strict: true, lang: 'en' });
+      assert.equal(res.warnings.length, 0);
+
+      const childHtml = fs.readFileSync(path.join(dir, 'bank-conflicts.html'), 'utf8');
+      const mainSlice = childHtml.slice(childHtml.indexOf('<main class="prose">'), childHtml.indexOf('</main>'));
+      assert.equal(mainSlice.includes('parent: ./root-topic.md'), false, 'YAML parent must not leak into rendered prose HTML');
+      assert.equal(mainSlice.includes('relation: deepens'), false, 'YAML relation must not leak into rendered prose HTML');
+      assert.equal(mainSlice.includes('Explain why stride-2'), false, 'YAML intent must not leak into rendered prose HTML');
+
+      const llms = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8');
+      assert.ok(llms.includes('Explain why stride-2 shared-memory access serializes warp loads'));
+      assert.ok(llms.includes('- Relation: `deepens` (from [Memory Coalescing](./root-topic.md)) — shared memory 32-way banking mechanics'));
+
+      const navJs = fs.readFileSync(path.join(dir, 'nav.js'), 'utf8');
+      assert.match(navJs, /"kind":\s*"deepens"/);
+      assert.ok(navJs.includes('shared memory 32-way banking mechanics'));
+      new vm.Script(navJs);
+    });
+  });
+
+  it('keeps all 4 category templates free of spec-sheet Purpose/Scope/Target bullets', () => {
+    for (const name of ['engineering.md', 'general-study.md', 'library-study.md', 'code-analysis.md']) {
+      const content = fs.readFileSync(path.join(REPO_ROOT, 'templates', name), 'utf8');
+      assert.equal(/^[-*]\s*\*\*(?:Purpose|Scope|Target|Subject|대상\s*독자|읽는\s*대상|문서\s*목적)\*\*\s*:/mi.test(content), false, `${name} must not contain spec-sheet intro bullets`);
+      assert.ok(content.includes('```yaml'), `${name} should provide optional YAML frontmatter example`);
+    }
+  });
+});
+
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {
   it('exports all 3 bundles with zero link, SSOT, or syntax errors', () => {
     withTempDir('mousepad-export-', dir => {

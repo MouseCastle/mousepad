@@ -2,7 +2,7 @@
 
 > Scope: Source architecture, entry-to-exit execution tracing, conventions & invariants, subsystem deep dives  
 > Lens: **Maintainer** (authored architectural snapshot grounded in observed code). Pair with [`library-study.md`](./library-study.md) when detailed caller API recipes are also needed.  
-> Patterns: [`rules/patterns/code-analysis.md`](../patterns/code-analysis.md) · [`rules/patterns/core.md`](../patterns/core.md) | Template: [`templates/code-analysis.md`](../../templates/code-analysis.md)
+> Patterns: [`rules/patterns/code-analysis.md`](../patterns/code-analysis.md) · [`rules/patterns/core.md`](../patterns/core.md) | Optional Blocks: [`templates/code-analysis.md`](../../templates/code-analysis.md)
 
 ## 1. Exploration & Abstraction Principles
 
