@@ -494,12 +494,15 @@ function parseHtmlToMockElements(htmlText, state) {
 /**
  * Verify a standalone or compiled interactive demo HTML file headlessly using `node:vm`.
  */
-export function verifyDemoHtml(htmlText, label = 'demo.html') {
+export function verifyDemoHtml(htmlText, label = 'demo.html', uiSpec = null) {
   const errors = [];
   const warnings = [];
   if (!htmlText || typeof htmlText !== 'string') {
     return { ok: false, label, errors: [{ code: 'empty_html', message: 'Empty demo HTML' }], warnings, stats: { drawCalls: 0, controlsTested: 0 } };
   }
+  const minTextGap = Number.isFinite(Number(uiSpec?.clearance?.minTextToTextGapPx))
+    ? Number(uiSpec.clearance.minTextToTextGapPx)
+    : 3;
 
   const state = {
     phase: 'mount',
@@ -861,6 +864,18 @@ export function verifyDemoHtml(htmlText, label = 'demo.html') {
             y: Number(a.y.toFixed(1)),
             message: `canvas text overlap on ${c.id || 'canvas'} at (${a.x.toFixed(1)}, ${a.y.toFixed(1)}): "${a.text.slice(0, 24)}" x "${b.text.slice(0, 24)}"`
           });
+        } else if (minTextGap > 0) {
+          const gapX = Math.max(0, Math.max(a.left - b.right, b.left - a.right));
+          const gapY = Math.max(0, Math.max(a.top - b.bottom, b.top - a.bottom));
+          if (gapX === 0 && gapY > 0 && gapY < minTextGap) {
+            warnings.push({
+              code: 'tight_canvas_text_gap',
+              controlId: c.id || 'canvas',
+              x: Number(a.x.toFixed(1)),
+              y: Number(a.y.toFixed(1)),
+              message: `tight canvas text gap (${gapY.toFixed(1)}px < ${minTextGap}px) on ${c.id || 'canvas'}: "${a.text.slice(0, 20)}" / "${b.text.slice(0, 20)}"`
+            });
+          }
         }
       }
     }

@@ -3083,7 +3083,39 @@ Shared memory splits into 32 parallel banks that can each serve one 32-bit word 
   });
 });
 
-describe('Suite 23: v0.6.0 — Native SVG/Demo Math + 3-Axis Deterministic verify-book Gate', () => {
+describe('Suite 23: v0.6.0 — generate-ui-spec.mjs + Native SVG/Demo Math + 3-Axis Deterministic verify-book Gate', () => {
+  it('0) auto-generates Git-untracked .mousepad/ui-spec.json on first render, applies custom proseMaxWidthPx: 860, and overwrites back to 980 via generate-ui-spec.mjs', () => {
+    const gitignore = fs.readFileSync(path.join(REPO_ROOT, '.gitignore'), 'utf8');
+    assert.match(gitignore, /^\.mousepad\/$/m, '.gitignore must ignore .mousepad/');
+
+    withTempDir('mousepad-v060-uispec-', dir => {
+      fs.writeFileSync(path.join(dir, 'chapter.md'), '# Spec Test\n\nBook prose width should follow `.mousepad/ui-spec.json`.\n', 'utf8');
+
+      // 1. First render auto-creates .mousepad/ui-spec.json with proseMaxWidthPx: 980
+      renderTarget(dir, null, { quiet: true, strict: true, lang: 'en' });
+      const specPath = path.join(dir, '.mousepad', 'ui-spec.json');
+      assert.ok(fs.existsSync(specPath), 'first render must auto-create .mousepad/ui-spec.json');
+      const spec1 = JSON.parse(fs.readFileSync(specPath, 'utf8'));
+      assert.equal(spec1.schemaVersion, 'mousepad-ui-spec/1');
+      assert.equal(spec1.book.proseMaxWidthPx, 980);
+      assert.ok(fs.readFileSync(path.join(dir, 'chapter.html'), 'utf8').includes('--prose-max-width: 980px'));
+
+      // 2. Agent adjusts proseMaxWidthPx to 860 -> re-render reflects 860px in HTML CSS without overwriting custom spec
+      spec1.book.proseMaxWidthPx = 860;
+      fs.writeFileSync(specPath, JSON.stringify(spec1, null, 2), 'utf8');
+      renderTarget(dir, null, { quiet: true, strict: true, lang: 'en' });
+      assert.ok(fs.readFileSync(path.join(dir, 'chapter.html'), 'utf8').includes('--prose-max-width: 860px'));
+      assert.equal(JSON.parse(fs.readFileSync(specPath, 'utf8')).book.proseMaxWidthPx, 860);
+
+      // 3. Re-running generate-ui-spec.mjs overwrites .mousepad/ui-spec.json back to upstream spec (980)
+      execFileSync(process.execPath, [path.join(REPO_ROOT, 'tools', 'visual', 'generate-ui-spec.mjs'), dir], { stdio: 'pipe' });
+      const resetSpec = JSON.parse(fs.readFileSync(specPath, 'utf8'));
+      assert.equal(resetSpec.book.proseMaxWidthPx, 980);
+      renderTarget(dir, null, { quiet: true, strict: true, lang: 'en' });
+      assert.ok(fs.readFileSync(path.join(dir, 'chapter.html'), 'utf8').includes('--prose-max-width: 980px'));
+    });
+  });
+
   it('1) renders native $...$ inline math in svg-primitives.mjs (<tspan> sub/sup, accents, Greek) and demo-compiler.mjs offline HTML', async () => {
     const { auditSvgMarkup } = await import('../tools/visual/svg-primitives.mjs');
     const c = new SvgCanvas(640, 200, 'native_svg_math');
@@ -3335,11 +3367,13 @@ export function mount(root, MP) {
     });
   });
 
-  it('6) includes verify-book.mjs and verify-demo.mjs cleanly in all 3 SSOT exporter bundles', () => {
+  it('6) includes generate-ui-spec.mjs, ui-spec.mjs, verify-book.mjs, and verify-demo.mjs cleanly in all 3 SSOT exporter bundles', () => {
     withTempDir('mousepad-v060-export-', dir => {
       const skillOut = path.join(dir, 'skill');
       const out = execFileSync(process.execPath, [path.join(REPO_ROOT, 'export', 'export-skill.mjs'), '--out', skillOut, '--force'], { encoding: 'utf8' });
       assert.match(out, /Integrity check: PASS/);
+      assert.ok(fs.existsSync(path.join(skillOut, 'mousepad', 'scripts', 'visual', 'generate-ui-spec.mjs')));
+      assert.ok(fs.existsSync(path.join(skillOut, 'mousepad', 'scripts', 'visual', 'ui-spec.mjs')));
       assert.ok(fs.existsSync(path.join(skillOut, 'mousepad', 'scripts', 'render', 'verify-book.mjs')));
       assert.ok(fs.existsSync(path.join(skillOut, 'mousepad', 'scripts', 'render', 'verify-demo.mjs')));
     });

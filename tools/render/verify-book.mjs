@@ -16,6 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { auditSvgMarkup } from '../visual/svg-primitives.mjs';
+import { resolveUiSpec } from '../visual/ui-spec.mjs';
 import { verifyDemoHtml } from './verify-demo.mjs';
 
 const RAW_HTML_BLOCK_MATH_RE = /\$\$[^$\n]+\$\$/;
@@ -64,7 +65,7 @@ function looksLikeCurrencyOrCodeDollar(matchStr) {
 /**
  * Verify rendered chapter HTML / bundle wiring and layout integrity.
  */
-export function verifyHtmlLayoutAndWiring(htmlText, filePath, rootDir) {
+export function verifyHtmlLayoutAndWiring(htmlText, filePath, rootDir, uiSpec = null) {
   const relFile = path.relative(rootDir, filePath).replace(/\\/g, '/') || path.basename(filePath);
   const interactiveErrors = [];
   const interactiveWarnings = [];
@@ -89,7 +90,7 @@ export function verifyHtmlLayoutAndWiring(htmlText, filePath, rootDir) {
     // Skip tiny UI icon SVGs
     if (w > 0 && h > 0 && w < 64 && h < 64) continue;
     svgIdx++;
-    const res = auditSvgMarkup(svgChunk);
+    const res = auditSvgMarkup(svgChunk, uiSpec);
     for (const e of res.errors) graphicsErrors.push({ ...e, file: `${relFile}#svg-${svgIdx}` });
     for (const wItem of res.warnings) graphicsWarnings.push({ ...wItem, file: `${relFile}#svg-${svgIdx}` });
   }
@@ -244,6 +245,9 @@ export function verifyBook(targetPath, opts = {}) {
   const stat = fs.statSync(absTarget);
   const isDir = stat.isDirectory();
   const rootDir = isDir ? absTarget : path.dirname(absTarget);
+  const resolvedSpec = opts.uiSpec
+    ? opts.uiSpec
+    : resolveUiSpec({ targetDir: rootDir, specPath: opts.uiSpecPath || null, ensureFile: false }).spec;
 
   const svgFiles = new Set();
   const demoFiles = new Set();
@@ -307,7 +311,7 @@ export function verifyBook(targetPath, opts = {}) {
     axes.graphics.filesChecked++;
     const rel = path.relative(rootDir, svgPath).replace(/\\/g, '/') || path.basename(svgPath);
     const text = fs.readFileSync(svgPath, 'utf8');
-    const res = auditSvgMarkup(text);
+    const res = auditSvgMarkup(text, resolvedSpec);
     for (const e of res.errors) axes.graphics.errors.push({ ...e, file: rel });
     for (const w of res.warnings) axes.graphics.warnings.push({ ...w, file: rel });
   }
@@ -317,7 +321,7 @@ export function verifyBook(targetPath, opts = {}) {
     axes.interactive.filesChecked++;
     const rel = path.relative(rootDir, demoPath).replace(/\\/g, '/') || path.basename(demoPath);
     const text = fs.readFileSync(demoPath, 'utf8');
-    const res = verifyDemoHtml(text, rel);
+    const res = verifyDemoHtml(text, rel, resolvedSpec);
     for (const e of res.errors) axes.interactive.errors.push({ ...e, file: rel });
     for (const w of res.warnings) axes.interactive.warnings.push({ ...w, file: rel });
   }
@@ -326,7 +330,7 @@ export function verifyBook(targetPath, opts = {}) {
   for (const htmlPath of Array.from(htmlFiles).sort()) {
     axes.layout.filesChecked++;
     const text = fs.readFileSync(htmlPath, 'utf8');
-    const res = verifyHtmlLayoutAndWiring(text, htmlPath, rootDir);
+    const res = verifyHtmlLayoutAndWiring(text, htmlPath, rootDir, resolvedSpec);
     axes.graphics.errors.push(...res.graphicsErrors);
     axes.graphics.warnings.push(...res.graphicsWarnings);
     axes.interactive.errors.push(...res.interactiveErrors);
@@ -423,17 +427,21 @@ export function formatVerifyReport(report) {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   let jsonOut = false;
+  let uiSpecPath = null;
   let target = null;
-  for (const a of args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
     if (a === '--json') jsonOut = true;
+    else if (a === '--ui-spec' && args[i + 1]) uiSpecPath = args[++i];
+    else if (a.startsWith('--ui-spec=')) uiSpecPath = a.slice('--ui-spec='.length);
     else if (!target) target = a;
   }
   if (!target) {
-    console.error('Usage: node tools/render/verify-book.mjs <dir|file> [--json]');
+    console.error('Usage: node tools/render/verify-book.mjs <dir|file> [--json] [--ui-spec <path>]');
     process.exit(1);
   }
   try {
-    const report = verifyBook(target);
+    const report = verifyBook(target, { uiSpecPath });
     if (jsonOut) {
       console.log(JSON.stringify(report, null, 2));
     } else {

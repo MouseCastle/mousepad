@@ -1,6 +1,9 @@
 # Exported build artifacts (generated from SSOT via export/*.mjs)
 dist/
 
+# Generated local UI/clearance spec (created via tools/visual/generate-ui-spec.mjs)
+.mousepad/
+
 # OS / editor clutter
 .DS_Store
 Thumbs.db

@@ -3,6 +3,7 @@
  */
 import { escHtml } from './highlight.mjs';
 import { getUiStrings } from './ui-locale.mjs';
+import { buildProjectUiSpec } from '../visual/generate-ui-spec.mjs';
 
 const safeJson = obj => JSON.stringify(obj).replace(/</g, '\\u003c').replace(/-->/g, '--\\u003e');
 
@@ -105,7 +106,14 @@ function buildDocMetaObj(doc, { multiPage = false, isIndexPage = false, lang = '
   };
 }
 
-export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bundledDemos = null, bookBundle = null } = {}) {
+export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bundledDemos = null, bookBundle = null, uiSpec = null } = {}) {
+  const spec = uiSpec || buildProjectUiSpec();
+  const bookSpec = spec.book || {};
+  const palLight = (spec.palette && spec.palette.light) || {};
+  const palDark = (spec.palette && spec.palette.dark) || {};
+  const proseMaxWidthPx = Number.isFinite(Number(bookSpec.proseMaxWidthPx)) ? Number(bookSpec.proseMaxWidthPx) : 980;
+  const proseMeasureCh = Number.isFinite(Number(bookSpec.proseMeasureCh)) ? Number(bookSpec.proseMeasureCh) : 74;
+  const figureVerticalMarginPx = Number.isFinite(Number(bookSpec.figureVerticalMarginPx)) ? Number(bookSpec.figureVerticalMarginPx) : 28;
   const ui = getUiStrings(doc.lang);
   const tocHtml = buildTocHtml(doc.toc);
   const hasRefs = doc.refOrder.length > 0;
@@ -175,26 +183,29 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
 <title>${escHtml(doc.title)} — mousepad</title>
 <style>
   :root {
-    --bg: #FFFFFF;
+    --prose-max-width: ${proseMaxWidthPx}px;
+    --prose-measure: ${proseMeasureCh}ch;
+    --figure-margin-y: ${figureVerticalMarginPx}px;
+    --bg: ${palLight.bg || '#FFFFFF'};
     --bg-soft: #F8FAFC;
-    --bg-panel: #FFFFFF;
-    --ink: #0F172A;
-    --sub: #475569;
-    --muted: #64748B;
+    --bg-panel: ${palLight.bg || '#FFFFFF'};
+    --ink: ${palLight.ink || '#0F172A'};
+    --sub: ${palLight.sub || '#475569'};
+    --muted: ${palLight.muted || '#64748B'};
     --slate: #334155;
-    --hair: #E2E8F0;
-    --border: #CBD5E1;
+    --hair: ${palLight.hair || '#E2E8F0'};
+    --border: ${palLight.border || '#CBD5E1'};
     --gray-edge: #94A3B8;
-    --navy: #13294B;
-    --blue: #0B6E99;
+    --navy: ${palLight.navy || '#13294B'};
+    --blue: ${palLight.blue || '#0B6E99'};
     --blue-fill: #EDF6FB;
     --sky: #56B4E9;
     --iso-side: #CBE4F2;
-    --teal: #0F766E;
+    --teal: ${palLight.teal || '#0F766E'};
     --teal-fill: #ECF7F5;
-    --plum: #5B4B8A;
+    --plum: ${palLight.plum || '#5B4B8A'};
     --plum-fill: #F3F1FA;
-    --orange: #C2590A;
+    --orange: ${palLight.orange || '#C2590A'};
     --amber: #D97706;
     --orange-fill: #FDF3EA;
     --code-bg: #F8FAFC;
@@ -213,26 +224,26 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   [data-theme="dark"] {
-    --bg: #0B1120;
+    --bg: ${palDark.bg || '#0B1120'};
     --bg-soft: #111827;
     --bg-panel: #0F172A;
-    --ink: #F1F5F9;
-    --sub: #CBD5E1;
-    --muted: #94A3B8;
-    --slate: #CBD5E1;
-    --hair: #1E293B;
-    --border: #334155;
+    --ink: ${palDark.ink || '#F1F5F9'};
+    --sub: ${palDark.sub || '#CBD5E1'};
+    --muted: ${palDark.muted || '#94A3B8'};
+    --slate: ${palDark.sub || '#CBD5E1'};
+    --hair: ${palDark.hair || '#1E293B'};
+    --border: ${palDark.border || '#334155'};
     --gray-edge: #64748B;
-    --navy: #BFDBFE;
-    --blue: #60B7E5;
+    --navy: ${palDark.navy || '#7DD3FC'};
+    --blue: ${palDark.blue || '#56B4E9'};
     --blue-fill: rgba(96, 183, 229, 0.14);
     --sky: #38BDF8;
     --iso-side: rgba(96, 183, 229, 0.24);
-    --teal: #5EEAD4;
+    --teal: ${palDark.teal || '#34D399'};
     --teal-fill: rgba(94, 234, 212, 0.11);
-    --plum: #C4B5FD;
+    --plum: ${palDark.plum || '#C4B5FD'};
     --plum-fill: rgba(196, 181, 253, 0.12);
-    --orange: #F5A623;
+    --orange: ${palDark.orange || '#F59E0B'};
     --amber: #FBBF24;
     --orange-fill: rgba(245, 166, 35, 0.14);
     --code-bg: #0D1526;
@@ -387,7 +398,7 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
   .prose {
     padding: 44px clamp(24px, 4vw, 56px) 104px;
     width: 100%;
-    max-width: 980px;
+    max-width: var(--prose-max-width, 980px);
     margin: 0 auto;
   }
   /* Tier 1: Structural Headings (Editorial Rhythm & Tone-Mapped Accents) */
@@ -405,7 +416,8 @@ export function renderHtmlPage(doc, { multiPage = false, isIndexPage = false, bu
   .prose h2 + h3, .prose h2 + p + h3 { margin-top: 22px; }
   .prose h4 { font-size: 11.8px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; margin: 22px 0 8px; color: var(--muted); }
   .prose h5, .prose h6 { font-size: 13.8px; margin: 16px 0 6px; color: var(--sub); }
-  .prose > p, .prose > ul, .prose > ol, .bundle-chapter > p, .bundle-chapter > ul, .bundle-chapter > ol { max-width: 74ch; }
+  .prose > p, .prose > ul, .prose > ol, .bundle-chapter > p, .bundle-chapter > ul, .bundle-chapter > ol { max-width: ${proseMeasureCh}ch; max-width: var(--prose-measure, ${proseMeasureCh}ch); }
+  .prose .svg-stage, .bundle-chapter .svg-stage { margin-top: var(--figure-margin-y, 28px); margin-bottom: var(--figure-margin-y, 28px); }
   .prose p { margin: 0 0 18px; }
   .prose strong { color: var(--ink); font-weight: 700; }
   .prose ul, .prose ol { margin: 0 0 22px; padding-left: 24px; }

@@ -17,6 +17,7 @@ import vm from 'vm';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { escHtml } from './highlight.mjs';
 import { renderTex } from './tex-math.mjs';
+import { resolveUiSpec, buildProjectUiSpec } from '../visual/ui-spec.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -226,6 +227,40 @@ export function compileDemoSource(demoJsPath, outHtmlPath = null, opts = {}) {
   const rawSrc = fs.readFileSync(absDemoPath, 'utf8').replace(/\r\n/g, '\n');
   const { meta, css, body, hasMount, strippedSrc } = evaluateDemoExports(rawSrc, absDemoPath);
 
+  const resolvedSpec = opts.uiSpec
+    ? opts.uiSpec
+    : resolveUiSpec({ targetDir: path.dirname(absDemoPath), specPath: opts.uiSpecPath || null, ensureFile: false }).spec;
+  const palLight = (resolvedSpec && resolvedSpec.palette && resolvedSpec.palette.light) || {};
+  const palDark = (resolvedSpec && resolvedSpec.palette && resolvedSpec.palette.dark) || {};
+  const paletteOverrideCss = `
+:root {
+  --bg: ${palLight.bg || '#FFFFFF'};
+  --border: ${palLight.hair || '#E2E8F0'};
+  --border-strong: ${palLight.border || '#CBD5E1'};
+  --fg: ${palLight.ink || '#0F172A'};
+  --fg-soft: ${palLight.sub || '#475569'};
+  --fg-muted: ${palLight.muted || '#64748B'};
+  --blue: ${palLight.blue || '#0B6E99'};
+  --navy: ${palLight.navy || '#13294B'};
+  --teal: ${palLight.teal || '#0F766E'};
+  --purple: ${palLight.plum || '#5B4B8A'};
+  --orange: ${palLight.orange || '#C2590A'};
+}
+html[data-theme="dark"] {
+  --bg: ${palDark.bg || '#0B1120'};
+  --border: ${palDark.hair || '#1E293B'};
+  --border-strong: ${palDark.border || '#334155'};
+  --fg: ${palDark.ink || '#F1F5F9'};
+  --fg-soft: ${palDark.sub || '#CBD5E1'};
+  --fg-muted: ${palDark.muted || '#94A3B8'};
+  --blue: ${palDark.blue || '#56B4E9'};
+  --navy: ${palDark.navy || '#7DD3FC'};
+  --teal: ${palDark.teal || '#34D399'};
+  --purple: ${palDark.plum || '#C4B5FD'};
+  --orange: ${palDark.orange || '#F59E0B'};
+}
+`;
+
   const defaultOut = absDemoPath.replace(/\.demo\.m?js$/i, '.html');
   const resolvedOut = outHtmlPath ? path.resolve(outHtmlPath) : (defaultOut === absDemoPath ? `${absDemoPath}.html` : defaultOut);
 
@@ -319,6 +354,7 @@ ${hasMount ? '    if (typeof mount === "function") mount(root, MP);' : ''}
   ${metaTags.join('\n  ')}
   <style>
 ${SHARED_DEMO_CSS}
+${paletteOverrideCss}
 ${css ? `\n/* Demo-specific styles */\n${css}\n` : ''}
   </style>
 </head>
@@ -349,7 +385,7 @@ ${escapeInlineScript(runtimeScript)}
     fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
     fs.writeFileSync(resolvedOut, html, 'utf8');
   }
-  return { outHtmlPath: resolvedOut, html, meta, use3d, lang };
+  return { outHtmlPath: resolvedOut, html, meta, use3d, lang, uiSpec: resolvedSpec };
 }
 
 /**
@@ -373,21 +409,25 @@ export function compileDemosInDir(rootDir, opts = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   let verify = false;
+  let uiSpecPath = null;
   const positional = [];
-  for (const a of args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
     if (a === '--verify') verify = true;
+    else if (a === '--ui-spec' && args[i + 1]) uiSpecPath = args[++i];
+    else if (a.startsWith('--ui-spec=')) uiSpecPath = a.slice('--ui-spec='.length);
     else positional.push(a);
   }
   if (!positional[0]) {
-    console.error('Usage: node tools/render/demo-compiler.mjs <demos/slug.demo.js> [demos/slug.html] [--verify]');
+    console.error('Usage: node tools/render/demo-compiler.mjs <demos/slug.demo.js> [demos/slug.html] [--verify] [--ui-spec <path>]');
     process.exit(1);
   }
   try {
-    const res = compileDemoSource(positional[0], positional[1] || null);
+    const res = compileDemoSource(positional[0], positional[1] || null, { uiSpecPath });
     console.log(`Compiled demo ${positional[0]} -> ${res.outHtmlPath} (${(res.html.length / 1024).toFixed(1)} KB${res.use3d ? ', 3D' : ''})`);
     if (verify) {
       const { verifyDemoHtml } = await import('./verify-demo.mjs');
-      const v = verifyDemoHtml(res.html, path.basename(res.outHtmlPath));
+      const v = verifyDemoHtml(res.html, path.basename(res.outHtmlPath), res.uiSpec);
       if (!v.ok) {
         console.error(`Demo verification FAILED (${v.errors.length} error(s)):`);
         for (const e of v.errors) console.error(`  - [${e.code}] ${e.message}`);

@@ -16,6 +16,7 @@ import { renderHtmlPage, computePreloadWindow } from './html-template.mjs';
 import { buildBookNavScript } from './book-nav-runtime.mjs';
 import { getUiStrings } from './ui-locale.mjs';
 import { findInvalidSvgGeometry } from '../visual/svg-primitives.mjs';
+import { resolveUiSpec } from '../visual/ui-spec.mjs';
 import { compileDemoSource, compileDemosInDir } from './demo-compiler.mjs';
 import { verifyBook } from './verify-book.mjs';
 
@@ -702,7 +703,7 @@ function extractReferencedDemoPaths(rawMd, docDir, rootDir) {
   return found;
 }
 
-function compileReferencedDemosForSingleDoc(mdAbsPath, rootDir) {
+function compileReferencedDemosForSingleDoc(mdAbsPath, rootDir, opts = {}) {
   const rawMd = fs.readFileSync(mdAbsPath, 'utf8');
   const refs = extractReferencedDemoPaths(rawMd, path.dirname(mdAbsPath), rootDir);
   const compiled = [];
@@ -711,7 +712,7 @@ function compileReferencedDemosForSingleDoc(mdAbsPath, rootDir) {
     const mjsSrc = absHtml.replace(/\.html$/i, '.demo.mjs');
     const srcPath = fs.existsSync(jsSrc) ? jsSrc : (fs.existsSync(mjsSrc) ? mjsSrc : null);
     if (srcPath) {
-      compiled.push(compileDemoSource(srcPath, absHtml));
+      compiled.push(compileDemoSource(srcPath, absHtml, opts));
     }
   }
   return compiled;
@@ -741,7 +742,8 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
     strict = false,
     pedagogy = false,
     bundle = null,
-    preload = 1
+    preload = 1,
+    uiSpecPath = null
   } = options || {};
   for (const [key, flag] of REMOVED_SYNC_OPTS) {
     if (options && options[key] !== undefined && options[key] !== null && options[key] !== false) {
@@ -762,10 +764,16 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
     throw new Error(`No .md files found in ${absTarget}`);
   }
 
+  const { spec: uiSpec, specPath: resolvedUiSpecPath } = resolveUiSpec({
+    targetDir: rootDir,
+    specPath: uiSpecPath,
+    ensureFile: true
+  });
+
   // Compile thin demos/*.demo.js sources before parsing/auditing demos/*.html
   const compiledDemos = isDirMode
-    ? compileDemosInDir(rootDir)
-    : compileReferencedDemosForSingleDoc(absTarget, rootDir);
+    ? compileDemosInDir(rootDir, { uiSpec })
+    : compileReferencedDemosForSingleDoc(absTarget, rootDir, { uiSpec });
   if (!quiet && compiledDemos.length) {
     for (const cd of compiledDemos) {
       console.log(`Compiled demo ${cd.outHtmlPath} (${(cd.html.length / 1024).toFixed(1)} KB${cd.use3d ? ', 3D' : ''})`);
@@ -815,14 +823,14 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
     const bundlePath = outHtmlPath
       ? path.resolve(outHtmlPath)
       : doc.absPath.replace(/\.md$/i, '.bundle.html');
-    const html = renderHtmlPage(doc, { multiPage: false, isIndexPage: false, bundledDemos });
+    const html = renderHtmlPage(doc, { multiPage: false, isIndexPage: false, bundledDemos, uiSpec });
     fs.writeFileSync(bundlePath, html, 'utf8');
     const allWarnings = [
       ...(doc.warnings || []).map(w => `[${doc.relKey}] ${w}`),
       ...pageDemoWarnings
     ];
     if (strict) {
-      const vRep = verifyBook(bundlePath);
+      const vRep = verifyBook(bundlePath, { uiSpec });
       for (const e of vRep.errors) allWarnings.push(`[verify:${e.code}] ${e.message}`);
     }
     if (!quiet) {
@@ -832,7 +840,7 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
     if (strict && allWarnings.length > 0) {
       throw new Error(`Strict quality gate failed with ${allWarnings.length} warning(s):\n${allWarnings.map(w => `  - ${w}`).join('\n')}`);
     }
-    return { rootDir, docs, demos: demoNodes, multiPage: false, manifest: null, bundleMode, bundlePath, preloadK, warnings: allWarnings };
+    return { rootDir, docs, demos: demoNodes, multiPage: false, manifest: null, bundleMode, bundlePath, preloadK, uiSpecPath: resolvedUiSpecPath, warnings: allWarnings };
   }
 
   if (bundleMode === 'book') {
@@ -867,6 +875,7 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
       multiPage: true,
       isIndexPage: true,
       bundledDemos,
+      uiSpec,
       bookBundle: {
         docs: orderedDocs,
         manifest,
@@ -884,7 +893,7 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
       for (const w of (demo.warnings || [])) allWarnings.push(`[${demo.relHtml}] ${w}`);
     }
     if (strict) {
-      const vRep = verifyBook(bundlePath);
+      const vRep = verifyBook(bundlePath, { uiSpec });
       for (const e of vRep.errors) allWarnings.push(`[verify:${e.code}] ${e.message}`);
     }
     if (!quiet) {
@@ -894,7 +903,7 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
     if (strict && allWarnings.length > 0) {
       throw new Error(`Strict quality gate failed with ${allWarnings.length} warning(s):\n${allWarnings.map(w => `  - ${w}`).join('\n')}`);
     }
-    return { rootDir, docs: orderedDocs, demos: demoNodes, multiPage: true, manifest, bundleMode, bundlePath, preloadK, warnings: allWarnings };
+    return { rootDir, docs: orderedDocs, demos: demoNodes, multiPage: true, manifest, bundleMode, bundlePath, preloadK, uiSpecPath: resolvedUiSpecPath, warnings: allWarnings };
   }
 
   if (multiPage) {
@@ -918,7 +927,7 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
   const allWarnings = [];
   for (const doc of docs) {
     const isIndexPage = Boolean(indexDoc && doc.relKey === indexDoc.relKey);
-    const html = renderHtmlPage(doc, { multiPage, isIndexPage });
+    const html = renderHtmlPage(doc, { multiPage, isIndexPage, uiSpec });
     fs.writeFileSync(doc.htmlPath, html, 'utf8');
     const warnList = doc.warnings || [];
     for (const w of warnList) allWarnings.push(`[${doc.relKey}] ${w}`);
@@ -939,7 +948,7 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
 
   if (strict) {
     const verifyTarget = isDirMode ? rootDir : docs[0].htmlPath;
-    const vRep = verifyBook(verifyTarget);
+    const vRep = verifyBook(verifyTarget, { uiSpec });
     for (const e of vRep.errors) allWarnings.push(`[verify:${e.code}] ${e.message}`);
   }
 
@@ -947,7 +956,7 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
     throw new Error(`Strict quality gate failed with ${allWarnings.length} warning(s):\n${allWarnings.map(w => `  - ${w}`).join('\n')}`);
   }
 
-  return { rootDir, docs, demos: demoNodes, multiPage, manifest, warnings: allWarnings };
+  return { rootDir, docs, demos: demoNodes, multiPage, manifest, uiSpecPath: resolvedUiSpecPath, warnings: allWarnings };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
@@ -957,6 +966,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   let pedagogy = false;
   let bundle = null;
   let preload = 1;
+  let uiSpecPath = null;
   const positional = [];
   try {
     for (let i = 0; i < args.length; i++) {
@@ -965,6 +975,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         explicitLang = args[++i];
       } else if (arg.startsWith('--lang=')) {
         explicitLang = arg.slice('--lang='.length);
+      } else if (arg === '--ui-spec' && args[i + 1]) {
+        uiSpecPath = args[++i];
+      } else if (arg.startsWith('--ui-spec=')) {
+        uiSpecPath = arg.slice('--ui-spec='.length);
       } else if (arg === '--strict') {
         strict = true;
       } else if (arg === '--pedagogy') {
@@ -988,10 +1002,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       }
     }
     if (!positional[0]) {
-      console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict] [--pedagogy] [--bundle[=page|book]] [--preload <k>]');
+      console.error('Usage: node tools/render/md-to-html.mjs <input.md | docs-dir> [output.html] [--lang en|ko] [--strict] [--pedagogy] [--bundle[=page|book]] [--preload <k>] [--ui-spec <path>]');
       process.exit(1);
     }
-    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict, pedagogy, bundle, preload });
+    renderTarget(positional[0], positional[1] || null, { lang: explicitLang, strict, pedagogy, bundle, preload, uiSpecPath });
   } catch (err) {
     console.error(err.message);
     process.exit(1);

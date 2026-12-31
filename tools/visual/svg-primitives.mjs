@@ -16,6 +16,7 @@
  */
 
 import { createCamera3D, isFinitePt3, sampleSurfaceQuads, sortPainterItems } from './math3d.mjs';
+import { buildProjectUiSpec } from './generate-ui-spec.mjs';
 
 export const FONT_SANS = "Pretendard, 'Malgun Gothic', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif";
 export const FONT_MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
@@ -332,10 +333,12 @@ export class Box {
 }
 
 export class SvgCanvas {
-  constructor(w, h, name = 'figure') {
+  constructor(w, h, name = 'figure', { uiSpec = null } = {}) {
     this.W = w;
     this.H = h;
     this.name = name;
+    this.uiSpec = uiSpec || buildProjectUiSpec();
+    this.minFontPx = Number(this.uiSpec?.typography?.minFontPx) || MIN_FONT_PX;
     this._idPrefix = `mp-${String(name || 'fig').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 24)}`;
     this.els = [];
     this.defs = [];
@@ -1750,7 +1753,7 @@ export class SvgCanvas {
         if (ev.label) {
           const sz = Math.max(MIN_FONT_PX, size - 0.5);
           const tw = estimateTextWidth(ev.label, sz);
-          if (tw * 0.84 <= ew - 6) {
+          if (tw <= ew - 6) {
             this.text(ex1 + 4, ry + (rowH - sz) / 2 - 1, ev.label, { size: sz, color, bold: !st.hatch, align: 'c', w: ew - 8, track: false });
           } else {
             // Place narrow-bar label cleanly to the left or right in free lane space rather than dropping it
@@ -3087,7 +3090,7 @@ export class SvgCanvas {
     for (const bad of findInvalidSvgGeometry(svg)) {
       this.warnings.push(`invalid non-finite SVG attribute: ${bad}`);
     }
-    const audit = auditSvgMarkup(svg);
+    const audit = auditSvgMarkup(svg, this.uiSpec);
     for (const err of audit.errors) {
       if (err.code === 'text_crosses_box' || err.code === 'text_overflows_box' || err.code === 'raw_latex_in_svg') {
         this.warnings.push(`${err.code}: ${err.message}`);
@@ -3196,12 +3199,19 @@ function estimateRenderedTextNode(innerXml, fontSize) {
  * Deterministic standalone SVG geometry, layout, and math-leak auditor.
  * Works on both `SvgCanvas.render()` outputs and arbitrary standalone `.svg` files.
  */
-export function auditSvgMarkup(svgText) {
+export function auditSvgMarkup(svgText, uiSpec = null) {
   const errors = [];
   const warnings = [];
   if (!svgText || typeof svgText !== 'string') {
     return { ok: true, errors, warnings };
   }
+  const spec = uiSpec || buildProjectUiSpec();
+  const clr = spec.clearance || {};
+  const maxAspectDrift = Number.isFinite(Number(clr.maxViewBoxAspectDriftRatio)) ? Number(clr.maxViewBoxAspectDriftRatio) : 0.02;
+  const maxBoxOverflow = Number.isFinite(Number(clr.maxTextBoxOverflowPx)) ? Number(clr.maxTextBoxOverflowPx) : 2;
+  const minBoxPadX = Number.isFinite(Number(clr.minBoxInnerPaddingX)) ? Number(clr.minBoxInnerPaddingX) : 6;
+  const minBorderGap = Number.isFinite(Number(clr.minTextToBoxBorderGapPx)) ? Number(clr.minTextToBoxBorderGapPx) : 5;
+  const minTextGap = Number.isFinite(Number(clr.minTextToTextGapPx)) ? Number(clr.minTextToTextGapPx) : 3;
 
   // 1. Non-finite geometry/transform attributes
   for (const bad of findInvalidSvgGeometry(svgText)) {
@@ -3223,7 +3233,7 @@ export function auditSvgMarkup(svgText) {
   if (Number.isFinite(W) && Number.isFinite(H) && W > 0 && H > 0 && Number.isFinite(vw) && Number.isFinite(vh) && vw > 0 && vh > 0) {
     const whRatio = W / H;
     const vbRatio = vw / vh;
-    if (Math.abs(whRatio - vbRatio) / vbRatio > 0.02) {
+    if (Math.abs(whRatio - vbRatio) / vbRatio > maxAspectDrift) {
       errors.push({
         code: 'viewbox_aspect_mismatch',
         message: `width/height ratio (${whRatio.toFixed(3)}) mismatches viewBox ratio (${vbRatio.toFixed(3)})`
@@ -3343,7 +3353,7 @@ export function auditSvgMarkup(svgText) {
     }
   }
 
-  // 3. Text x Box (own-box overflow & sibling-box border crossing)
+  // 3. Text x Box (own-box overflow/padding & sibling-box border crossing/clearance)
   for (const t of texts) {
     let owner = null;
     for (const bx of boxes) {
@@ -3352,7 +3362,7 @@ export function auditSvgMarkup(svgText) {
       }
     }
     if (owner) {
-      if (t.left < owner.x - 4 || t.right > owner.r + 4) {
+      if (t.left < owner.x - maxBoxOverflow || t.right > owner.r + maxBoxOverflow) {
         errors.push({
           code: 'text_overflows_box',
           x: Number(t.x.toFixed(1)),
@@ -3360,6 +3370,18 @@ export function auditSvgMarkup(svgText) {
           text: t.plain.slice(0, 40),
           message: `text overflows own box [${owner.x.toFixed(0)}..${owner.r.toFixed(0)}] (text ${t.left.toFixed(1)}..${t.right.toFixed(1)}): "${t.plain.slice(0, 40)}"`
         });
+      } else {
+        const padLeft = t.left - owner.x;
+        const padRight = owner.r - t.right;
+        if (padLeft < minBoxPadX || padRight < minBoxPadX) {
+          warnings.push({
+            code: 'tight_box_padding',
+            x: Number(t.x.toFixed(1)),
+            y: Number(t.y.toFixed(1)),
+            text: t.plain.slice(0, 40),
+            message: `tight box inner padding (${Math.min(padLeft, padRight).toFixed(1)}px < ${minBoxPadX}px): "${t.plain.slice(0, 40)}"`
+          });
+        }
       }
     }
     for (const bx of boxes) {
@@ -3378,11 +3400,19 @@ export function auditSvgMarkup(svgText) {
           text: t.plain.slice(0, 40),
           message: `text at (${t.x.toFixed(1)}, ${t.y.toFixed(1)}) crosses sibling box [${bx.x.toFixed(0)},${bx.y.toFixed(0)} ${bx.w.toFixed(0)}x${bx.h.toFixed(0)}] by ${overlapX.toFixed(1)}px: "${t.plain.slice(0, 40)}"`
         });
+      } else if (overlapY >= 4 && overlapX > -minBorderGap && overlapX < 4) {
+        warnings.push({
+          code: 'tight_box_border_gap',
+          x: Number(t.x.toFixed(1)),
+          y: Number(t.y.toFixed(1)),
+          text: t.plain.slice(0, 40),
+          message: `text too close to sibling box border (< ${minBorderGap}px): "${t.plain.slice(0, 40)}"`
+        });
       }
     }
   }
 
-  // 4. Text x Text overlap
+  // 4. Text x Text overlap & tight gap
   for (let i = 0; i < texts.length; i++) {
     for (let j = i + 1; j < texts.length; j++) {
       const a = texts[i], b = texts[j];
@@ -3394,6 +3424,18 @@ export function auditSvgMarkup(svgText) {
           text: `${a.plain.slice(0, 24)} x ${b.plain.slice(0, 24)}`,
           message: `text overlap at (${a.x.toFixed(1)}, ${a.y.toFixed(1)}): "${a.plain.slice(0, 24)}" x "${b.plain.slice(0, 24)}"`
         });
+      } else if (minTextGap > 0) {
+        const gapX = Math.max(0, Math.max(a.left - b.right, b.left - a.right));
+        const gapY = Math.max(0, Math.max(a.top - b.bottom, b.top - a.bottom));
+        if (gapX === 0 && gapY > 0 && gapY < minTextGap) {
+          warnings.push({
+            code: 'tight_text_gap',
+            x: Number(a.x.toFixed(1)),
+            y: Number(a.y.toFixed(1)),
+            text: `${a.plain.slice(0, 20)} / ${b.plain.slice(0, 20)}`,
+            message: `tight vertical text gap (${gapY.toFixed(1)}px < ${minTextGap}px): "${a.plain.slice(0, 20)}" / "${b.plain.slice(0, 20)}"`
+          });
+        }
       }
     }
   }

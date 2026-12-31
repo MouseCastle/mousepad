@@ -33,6 +33,7 @@
   "scripts": {
     "test": "node --test test/mousepad.test.mjs",
     "verify": "node tools/render/verify-book.mjs",
+    "gen-spec": "node tools/visual/generate-ui-spec.mjs",
     "export:skill": "node export/export-skill.mjs",
     "export:antigravity": "node export/export-plugin.mjs --target antigravity",
     "export:claude": "node export/export-plugin.mjs --target claude"
