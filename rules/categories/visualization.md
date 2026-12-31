@@ -23,6 +23,7 @@ Load only the sub-guide matching the visual you are authoring:
 ## 3. Mechanical Standards
 
 - **Colorblind-safe palette**: Contrast Blue/Teal/Plum against Orange/Amber paired with shape, dash, or label cues—never rely on green vs. red alone.
+- **Native inline math (`$...$`)**: `svg-primitives.mjs` `<text>` and Demo HTML/Canvas (`MP.drawMathText` / `MP.formatMathUnicode` / `meta.subtitle` / `body`) natively render `$...$` (Greek letters, symbols, combining accents like `\tilde{O}_i`, sub/superscripts like `$m_{\text{prev}}$`, `$Q_i K_j^\top$`). Write standard `$...$` instead of ASCII pseudo-math (`O_tilde`, `m_prev`).
 - **Zero external CDNs *(mechanical)***: Every `.html` and `.svg` must work 100% offline via `file:///`. Standalone `<canvas>` demos sync Light/Dark themes via `bindMousepadTheme()` and expose reader-driven controls.
-- **Objective defect checks *(mechanical)***: Inspect `SvgCanvas.render().warnings` (non-finite attributes, text overlap, out-of-bounds, border/line crossings) and verify rendered documents with `node tools/render/md-to-html.mjs <input.md|dir> --strict`.
-- **Visual inspection *(recommended)***: When screenshot or browser tools are available, inspect rendered SVG/HTML outputs in both Light and Dark themes to confirm legibility and alignment.
+- **Mandatory 3-axis deterministic verification *(mechanical)***: After generating documents, SVGs, or demos, run `node tools/render/verify-book.mjs <dir>` (or `node tools/render/md-to-html.mjs <input.md|dir> --strict`, and `demo-compiler.mjs <slug>.demo.js --verify` for single demos) and confirm `exit 0` across all 3 axes (`graphics`, `interactive`, `layout`) before delivering final outputs.
+- **Visual inspection *(recommended)***: When screenshot or browser tools are available, additionally inspect rendered SVG/HTML outputs in both Light and Dark themes to confirm legibility and alignment.

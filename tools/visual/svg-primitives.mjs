@@ -51,7 +51,223 @@ export const PALETTE = {
   isoSide: 'var(--iso-side, #CBE4F2)'
 };
 
-const INLINE_TOKEN_RE = /\*\*(.+?)\*\*|\{\{(.+?)\}\}|`(.+?)`/g;
+const INLINE_TOKEN_RE = /\*\*(.+?)\*\*|\{\{(.+?)\}\}|`(.+?)`|(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)(?<!\\)\$/g;
+
+const SVG_MATH_SYMBOLS = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε',
+  zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ', iota: 'ι', kappa: 'κ',
+  lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', omicron: 'ο', pi: 'π', rho: 'ρ', varrho: 'ϱ',
+  sigma: 'σ', varsigma: 'ς', tau: 'τ', upsilon: 'υ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Alpha: 'Α', Beta: 'Β', Gamma: 'Γ', Delta: 'Δ', Epsilon: 'Ε', Zeta: 'Ζ', Eta: 'Η', Theta: 'Θ',
+  Iota: 'Ι', Kappa: 'Κ', Lambda: 'Λ', Mu: 'Μ', Nu: 'Ν', Xi: 'Ξ', Omicron: 'Ο', Pi: 'Π',
+  Rho: 'Ρ', Sigma: 'Σ', Tau: 'Τ', Upsilon: 'Υ', Phi: 'Φ', Chi: 'Χ', Psi: 'Ψ', Omega: 'Ω',
+  ell: 'ℓ', top: 'ᵀ', bot: '⊥', infty: '∞',
+  in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆', supset: '⊃', cup: '∪', cap: '∩',
+  le: '≤', leq: '≤', ge: '≥', geq: '≥', ll: '≪', gg: '≫', ne: '≠', neq: '≠',
+  approx: '≈', equiv: '≡', sim: '∼', propto: '∝',
+  cdot: '·', times: '×', pm: '±', mp: '∓', odot: '⊙', oplus: '⊕', otimes: '⊗',
+  leftarrow: '←', rightarrow: '→', to: '→', Rightarrow: '⇒', implies: '⇒',
+  Leftarrow: '⇐', leftrightarrow: '↔', iff: '⇔', mapsto: '↦',
+  partial: '∂', nabla: '∇', forall: '∀', exists: '∃', neg: '¬',
+  mid: '∣', nmid: '∤', vert: '|', Vert: '‖', parallel: '∥', perp: '⊥',
+  land: '∧', wedge: '∧', lor: '∨', vee: '∨',
+  langle: '⟨', rangle: '⟩', lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉',
+  setminus: '∖', emptyset: '∅', varnothing: '∅', deg: '°', angle: '∠', triangle: '△', dagger: '†',
+  dots: '…', ldots: '…', cdots: '⋯', sum: '∑', prod: '∏', int: '∫',
+  star: '⋆', circ: '∘', bullet: '•', prime: '′'
+};
+
+const SVG_MATH_BB = { R: 'ℝ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', C: 'ℂ', E: '𝔼', P: 'ℙ', F: '𝔽' };
+const SVG_MATH_ACCENTS = {
+  tilde: '\u0303', widetilde: '\u0303',
+  hat: '\u0302', widehat: '\u0302',
+  bar: '\u0304', overline: '\u0304',
+  vec: '\u20D7', dot: '\u0307', ddot: '\u0308'
+};
+const SVG_MATH_OPS = new Set([
+  'max', 'min', 'exp', 'log', 'ln', 'sin', 'cos', 'tan', 'arg', 'lim', 'sup', 'inf',
+  'det', 'dim', 'ker', 'Pr', 'softmax', 'argmax', 'argmin', 'Var', 'Cov',
+  'std', 'rank', 'tr', 'diag', 'sign', 'sgn', 'mod', 'gcd', 'lcm'
+]);
+
+function readMathGroup(src, start) {
+  let i = start;
+  while (i < src.length && /\s/.test(src[i])) i++;
+  if (i >= src.length) return { content: '', next: i };
+  if (src[i] === '{') {
+    let depth = 1;
+    let j = i + 1;
+    while (j < src.length && depth > 0) {
+      if (src[j] === '\\' && j + 1 < src.length) { j += 2; continue; }
+      if (src[j] === '{') depth++;
+      else if (src[j] === '}') depth--;
+      j++;
+    }
+    return { content: src.slice(i + 1, j - 1), next: j };
+  }
+  if (src[i] === '\\') {
+    let j = i + 1;
+    if (j < src.length && /[A-Za-z]/.test(src[j])) {
+      while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+    } else if (j < src.length) {
+      j++;
+    }
+    return { content: src.slice(i, j), next: j };
+  }
+  return { content: src[i], next: i + 1 };
+}
+
+function parseSvgMathRuns(expr, baseColor, baseBold, baseMono, script = null) {
+  const runs = [];
+  const push = (text, opts = {}) => {
+    if (!text) return;
+    const r = {
+      text,
+      color: opts.color ?? baseColor,
+      bold: opts.bold ?? baseBold,
+      mono: opts.mono ?? baseMono,
+      script: opts.script !== undefined ? opts.script : script
+    };
+    const prev = runs[runs.length - 1];
+    if (prev && prev.color === r.color && prev.bold === r.bold && prev.mono === r.mono && prev.script === r.script) {
+      prev.text += r.text;
+    } else {
+      runs.push(r);
+    }
+  };
+
+  let i = 0;
+  const src = String(expr || '');
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '\\') {
+      let j = i + 1;
+      let cmd = '';
+      if (j < src.length && /[A-Za-z]/.test(src[j])) {
+        while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+        cmd = src.slice(i + 1, j);
+      } else if (j < src.length) {
+        cmd = src[j];
+        j++;
+      }
+      i = j;
+
+      if (cmd === ',' || cmd === ';' || cmd === ':' || cmd === ' ') { push(' '); continue; }
+      if (cmd === 'quad') { push('  '); continue; }
+      if (cmd === 'qquad') { push('    '); continue; }
+      if (cmd === '!') continue;
+      if (cmd === '|') { push('‖'); continue; }
+      if (cmd === '{' || cmd === '}' || cmd === '%' || cmd === '_' || cmd === '&' || cmd === '$') { push(cmd); continue; }
+      if (cmd === 'left' || cmd === 'right' || cmd === 'big' || cmd === 'Big' || cmd === 'bigg' || cmd === 'Bigg') continue;
+
+      if (SVG_MATH_ACCENTS[cmd]) {
+        const g = readMathGroup(src, i);
+        i = g.next;
+        const inner = parseSvgMathRuns(g.content, baseColor, baseBold, baseMono, script);
+        const plain = inner.map(r => r.text).join('');
+        const accented = plain ? plain[0] + SVG_MATH_ACCENTS[cmd] + plain.slice(1) : '';
+        push(accented);
+        continue;
+      }
+      if (cmd === 'mathbf' || cmd === 'boldsymbol' || cmd === 'bm') {
+        const g = readMathGroup(src, i);
+        i = g.next;
+        for (const r of parseSvgMathRuns(g.content, baseColor, true, baseMono, script)) push(r.text, r);
+        continue;
+      }
+      if (cmd === 'text' || cmd === 'mathrm' || cmd === 'operatorname') {
+        const g = readMathGroup(src, i);
+        i = g.next;
+        push(g.content, { bold: baseBold, mono: false, script });
+        continue;
+      }
+      if (cmd === 'mathbb') {
+        const g = readMathGroup(src, i);
+        i = g.next;
+        const mapped = g.content.split('').map(c => SVG_MATH_BB[c] || c).join('');
+        push(mapped);
+        continue;
+      }
+      if (cmd === 'sqrt') {
+        const g = readMathGroup(src, i);
+        i = g.next;
+        const inner = parseSvgMathRuns(g.content, baseColor, baseBold, baseMono, script);
+        const plain = inner.map(r => r.text).join('');
+        if (plain.length <= 1) {
+          push(`√${plain}`);
+        } else {
+          push('√(');
+          for (const r of inner) push(r.text, r);
+          push(')');
+        }
+        continue;
+      }
+      if (cmd === 'frac') {
+        const num = readMathGroup(src, i);
+        const den = readMathGroup(src, num.next);
+        i = den.next;
+        const nRuns = parseSvgMathRuns(num.content, baseColor, baseBold, baseMono, script);
+        const dRuns = parseSvgMathRuns(den.content, baseColor, baseBold, baseMono, script);
+        for (const r of nRuns) push(r.text, r);
+        push('/');
+        for (const r of dRuns) push(r.text, r);
+        continue;
+      }
+      if (SVG_MATH_SYMBOLS[cmd] !== undefined) {
+        push(SVG_MATH_SYMBOLS[cmd]);
+        continue;
+      }
+      if (SVG_MATH_OPS.has(cmd)) {
+        push(cmd);
+        continue;
+      }
+      push(cmd);
+      continue;
+    }
+
+    if (ch === '_' || ch === '^') {
+      const kind = ch === '_' ? 'sub' : 'sup';
+      const g = readMathGroup(src, i + 1);
+      i = g.next;
+      const subRuns = parseSvgMathRuns(g.content, baseColor, baseBold, baseMono, kind);
+      for (const r of subRuns) push(r.text, { ...r, script: kind });
+      continue;
+    }
+
+    if (ch === '{' || ch === '}') {
+      i++;
+      continue;
+    }
+
+    if (ch === '\'') { push('′'); i++; continue; }
+    if (ch === '-') { push('−'); i++; continue; }
+    push(ch);
+    i++;
+  }
+  return runs;
+}
+
+function parseLineRuns(line, baseColor = '', baseBold = false, baseMono = false) {
+  const runs = [];
+  let pos = 0;
+  const src = String(line || '');
+  const re = new RegExp(INLINE_TOKEN_RE.source, 'g');
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    if (m.index > pos) {
+      runs.push({ text: src.slice(pos, m.index).replace(/\\\$/g, '$'), color: baseColor, bold: baseBold, mono: baseMono, script: null });
+    }
+    if (m[1] !== undefined) runs.push({ text: m[1], color: baseColor, bold: true, mono: baseMono, script: null });
+    else if (m[2] !== undefined) runs.push({ text: m[2], color: PALETTE.orange, bold: true, mono: baseMono, script: null });
+    else if (m[3] !== undefined) runs.push({ text: m[3], color: PALETTE.blue, bold: baseBold, mono: true, script: null });
+    else if (m[4] !== undefined) runs.push(...parseSvgMathRuns(m[4], baseColor, baseBold, baseMono, null));
+    pos = m.index + m[0].length;
+  }
+  if (pos < src.length) {
+    runs.push({ text: src.slice(pos).replace(/\\\$/g, '$'), color: baseColor, bold: baseBold, mono: baseMono, script: null });
+  }
+  return runs.length ? runs : [{ text: '', color: baseColor, bold: baseBold, mono: baseMono, script: null }];
+}
 
 export function escXml(str) {
   return String(str)
@@ -62,16 +278,14 @@ export function escXml(str) {
 }
 
 export function stripInlineMarks(str) {
-  return String(str).replace(INLINE_TOKEN_RE, (_, b, hi, c) => b ?? hi ?? c ?? '');
+  return parseLineRuns(String(str)).map(r => r.text).join('');
 }
 
-/**
- * Estimate rendered text width in px (Korean full-width ~0.96em, Latin ~0.54-0.65em).
- */
-export function estimateTextWidth(str, px) {
+function estimatePlainEm(text) {
   let em = 0;
-  for (const ch of stripInlineMarks(str)) {
+  for (const ch of text) {
     const o = ch.codePointAt(0);
+    if ((o >= 0x0300 && o <= 0x036F) || (o >= 0x20D0 && o <= 0x20FF)) continue; // Zero-width combining marks
     if ((o >= 0xAC00 && o <= 0xD7A3) || (o >= 0x3000 && o <= 0x9FFF)) em += 0.96;
     else if (ch === ' ') em += 0.28;
     else if (
@@ -83,6 +297,18 @@ export function estimateTextWidth(str, px) {
     else if ((o >= 0x0391 && o <= 0x03C9) || (o >= 0x1D2C && o <= 0x1D6A) || (o >= 0x2070 && o <= 0x209F)) em += 0.64; // Greek & super/subscripts (φ, ξ, ᵀ, ⁶...)
     else if ((o >= 65 && o <= 90) || 'mwMW@%'.includes(ch)) em += 0.66;
     else em += 0.54;
+  }
+  return em;
+}
+
+/**
+ * Estimate rendered text width in px (Korean full-width ~0.96em, Latin ~0.54-0.65em, sub/sup 0.74x).
+ */
+export function estimateTextWidth(str, px) {
+  let em = 0;
+  for (const r of parseLineRuns(String(str))) {
+    const scale = r.script ? 0.74 : 1;
+    em += estimatePlainEm(r.text) * scale;
   }
   return em * px;
 }
@@ -285,19 +511,7 @@ export class SvgCanvas {
   // Rich Text & Typography
   // -------------------------------------------------------------------------
   _parseRuns(line, baseColor, baseBold, baseMono) {
-    const runs = [];
-    let pos = 0;
-    const re = new RegExp(INLINE_TOKEN_RE.source, 'g');
-    let m;
-    while ((m = re.exec(line)) !== null) {
-      if (m.index > pos) runs.push({ text: line.slice(pos, m.index), color: baseColor, bold: baseBold, mono: baseMono });
-      if (m[1] !== undefined) runs.push({ text: m[1], color: baseColor, bold: true, mono: baseMono });
-      else if (m[2] !== undefined) runs.push({ text: m[2], color: PALETTE.orange, bold: true, mono: baseMono });
-      else runs.push({ text: m[3], color: PALETTE.blue, bold: baseBold, mono: true });
-      pos = m.index + m[0].length;
-    }
-    if (pos < line.length) runs.push({ text: line.slice(pos), color: baseColor, bold: baseBold, mono: baseMono });
-    return runs.length ? runs : [{ text: '', color: baseColor, bold: baseBold, mono: baseMono }];
+    return parseLineRuns(line, baseColor, baseBold, baseMono);
   }
 
   text(x, y, str, { size = 12.5, color = PALETTE.ink, bold = false, align = 'l', w = null, mono = false, track = true, opacity = 1, halo = false, _isTick = false } = {}) {
@@ -314,13 +528,19 @@ export class SvgCanvas {
     lines.forEach((ln, i) => {
       const base = y + i * lh + size * 0.82;
       const runs = this._parseRuns(ln, color, bold, mono);
-      if (runs.length === 1 && !runs[0].mono && runs[0].color === color && runs[0].bold === bold) {
+      if (runs.length === 1 && !runs[0].mono && !runs[0].script && runs[0].color === color && runs[0].bold === bold) {
         const ff = mono ? FONT_MONO : FONT_SANS;
         this.els.push(`<text x="${ax.toFixed(1)}" y="${base.toFixed(1)}" font-family="${ff}" font-size="${size}" font-weight="${bold ? 700 : 400}" fill="${color}" text-anchor="${anchor}"${opAttr}${haloAttr}>${escXml(runs[0].text)}</text>`);
       } else {
+        let curDy = 0;
         const spans = runs.map(r => {
           const ff = r.mono ? ` font-family="${FONT_MONO}"` : '';
-          return `<tspan fill="${r.color}" font-weight="${r.bold ? 700 : 400}"${ff}>${escXml(r.text)}</tspan>`;
+          const fs = r.script ? ' font-size="74%"' : '';
+          const targetDy = r.script === 'sub' ? (size * 0.24) : (r.script === 'sup' ? -(size * 0.34) : 0);
+          const deltaDy = targetDy - curDy;
+          curDy = targetDy;
+          const dyAttr = Math.abs(deltaDy) > 0.01 ? ` dy="${deltaDy.toFixed(2)}"` : '';
+          return `<tspan fill="${r.color}" font-weight="${r.bold ? 700 : 400}"${ff}${fs}${dyAttr}>${escXml(r.text)}</tspan>`;
         }).join('');
         this.els.push(`<text x="${ax.toFixed(1)}" y="${base.toFixed(1)}" font-family="${mono ? FONT_MONO : FONT_SANS}" font-size="${size}" text-anchor="${anchor}" xml:space="preserve"${opAttr}${haloAttr}>${spans}</text>`);
       }
@@ -2867,6 +3087,17 @@ export class SvgCanvas {
     for (const bad of findInvalidSvgGeometry(svg)) {
       this.warnings.push(`invalid non-finite SVG attribute: ${bad}`);
     }
+    const audit = auditSvgMarkup(svg);
+    for (const err of audit.errors) {
+      if (err.code === 'text_crosses_box' || err.code === 'text_overflows_box' || err.code === 'raw_latex_in_svg') {
+        this.warnings.push(`${err.code}: ${err.message}`);
+      }
+    }
+    for (const warn of audit.warnings) {
+      if (warn.code === 'ascii_pseudo_math') {
+        this.warnings.push(`${warn.code}: ${warn.message}`);
+      }
+    }
     return { svg, warnings: this.warnings.slice() };
   }
 }
@@ -2894,3 +3125,279 @@ export function findInvalidSvgGeometry(svgText, limit = 10) {
   }
   return found;
 }
+
+const SVG_RAW_DOLLAR_MATH_RE = /(?<!\\)\$(?!\s)[^$\n]+?(?<!\s)(?<!\\)\$/;
+const SVG_RAW_TEX_CMD_RE = /\\(?:tilde|widetilde|hat|widehat|bar|overline|vec|frac|sqrt|alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Phi|Psi|Omega|ell|top|infty|mathbb|mathbf|mathrm|text|operatorname|cdot|times|le|leq|ge|geq|ne|neq|approx|equiv|sum|prod|int)\b/;
+const SVG_ASCII_PSEUDO_MATH_RE = /\b[A-Za-z]_(?:tilde|hat|bar|prev|new|cur|final)\b/;
+
+function decodeXmlEntities(s) {
+  return String(s || '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&amp;/g, '&');
+}
+
+function parseTagAttrs(attrStr) {
+  const attrs = {};
+  const re = /([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  let m;
+  while ((m = re.exec(attrStr || '')) !== null) {
+    attrs[m[1]] = m[2] !== undefined ? m[2] : m[3];
+  }
+  return attrs;
+}
+
+function parseTranslateAttr(transform) {
+  if (!transform) return { dx: 0, dy: 0 };
+  let dx = 0, dy = 0;
+  const re = /translate\(\s*([+-]?\d*\.?\d+(?:e[+-]?\d+)?)(?:[\s,]+([+-]?\d*\.?\d+(?:e[+-]?\d+)?))?\s*\)/gi;
+  let m;
+  while ((m = re.exec(transform)) !== null) {
+    dx += Number(m[1]) || 0;
+    dy += m[2] !== undefined ? (Number(m[2]) || 0) : 0;
+  }
+  return { dx, dy };
+}
+
+function estimateRenderedTextNode(innerXml, fontSize) {
+  let plain = '';
+  let em = 0;
+  const tokenRe = /<tspan\b([^>]*)>([\s\S]*?)<\/tspan>|([^<]+)/gi;
+  let m;
+  while ((m = tokenRe.exec(innerXml || '')) !== null) {
+    if (m[3] !== undefined) {
+      const txt = decodeXmlEntities(m[3]);
+      plain += txt;
+      em += estimatePlainEm(txt);
+    } else {
+      const tAttrs = parseTagAttrs(m[1]);
+      const txt = decodeXmlEntities(m[2].replace(/<[^>]+>/g, ''));
+      plain += txt;
+      let scale = 1;
+      if (tAttrs['font-size']) {
+        const fs = String(tAttrs['font-size']).trim();
+        if (fs.endsWith('%')) scale = (parseFloat(fs) || 100) / 100;
+        else {
+          const px = parseFloat(fs);
+          if (Number.isFinite(px) && fontSize > 0) scale = px / fontSize;
+        }
+      }
+      em += estimatePlainEm(txt) * scale;
+    }
+  }
+  return { plain, width: em * fontSize };
+}
+
+/**
+ * Deterministic standalone SVG geometry, layout, and math-leak auditor.
+ * Works on both `SvgCanvas.render()` outputs and arbitrary standalone `.svg` files.
+ */
+export function auditSvgMarkup(svgText) {
+  const errors = [];
+  const warnings = [];
+  if (!svgText || typeof svgText !== 'string') {
+    return { ok: true, errors, warnings };
+  }
+
+  // 1. Non-finite geometry/transform attributes
+  for (const bad of findInvalidSvgGeometry(svgText)) {
+    errors.push({ code: 'non_finite_svg', message: `non-finite SVG attribute: ${bad}` });
+  }
+
+  // 2. Parse root <svg> dimensions & viewBox aspect ratio
+  const svgOpenMatch = svgText.match(/<svg\b([^>]*)>/i);
+  const svgAttrs = svgOpenMatch ? parseTagAttrs(svgOpenMatch[1]) : {};
+  let W = parseFloat(svgAttrs.width);
+  let H = parseFloat(svgAttrs.height);
+  let vx = 0, vy = 0, vw = NaN, vh = NaN;
+  if (svgAttrs.viewBox) {
+    const parts = svgAttrs.viewBox.trim().split(/[\s,]+/).map(Number);
+    if (parts.length === 4 && parts.every(Number.isFinite)) {
+      [vx, vy, vw, vh] = parts;
+    }
+  }
+  if (Number.isFinite(W) && Number.isFinite(H) && W > 0 && H > 0 && Number.isFinite(vw) && Number.isFinite(vh) && vw > 0 && vh > 0) {
+    const whRatio = W / H;
+    const vbRatio = vw / vh;
+    if (Math.abs(whRatio - vbRatio) / vbRatio > 0.02) {
+      errors.push({
+        code: 'viewbox_aspect_mismatch',
+        message: `width/height ratio (${whRatio.toFixed(3)}) mismatches viewBox ratio (${vbRatio.toFixed(3)})`
+      });
+    }
+  }
+  const canvasW = Number.isFinite(vw) && vw > 0 ? vw : (Number.isFinite(W) ? W : 0);
+  const canvasH = Number.isFinite(vh) && vh > 0 ? vh : (Number.isFinite(H) ? H : 0);
+
+  // Strip <defs>...</defs>, <style>...</style>, and XML comments before walking visible elements
+  const visibleXml = svgText
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<defs\b[^>]*>[\s\S]*?<\/defs>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+
+  const boxes = [];
+  const texts = [];
+  const txStack = [{ dx: 0, dy: 0 }];
+
+  const elemRe = /<text\b([^>]*)>([\s\S]*?)<\/text>|<rect\b([^>]*?)\/?>|<g\b([^>]*)>|<\/g>/gi;
+  let m;
+  while ((m = elemRe.exec(visibleXml)) !== null) {
+    const top = txStack[txStack.length - 1];
+    if (m[0].toLowerCase() === '</g>') {
+      if (txStack.length > 1) txStack.pop();
+      continue;
+    }
+    if (m[4] !== undefined) {
+      const selfClosing = m[0].endsWith('/>');
+      if (!selfClosing) {
+        const gAttrs = parseTagAttrs(m[4]);
+        const tr = parseTranslateAttr(gAttrs.transform);
+        txStack.push({ dx: top.dx + tr.dx, dy: top.dy + tr.dy });
+      }
+      continue;
+    }
+    if (m[3] !== undefined) {
+      const rAttrs = parseTagAttrs(m[3]);
+      const tr = parseTranslateAttr(rAttrs.transform);
+      const x = (parseFloat(rAttrs.x) || 0) + top.dx + tr.dx;
+      const y = (parseFloat(rAttrs.y) || 0) + top.dy + tr.dy;
+      const w = parseFloat(rAttrs.width);
+      const h = parseFloat(rAttrs.height);
+      if (!Number.isFinite(w) || !Number.isFinite(h) || w < 24 || h < 24) continue;
+      // Exclude outermost canvas background/border rects
+      if (canvasW > 0 && canvasH > 0 && w >= canvasW - 4 && h >= canvasH - 4) continue;
+      const fill = String(rAttrs.fill || '').trim();
+      const stroke = String(rAttrs.stroke || '').trim();
+      const op = rAttrs.opacity !== undefined ? parseFloat(rAttrs.opacity) : 1;
+      const fillOp = rAttrs['fill-opacity'] !== undefined ? parseFloat(rAttrs['fill-opacity']) : 1;
+      // Exclude dot-grid patterns, very faint group frames, or huge outer dashed/transparent containers
+      if (/^url\(/i.test(fill)) continue;
+      if ((Number.isFinite(op) && op < 0.25) || (Number.isFinite(fillOp) && fillOp < 0.25)) continue;
+      const isLargeGroupContainer = canvasW > 0 && canvasH > 0 &&
+        w > canvasW * 0.42 && h > canvasH * 0.42 &&
+        (fill === 'none' || Boolean(rAttrs['stroke-dasharray']) || (Number.isFinite(fillOp) && fillOp < 0.5));
+      if (isLargeGroupContainer) continue;
+      if (fill === 'none' && (!stroke || stroke === 'none')) continue;
+      boxes.push({ x, y, w, h, r: x + w, b: y + h, area: w * h });
+      continue;
+    }
+    if (m[1] !== undefined) {
+      const tAttrs = parseTagAttrs(m[1]);
+      const tr = parseTranslateAttr(tAttrs.transform);
+      // Skip rotated text from axis-aligned bbox collision heuristics
+      if (tAttrs.transform && /rotate\(/i.test(tAttrs.transform)) continue;
+      const x = (parseFloat(tAttrs.x) || 0) + top.dx + tr.dx;
+      const y = (parseFloat(tAttrs.y) || 0) + top.dy + tr.dy;
+      const size = parseFloat(tAttrs['font-size']) || 12;
+      const anchor = (tAttrs['text-anchor'] || 'start').trim();
+      const { plain, width } = estimateRenderedTextNode(m[2], size);
+      const trimmed = plain.trim();
+      if (!trimmed) continue;
+
+      const left = anchor === 'middle' ? x - width / 2 : (anchor === 'end' ? x - width : x);
+      const right = left + width;
+      const topY = y - size * 0.82;
+      const bottomY = y + size * 0.18;
+      const cx = (left + right) / 2;
+      const cy = (topY + bottomY) / 2;
+
+      texts.push({ x, y, size, anchor, plain: trimmed, width, left, right, top: topY, bottom: bottomY, cx, cy });
+
+      // Raw unrendered $...$ or LaTeX command leak
+      if (SVG_RAW_DOLLAR_MATH_RE.test(trimmed) || SVG_RAW_TEX_CMD_RE.test(trimmed)) {
+        errors.push({
+          code: 'raw_latex_in_svg',
+          x: Number(x.toFixed(1)),
+          y: Number(y.toFixed(1)),
+          text: trimmed.slice(0, 48),
+          message: `unrendered LaTeX in SVG <text> at (${x.toFixed(1)}, ${y.toFixed(1)}): "${trimmed.slice(0, 48)}"`
+        });
+      }
+      // ASCII pseudo-math warning
+      const pseudoMatch = trimmed.match(SVG_ASCII_PSEUDO_MATH_RE);
+      if (pseudoMatch) {
+        warnings.push({
+          code: 'ascii_pseudo_math',
+          x: Number(x.toFixed(1)),
+          y: Number(y.toFixed(1)),
+          text: trimmed.slice(0, 48),
+          message: `ASCII pseudo-math "${pseudoMatch[0]}" in SVG <text> at (${x.toFixed(1)}, ${y.toFixed(1)}) — use native $...$ math`
+        });
+      }
+      // ViewBox clipping check
+      if (canvasW > 0 && canvasH > 0) {
+        if (left < vx - 2 || topY < vy - 2 || right > vx + canvasW + 2 || bottomY > vy + canvasH + 2) {
+          errors.push({
+            code: 'out_of_viewbox',
+            x: Number(x.toFixed(1)),
+            y: Number(y.toFixed(1)),
+            text: trimmed.slice(0, 40),
+            message: `text clipped outside viewBox (${canvasW}x${canvasH}) at (${left.toFixed(1)}, ${topY.toFixed(1)}..${right.toFixed(1)}, ${bottomY.toFixed(1)}): "${trimmed.slice(0, 40)}"`
+          });
+        }
+      }
+    }
+  }
+
+  // 3. Text x Box (own-box overflow & sibling-box border crossing)
+  for (const t of texts) {
+    let owner = null;
+    for (const bx of boxes) {
+      if (t.x >= bx.x - 2 && t.x <= bx.r + 2 && t.cy >= bx.y - 2 && t.cy <= bx.b + 2) {
+        if (!owner || bx.area < owner.area) owner = bx;
+      }
+    }
+    if (owner) {
+      if (t.left < owner.x - 4 || t.right > owner.r + 4) {
+        errors.push({
+          code: 'text_overflows_box',
+          x: Number(t.x.toFixed(1)),
+          y: Number(t.y.toFixed(1)),
+          text: t.plain.slice(0, 40),
+          message: `text overflows own box [${owner.x.toFixed(0)}..${owner.r.toFixed(0)}] (text ${t.left.toFixed(1)}..${t.right.toFixed(1)}): "${t.plain.slice(0, 40)}"`
+        });
+      }
+    }
+    for (const bx of boxes) {
+      if (bx === owner) continue;
+      // Skip ancestor container rects that enclose the owner box
+      if (owner && bx.x <= owner.x + 1 && bx.r >= owner.r - 1 && bx.y <= owner.y + 1 && bx.b >= owner.b - 1) continue;
+      // Skip outer container rects that strictly enclose the entire text bbox
+      if (t.left >= bx.x - 2 && t.right <= bx.r + 2 && t.top >= bx.y - 2 && t.bottom <= bx.b + 2) continue;
+      const overlapX = Math.min(t.right, bx.r) - Math.max(t.left, bx.x);
+      const overlapY = Math.min(t.bottom, bx.b) - Math.max(t.top, bx.y);
+      if (overlapX >= 4 && overlapY >= 4) {
+        errors.push({
+          code: 'text_crosses_box',
+          x: Number(t.x.toFixed(1)),
+          y: Number(t.y.toFixed(1)),
+          text: t.plain.slice(0, 40),
+          message: `text at (${t.x.toFixed(1)}, ${t.y.toFixed(1)}) crosses sibling box [${bx.x.toFixed(0)},${bx.y.toFixed(0)} ${bx.w.toFixed(0)}x${bx.h.toFixed(0)}] by ${overlapX.toFixed(1)}px: "${t.plain.slice(0, 40)}"`
+        });
+      }
+    }
+  }
+
+  // 4. Text x Text overlap
+  for (let i = 0; i < texts.length; i++) {
+    for (let j = i + 1; j < texts.length; j++) {
+      const a = texts[i], b = texts[j];
+      if (a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2) {
+        errors.push({
+          code: 'text_overlap',
+          x: Number(a.x.toFixed(1)),
+          y: Number(a.y.toFixed(1)),
+          text: `${a.plain.slice(0, 24)} x ${b.plain.slice(0, 24)}`,
+          message: `text overlap at (${a.x.toFixed(1)}, ${a.y.toFixed(1)}): "${a.plain.slice(0, 24)}" x "${b.plain.slice(0, 24)}"`
+        });
+      }
+    }
+  }
+
+  return { ok: errors.length === 0, errors, warnings };
+}
+

@@ -779,11 +779,11 @@ describe('Canvas primitives & demos/*.html book-tree auto-indexing', () => {
 <title>Attention &amp; SwiGLU · mousepad</title>
 <meta name="mousepad-parent" content="../concepts/attention.md"/>
 <meta name="mousepad-intent" content="QKV &amp; &quot;causal&quot; mask playground"/>
-</head><body><button id="stepBtn">Next</button><canvas id="c"></canvas></body></html>`;
+</head><body><button id="stepBtn">Next</button><canvas id="c" width="200" height="100"></canvas><script>const c=document.getElementById('c').getContext('2d');let n=1;function d(){c.clearRect(0,0,200,100);c.fillRect(10,10,20*n,20);}document.getElementById('stepBtn').addEventListener('click',()=>{n++;d();});d();</script></body></html>`;
       fs.writeFileSync(demo1Path, demo1Orig, 'utf8');
 
       const demo2Path = path.join(dir, 'demos', 'overview-sim.html');
-      const demo2Orig = `<!DOCTYPE html><html data-theme="light"><head><title>Token Flow Demo — mousepad</title></head><body><button>Play</button></body></html>`;
+      const demo2Orig = `<!DOCTYPE html><html data-theme="light"><head><title>Token Flow Demo — mousepad</title></head><body><button id="playBtn">Play</button><span id="st">0</span><script>document.getElementById('playBtn').addEventListener('click',()=>{document.getElementById('st').textContent='1';});</script></body></html>`;
       fs.writeFileSync(demo2Path, demo2Orig, 'utf8');
 
       const res = renderTarget(dir, null, { quiet: true, strict: true });
@@ -850,7 +850,7 @@ describe('Canvas primitives & demos/*.html book-tree auto-indexing', () => {
 
       // Clean doc + clean demo passes --strict
       fs.writeFileSync(path.join(dir, 'overview.md'), '# Wave Check\n\n![Causal wave](./figs/clean-wave.svg)\n', 'utf8');
-      fs.writeFileSync(path.join(dir, 'demos', 'good.html'), '<!DOCTYPE html><html data-theme="light"><head><title>Good</title></head><body><button>Step</button><canvas></canvas></body></html>', 'utf8');
+      fs.writeFileSync(path.join(dir, 'demos', 'good.html'), '<!DOCTYPE html><html data-theme="light"><head><title>Good</title></head><body><button id="stepBtn">Step</button><canvas id="cv" width="200" height="100"></canvas><script>const ctx=document.getElementById("cv").getContext("2d");let s=1;function d(){ctx.clearRect(0,0,200,100);ctx.fillRect(10,10,s*15,20);}document.getElementById("stepBtn").addEventListener("click",()=>{s++;d();});d();</script></body></html>', 'utf8');
       const okRes = renderTarget(dir, null, { quiet: true, strict: true });
       assert.equal(okRes.warnings.length, 0);
 
@@ -2318,14 +2318,17 @@ function saddleZ(x, y, a) {
 
 export function mount(root, MP) {
   const cv = root.querySelector('#cv');
+  const scaleEl = root.querySelector('#scale');
   const view = { yaw: 38, pitch: 24 };
   function draw() {
+    const a = scaleEl ? Number(scaleEl.value) : 0.5;
     const ctx = MP.prepHiDPI(cv, 600, 360);
     const sc = MP.createScene3D(ctx, 10, 10, 580, 340, view);
     sc.axes3D({ len: 1 });
-    sc.surfaceMesh((x, y) => saddleZ(x, y, 0.5), { steps: 6 });
+    sc.surfaceMesh((x, y) => saddleZ(x, y, a), { steps: 6 });
     sc.flush();
   }
+  if (scaleEl) scaleEl.addEventListener('input', draw);
   MP.bindOrbitDrag(cv, view, draw);
   MP.onThemeChange(draw);
   draw();
@@ -2359,7 +2362,13 @@ export function mount(root, MP) {
       fs.writeFileSync(path.join(dir, 'demos', 'wave.demo.js'), `
 export const meta = { title: 'Wave Lab', intent: 'Tune wave frequency', parent: '../waves.md', lang: 'en' };
 export const body = '<section class="control-bar"><button class="btn" id="go">Play</button></section><div class="canvas-box"><canvas id="c" width="400" height="200"></canvas></div>';
-export function mount(root, MP) { MP.readPalette(); }
+export function mount(root, MP) {
+  const cv = root.querySelector('#c');
+  let phase = 1;
+  function draw() { const ctx = MP.prepHiDPI(cv, 400, 200); ctx.fillStyle = MP.readPalette().primary; ctx.fillRect(10 * phase, 20, 60, 40); }
+  root.querySelector('#go').addEventListener('click', () => { phase++; draw(); });
+  draw();
+}
 `, 'utf8');
       const mdPath = path.join(dir, 'waves.md');
       fs.writeFileSync(mdPath, '# Wave Interference\n\nOpen the [Wave Lab](./demos/wave.html) simulator.\n', 'utf8');
@@ -2407,7 +2416,13 @@ export function mount(root, MP) { MP.readPalette(); }
       fs.writeFileSync(path.join(dir, 'demos', 'sim.demo.js'), `
 export const meta = { title: 'Monty Sim', intent: 'Run trials', parent: '../monty-hall.md', lang: 'en' };
 export const body = '<section class="control-bar"><button class="btn" id="run">Run</button></section><div class="canvas-box"><canvas id="c" width="320" height="180"></canvas></div>';
-export function mount() {}
+export function mount(root, MP) {
+  const cv = root.querySelector('#c');
+  let runs = 1;
+  function draw() { const ctx = MP.prepHiDPI(cv, 320, 180); ctx.fillStyle = MP.readPalette().primary; ctx.fillRect(10, 20, 20 * runs, 30); }
+  root.querySelector('#run').addEventListener('click', () => { runs++; draw(); });
+  draw();
+}
 `, 'utf8');
 
       // Invalid --preload must throw cleanly
@@ -3065,6 +3080,269 @@ Shared memory splits into 32 parallel banks that can each serve one 32-bit word 
       assert.equal(/^[-*]\s*\*\*(?:Purpose|Scope|Target|Subject|대상\s*독자|읽는\s*대상|문서\s*목적)\*\*\s*:/mi.test(content), false, `${name} must not contain spec-sheet intro bullets`);
       assert.ok(content.includes('```yaml'), `${name} should provide optional YAML frontmatter example`);
     }
+  });
+});
+
+describe('Suite 23: v0.6.0 — Native SVG/Demo Math + 3-Axis Deterministic verify-book Gate', () => {
+  it('1) renders native $...$ inline math in svg-primitives.mjs (<tspan> sub/sup, accents, Greek) and demo-compiler.mjs offline HTML', async () => {
+    const { auditSvgMarkup } = await import('../tools/visual/svg-primitives.mjs');
+    const c = new SvgCanvas(640, 200, 'native_svg_math');
+    c.text(30, 30, 'Online softmax: $m_{\\text{prev}}$, $\\tilde{O}_i$, $Q_i K_j^\\top / \\sqrt{d}$ ($\\alpha \\in \\mathbb{R}$)');
+    c.text(30, 80, 'Escaped price \\$100 stays literal');
+    const { svg, warnings } = c.render();
+    assert.equal(warnings.length, 0, `unexpected warnings: ${warnings.join('; ')}`);
+    assert.match(svg, /<tspan[^>]*font-size="74%"[^>]*>prev<\/tspan>/);
+    assert.ok(svg.includes('O\u0303'), 'expected combining tilde on O');
+    assert.ok(svg.includes('ᵀ') && svg.includes('α') && svg.includes('∈') && svg.includes('ℝ') && svg.includes('√d'));
+    assert.equal(/\$(?:m_|\\tilde|Q_i)/.test(svg), false, 'must not leak raw $...$ into SVG');
+    assert.ok(svg.includes('$100'), 'escaped \\$100 must render literally');
+    const aud = auditSvgMarkup(svg);
+    assert.equal(aud.ok, true, `expected 0 audit errors, got: ${JSON.stringify(aud.errors)}`);
+
+    // Demo compiler subtitle & body HTML inline math + MP.drawMathText / MP.formatMathUnicode
+    withTempDir('mousepad-v060-demo-math-', dir => {
+      fs.mkdirSync(path.join(dir, 'demos'), { recursive: true });
+      const src = path.join(dir, 'demos', 'attn.demo.js');
+      fs.writeFileSync(src, `
+export const meta = {
+  title: 'Online Softmax',
+  subtitle: 'Track $m_{\\\\text{prev}}$ and $\\\\tilde{O}_i$ in $\\\\mathbb{R}^d$',
+  intent: 'Interactive rescaling of $Q_i K_j^\\\\top$',
+  lang: 'en'
+};
+export const body = \`
+<section class="control-bar">
+  <label>Scale $\\\\alpha$: <input id="alpha" type="range" min="1" max="5" value="2"></label>
+</section>
+<div class="canvas-box"><canvas id="cv" width="400" height="180"></canvas></div>
+\`;
+export function mount(root, MP) {
+  const cv = root.querySelector('#cv');
+  const sl = root.querySelector('#alpha');
+  function draw() {
+    const ctx = MP.prepHiDPI(cv, 400, 180);
+    const p = MP.readPalette();
+    ctx.fillStyle = p.bg;
+    ctx.fillRect(0, 0, 400, 180);
+    MP.drawMathText(ctx, '$\\\\tilde{O}_i = ' + MP.formatMathUnicode('$\\\\alpha$') + '$ (' + sl.value + ')', 30, 60, { size: 14, color: p.fg });
+  }
+  sl.addEventListener('input', draw);
+  draw();
+}
+`, 'utf8');
+      const compiled = compileDemoSource(src);
+      assert.match(compiled.html, /<p class="demo-subtitle">Track <span class="math-inline">/);
+      assert.match(compiled.html, /<label>Scale <span class="math-inline">α<\/span>:/);
+      assert.ok(compiled.html.includes('formatMathUnicode:') && compiled.html.includes('drawMathText:'));
+    });
+  });
+
+  it('2) auditSvgMarkup() catches sibling-box crossing (x=485 x x=522), own-box overflow, viewBox clipping, raw $...$, and ASCII pseudo-math with 0 FP on clean SVG', async () => {
+    const { auditSvgMarkup } = await import('../tools/visual/svg-primitives.mjs');
+
+    // Clean SVG -> 0 errors, 0 warnings
+    const clean = new SvgCanvas(640, 220, 'clean_audit');
+    clean.box(40, 40, 200, 80, { title: 'Stage 1', sub: 'Compute $Q_i K_j^\\top$' });
+    clean.box(360, 40, 200, 80, { title: 'Stage 2', sub: 'Update $\\tilde{O}_i$' });
+    const cleanOut = clean.render();
+    const cleanAudit = auditSvgMarkup(cleanOut.svg);
+    assert.equal(cleanAudit.ok, true, `clean SVG had errors: ${JSON.stringify(cleanAudit.errors)}`);
+    assert.equal(cleanAudit.warnings.length, 0);
+
+    // Defective standalone SVG with all 5 defect types
+    const badSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="220" viewBox="0 0 600 220">
+      <rect width="600" height="220" fill="#ffffff"/>
+      <rect x="40" y="40" width="120" height="60" fill="#edf6fb" stroke="#0b6e99"/>
+      <text x="50" y="75" font-size="13" text-anchor="start">This label is way too wide for its own box</text>
+      <rect x="522" y="120" width="70" height="60" fill="#fdf3ea" stroke="#c2590a"/>
+      <text x="485.1" y="152" font-size="13" text-anchor="start">Callout crosses right box</text>
+      <text x="570" y="216" font-size="14" text-anchor="start">Clipped outside</text>
+      <text x="40" y="150" font-size="12" text-anchor="start">Raw $\\tilde{O}_i$ leak</text>
+      <text x="40" y="190" font-size="12" text-anchor="start">Pseudo O_tilde value</text>
+    </svg>`;
+    const badAudit = auditSvgMarkup(badSvg);
+    assert.equal(badAudit.ok, false);
+    const errCodes = new Set(badAudit.errors.map(e => e.code));
+    const warnCodes = new Set(badAudit.warnings.map(w => w.code));
+    assert.ok(errCodes.has('text_crosses_box'), `expected text_crosses_box in ${[...errCodes]}`);
+    assert.ok(errCodes.has('text_overflows_box'), `expected text_overflows_box in ${[...errCodes]}`);
+    assert.ok(errCodes.has('out_of_viewbox'), `expected out_of_viewbox in ${[...errCodes]}`);
+    assert.ok(errCodes.has('raw_latex_in_svg'), `expected raw_latex_in_svg in ${[...errCodes]}`);
+    assert.ok(warnCodes.has('ascii_pseudo_math'), `expected ascii_pseudo_math warning in ${[...warnCodes]}`);
+  });
+
+  it('3) verifyDemoHtml() passes a healthy interactive demo (slider, select, preset, reset, Light/Dark theme) with ok: true', async () => {
+    const { verifyDemoHtml } = await import('../tools/render/verify-demo.mjs');
+    withTempDir('mousepad-v060-good-demo-', dir => {
+      fs.mkdirSync(path.join(dir, 'demos'), { recursive: true });
+      const src = path.join(dir, 'demos', 'good.demo.js');
+      fs.writeFileSync(src, `
+export const meta = { title: 'Healthy Sim', subtitle: 'Control $k$ and mode', intent: 'Verify all controls', lang: 'en' };
+export const body = \`
+<section class="control-bar">
+  <label>Gain <input id="gain" type="range" min="1" max="10" value="3"></label>
+  <select id="mode"><option value="linear">Linear</option><option value="quad">Quadratic</option></select>
+  <button class="btn" id="presetMax">Preset High</button>
+  <button class="btn" id="resetBtn">Reset</button>
+</section>
+<div class="kpi-row"><div class="kpi-card"><div class="kpi-value" id="readout">3.0</div></div></div>
+<div class="canvas-box"><canvas id="cv" width="480" height="220"></canvas></div>
+\`;
+export function mount(root, MP) {
+  const cv = root.querySelector('#cv');
+  const gain = root.querySelector('#gain');
+  const mode = root.querySelector('#mode');
+  const readout = root.querySelector('#readout');
+  function draw() {
+    const g = Number(gain.value);
+    const val = mode.value === 'quad' ? g * g : g * 2;
+    readout.textContent = val.toFixed(1);
+    const ctx = MP.prepHiDPI(cv, 480, 220);
+    const p = MP.readPalette();
+    ctx.fillStyle = p.bg;
+    ctx.fillRect(0, 0, 480, 220);
+    ctx.fillStyle = p.primary;
+    ctx.fillRect(40, 60, Math.min(360, val * 3), 40);
+    ctx.fillStyle = p.fg;
+    ctx.font = '600 13px sans-serif';
+    ctx.fillText('Value: ' + val.toFixed(1), 40, 40);
+  }
+  gain.addEventListener('input', draw);
+  mode.addEventListener('change', draw);
+  root.querySelector('#presetMax').addEventListener('click', () => { gain.value = '8'; mode.value = 'quad'; draw(); });
+  root.querySelector('#resetBtn').addEventListener('click', () => { gain.value = '3'; mode.value = 'linear'; draw(); });
+  MP.onThemeChange(draw);
+  draw();
+}
+`, 'utf8');
+      const { html } = compileDemoSource(src);
+      const res = verifyDemoHtml(html, 'demos/good.html');
+      assert.equal(res.ok, true, `expected healthy demo to pass, got: ${JSON.stringify(res.errors)}`);
+      assert.ok(res.stats.drawCalls > 0);
+      assert.equal(res.stats.controlsTested, 4);
+    });
+  });
+
+  it('4) verifyDemoHtml() blocks defective demos (NaN at slider max, dead button, empty canvas, "undefined" output, Canvas text overlap)', async () => {
+    const { verifyDemoHtml } = await import('../tools/render/verify-demo.mjs');
+
+    // A) NaN at slider max + dead button + literal "undefined" + overlapping canvas text
+    const badDemo1 = `<!doctype html><html data-theme="light"><body>
+      <div id="mpDemoRoot">
+        <input id="sl" type="range" min="0" max="10" value="5">
+        <button id="deadBtn">Dead</button>
+        <span id="out">ok</span>
+        <canvas id="cv" width="320" height="160"></canvas>
+      </div>
+      <script>
+        const cv = document.getElementById('cv');
+        const sl = document.getElementById('sl');
+        const out = document.getElementById('out');
+        function draw() {
+          const v = Number(sl.value);
+          const ctx = cv.getContext('2d');
+          ctx.clearRect(0, 0, 320, 160);
+          const w = v === 10 ? (0 / 0) : v * 10;
+          ctx.fillRect(10, 10, w, 20);
+          ctx.font = '14px sans-serif';
+          ctx.fillText('Overlap label A', 40, 80);
+          ctx.fillText('Overlap label B', 45, 82);
+          out.textContent = v === 10 ? String(undefined) : String(v);
+        }
+        sl.addEventListener('input', draw);
+        draw();
+      </script>
+    </body></html>`;
+    const r1 = verifyDemoHtml(badDemo1, 'bad1.html');
+    assert.equal(r1.ok, false);
+    const c1 = new Set(r1.errors.map(e => e.code));
+    assert.ok(c1.has('canvas_non_finite'), `expected canvas_non_finite in ${[...c1]}`);
+    assert.ok(c1.has('dead_control'), `expected dead_control in ${[...c1]}`);
+    assert.ok(c1.has('dom_literal_nan'), `expected dom_literal_nan in ${[...c1]}`);
+    assert.ok(c1.has('canvas_text_overlap'), `expected canvas_text_overlap in ${[...c1]}`);
+
+    // B) Empty canvas (0 draw calls)
+    const badDemo2 = `<!doctype html><html data-theme="light"><body><div id="mpDemoRoot"><canvas id="cv" width="300" height="150"></canvas></div><script></script></body></html>`;
+    const r2 = verifyDemoHtml(badDemo2, 'empty.html');
+    assert.equal(r2.ok, false);
+    assert.ok(r2.errors.some(e => e.code === 'empty_canvas'));
+  });
+
+  it('5) verify-book.mjs CLI (--json) and md-to-html.mjs --strict block broken SVG/Demo/HTML with exit 1 and pass with exit 0 after fix', () => {
+    withTempDir('mousepad-v060-e2e-', dir => {
+      fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'demos'), { recursive: true });
+
+      // Write broken SVG (text crosses sibling box) + broken demo (dead button) + clean md
+      fs.writeFileSync(path.join(dir, 'figs', 'diag.svg'), `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200" viewBox="0 0 600 200">
+        <rect width="600" height="200" fill="#fff"/>
+        <rect x="522" y="80" width="60" height="60" fill="#edf6fb" stroke="#0b6e99"/>
+        <text x="485.1" y="112" font-size="13" text-anchor="start">Crosses box border</text>
+      </svg>`, 'utf8');
+      fs.writeFileSync(path.join(dir, 'demos', 'sim.demo.js'), `
+export const meta = { title: 'Sim', intent: 'Test', parent: '../topic.md', lang: 'en' };
+export const body = '<button id="dead">Dead</button><canvas id="cv" width="300" height="120"></canvas>';
+export function mount() {}
+`, 'utf8');
+      fs.writeFileSync(path.join(dir, 'topic.md'), '# Topic\n\n![Diag](./figs/diag.svg)\n\nSee [Sim](./demos/sim.html).\n', 'utf8');
+
+      // md-to-html.mjs --strict must fail (exit 1)
+      assert.throws(() => {
+        execFileSync(process.execPath, [path.join(REPO_ROOT, 'tools', 'render', 'md-to-html.mjs'), dir, '--strict'], { stdio: 'pipe' });
+      });
+
+      // Inject raw unrendered $...$ into rendered topic.html and check verify-book.mjs --json -> exit 1 with all 3 axes FAIL
+      const htmlPath = path.join(dir, 'topic.html');
+      const renderedHtml = fs.readFileSync(htmlPath, 'utf8');
+      fs.writeFileSync(htmlPath, renderedHtml.replace('</main>', '<p>Leaked $x_1 + y_2$ here</p></main>'), 'utf8');
+
+      let failedJson = null;
+      try {
+        execFileSync(process.execPath, [path.join(REPO_ROOT, 'tools', 'render', 'verify-book.mjs'), dir, '--json'], { encoding: 'utf8', stdio: 'pipe' });
+        assert.fail('verify-book.mjs should have exited 1');
+      } catch (err) {
+        assert.equal(err.status, 1);
+        failedJson = JSON.parse(err.stdout);
+      }
+      assert.equal(failedJson.ok, false);
+      assert.equal(failedJson.summary.graphics, 'FAIL');
+      assert.equal(failedJson.summary.interactive, 'FAIL');
+      assert.equal(failedJson.summary.layout, 'FAIL');
+
+      // Fix SVG, Demo, and re-render with --strict -> exit 0, verify-book --json -> ok: true
+      const fixedSvg = new SvgCanvas(600, 200, 'fixed_diag');
+      fixedSvg.box(40, 60, 220, 70, { title: 'Input', sub: '$\\tilde{O}_i$' });
+      fs.writeFileSync(path.join(dir, 'figs', 'diag.svg'), fixedSvg.render().svg, 'utf8');
+      fs.writeFileSync(path.join(dir, 'demos', 'sim.demo.js'), `
+export const meta = { title: 'Sim', intent: 'Test', parent: '../topic.md', lang: 'en' };
+export const body = '<button id="step">Step</button><canvas id="cv" width="300" height="120"></canvas>';
+export function mount(root, MP) {
+  const cv = root.querySelector('#cv');
+  let k = 1;
+  function draw() { const ctx = MP.prepHiDPI(cv, 300, 120); ctx.fillStyle = MP.readPalette().primary; ctx.fillRect(10, 20, k * 20, 30); }
+  root.querySelector('#step').addEventListener('click', () => { k++; draw(); });
+  draw();
+}
+`, 'utf8');
+
+      execFileSync(process.execPath, [path.join(REPO_ROOT, 'tools', 'render', 'md-to-html.mjs'), dir, '--strict'], { stdio: 'pipe' });
+      const passOut = execFileSync(process.execPath, [path.join(REPO_ROOT, 'tools', 'render', 'verify-book.mjs'), dir, '--json'], { encoding: 'utf8' });
+      const passJson = JSON.parse(passOut);
+      assert.equal(passJson.ok, true);
+      assert.equal(passJson.summary.graphics, 'PASS');
+      assert.equal(passJson.summary.interactive, 'PASS');
+      assert.equal(passJson.summary.layout, 'PASS');
+    });
+  });
+
+  it('6) includes verify-book.mjs and verify-demo.mjs cleanly in all 3 SSOT exporter bundles', () => {
+    withTempDir('mousepad-v060-export-', dir => {
+      const skillOut = path.join(dir, 'skill');
+      const out = execFileSync(process.execPath, [path.join(REPO_ROOT, 'export', 'export-skill.mjs'), '--out', skillOut, '--force'], { encoding: 'utf8' });
+      assert.match(out, /Integrity check: PASS/);
+      assert.ok(fs.existsSync(path.join(skillOut, 'mousepad', 'scripts', 'render', 'verify-book.mjs')));
+      assert.ok(fs.existsSync(path.join(skillOut, 'mousepad', 'scripts', 'render', 'verify-demo.mjs')));
+    });
   });
 });
 

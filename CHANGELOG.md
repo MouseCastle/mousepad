@@ -2,6 +2,12 @@
 
 All notable changes to **MousePad** are documented in this file.
 
+## v0.6.0
+
+- **Native Inline Math (`$...$`) in SVGs & Interactive Demos**: Extended `tools/visual/svg-primitives.mjs` (`INLINE_TOKEN_RE`, `stripInlineMarks`, `estimateTextWidth`, `<text>` rendering) to natively parse `$...$` into Unicode symbols, Greek letters, combining accents (`\tilde`, `\hat`, `\bar`, `\vec`), `\mathbf`/`\text`/`\mathrm`/`\mathbb`/`\sqrt`, and `74%` `<tspan>` sub/superscripts with exact `dy` baseline restoration. Added `formatMathUnicode()` and `drawMathText()` to `tools/visual/canvas-primitives.js` (exposed on `MP`) and automatic offline `renderTex()` conversion for `meta.subtitle` and `body` HTML labels in `tools/render/demo-compiler.mjs`.
+- **1-Command 3-Axis Deterministic Verifier (`tools/render/verify-book.mjs` & `tools/render/verify-demo.mjs`)**: Added `npm run verify` (`node tools/render/verify-book.mjs <dir|file> [--json]`) auditing **graphics** (`auditSvgMarkup`: text×sibling-box crossing, own-box overflow, text overlap, viewBox clipping/aspect, non-finite attrs, raw LaTeX leaks, ASCII pseudo-math warnings), **interactive** (`verifyDemoHtml`: headless `node:vm` Mock DOM + Canvas2D mount/control sweep/theme toggle/text overlap & clipping + HTML/bundle wiring), and **layout** (visible HTML raw `$...$`/`$$...$$` leaks, broken local links/assets, `nav.js`/`llms.txt` consistency) in `<1s` without a browser.
+- **`--strict` & `--verify` Gate Integration**: Wired `verifyBook()` into `tools/render/md-to-html.mjs --strict`, added `--verify` to `tools/render/demo-compiler.mjs`, and documented native `$...$` math and the mandatory 3-axis verification gate in `rules/00-core.md` and `rules/categories/visualization.md`.
+
 ## v0.5.4
 
 - **Default-Collapsed Book Layout**: Collapsed `#sidebarDrawer` by default across all viewports so `.prose` centers cleanly like a book page (`max-width: 980px`, paragraph width `74ch`); added floating desktop toggle `#desktopMenuBtn` (`☰`, subtle `opacity: 0.55`, hidden on mobile/print), unified single-`.brand` slide-over drawer, and `[` / `Ctrl/⌘+B` keyboard shortcuts (plus `Esc` / backdrop / TOC click close).

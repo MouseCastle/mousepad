@@ -16,6 +16,7 @@ import path from 'path';
 import vm from 'vm';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { escHtml } from './highlight.mjs';
+import { renderTex } from './tex-math.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -168,12 +169,51 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); fon
   margin-top: 14px; padding: 12px 14px; border-radius: var(--radius);
   background: var(--surface); border: 1px solid var(--border); font-size: 13.5px; color: var(--fg-soft);
 }
+.math-inline { font-family: "STIX Two Math", "Cambria Math", Georgia, serif; font-size: 1.03em; }
+.math-inline var { font-style: italic; }
+.math-inline .m-op { font-style: normal; }
+.math-inline .m-bin { margin: 0 0.16em; }
+.math-inline .m-sp { display: inline-block; width: 0.2em; }
+.math-inline .m-scripts { display: inline-flex; flex-direction: column; vertical-align: middle; line-height: 0.9; font-size: 0.72em; margin-left: 0.06em; }
+.math-inline .m-frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; font-size: 0.86em; margin: 0 0.12em; }
+.math-inline .m-num { border-bottom: 1px solid currentColor; padding: 0 0.18em 1px; line-height: 1.1; }
+.math-inline .m-den { padding: 1px 0.18em 0; line-height: 1.1; }
 @media (max-width: 780px) {
   .wrap { padding: 12px 12px 24px; }
   .grid-2 { grid-template-columns: 1fr; }
   .btn, button.btn, a.btn { min-height: 40px; }
 }
 `;
+
+const DEMO_INLINE_MATH_RE = /(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)(?<!\\)\$/g;
+
+function renderDemoPlainTextWithMath(text) {
+  const src = String(text || '');
+  let out = '';
+  let pos = 0;
+  let m;
+  const re = new RegExp(DEMO_INLINE_MATH_RE.source, 'g');
+  while ((m = re.exec(src)) !== null) {
+    if (m.index > pos) out += escHtml(src.slice(pos, m.index).replace(/\\\$/g, '$'));
+    out += renderTex(m[1], false);
+    pos = m.index + m[0].length;
+  }
+  if (pos < src.length) out += escHtml(src.slice(pos).replace(/\\\$/g, '$'));
+  return out;
+}
+
+function renderDemoHtmlMath(htmlFragment) {
+  const src = String(htmlFragment || '');
+  if (!src.includes('$')) return src;
+  // Tokenize raw blocks (<script>, <style>, <code>, <pre>), HTML tags, and text nodes
+  const tokenRe = /<(script|style|code|pre)\b[^>]*>[\s\S]*?<\/\1>|<[^>]+>|[^<]+/gi;
+  return src.replace(tokenRe, tok => {
+    if (tok.startsWith('<')) return tok;
+    if (!tok.includes('$')) return tok;
+    return tok.replace(new RegExp(DEMO_INLINE_MATH_RE.source, 'g'), (_, expr) => renderTex(expr, false))
+      .replace(/\\\$/g, '$');
+  });
+}
 
 /**
  * Compile a thin `demos/<slug>.demo.js` source into a 100% offline standalone HTML file.
@@ -212,7 +252,8 @@ export function compileDemoSource(demoJsPath, outHtmlPath = null, opts = {}) {
     'createActiveLoop', 'bindThemeToggle', 'bindMousepadTheme',
     'drawProbabilityBars', 'drawVectorStrip', 'bindTermPopover',
     'createPlotFrame', 'bindControls', 'createPlayback',
-    'createScene3D', 'bindOrbitDrag'
+    'createScene3D', 'bindOrbitDrag',
+    'formatMathUnicode', 'drawMathText'
   ];
   if (use3d) {
     mpExportLines.push('isFinitePt3', 'createCamera3D', 'sampleSurfaceQuads', 'sortPainterItems');
@@ -269,6 +310,9 @@ ${hasMount ? '    if (typeof mount === "function") mount(root, MP);' : ''}
   if (intent) metaTags.push(`<meta name="mousepad-intent" content="${escHtml(intent)}">`);
   if (parent) metaTags.push(`<meta name="mousepad-parent" content="${escHtml(parent)}">`);
 
+  const renderedSubtitle = subtitle ? renderDemoPlainTextWithMath(subtitle) : '';
+  const renderedBody = renderDemoHtmlMath(body);
+
   const html = `<!doctype html>
 <html lang="${lang}" data-theme="light">
 <head>
@@ -283,7 +327,7 @@ ${css ? `\n/* Demo-specific styles */\n${css}\n` : ''}
     <header class="demo-header">
       <div class="demo-title-group">
         <h1 class="demo-title">${escHtml(title)}</h1>
-        ${subtitle ? `<p class="demo-subtitle">${escHtml(subtitle)}</p>` : ''}
+        ${renderedSubtitle ? `<p class="demo-subtitle">${renderedSubtitle}</p>` : ''}
       </div>
       <div class="demo-actions">
         ${backHref ? `<a class="btn" id="mpDemoBackLink" href="${escHtml(backHref)}">${escHtml(backLabel)}</a>` : ''}
@@ -291,7 +335,7 @@ ${css ? `\n/* Demo-specific styles */\n${css}\n` : ''}
       </div>
     </header>
     <main class="demo-body">
-${body}
+${renderedBody}
     </main>
   </div>
   <script>
@@ -328,13 +372,29 @@ export function compileDemosInDir(rootDir, opts = {}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
-  if (!args[0]) {
-    console.error('Usage: node tools/render/demo-compiler.mjs <demos/slug.demo.js> [demos/slug.html]');
+  let verify = false;
+  const positional = [];
+  for (const a of args) {
+    if (a === '--verify') verify = true;
+    else positional.push(a);
+  }
+  if (!positional[0]) {
+    console.error('Usage: node tools/render/demo-compiler.mjs <demos/slug.demo.js> [demos/slug.html] [--verify]');
     process.exit(1);
   }
   try {
-    const res = compileDemoSource(args[0], args[1] || null);
-    console.log(`Compiled demo ${args[0]} -> ${res.outHtmlPath} (${(res.html.length / 1024).toFixed(1)} KB${res.use3d ? ', 3D' : ''})`);
+    const res = compileDemoSource(positional[0], positional[1] || null);
+    console.log(`Compiled demo ${positional[0]} -> ${res.outHtmlPath} (${(res.html.length / 1024).toFixed(1)} KB${res.use3d ? ', 3D' : ''})`);
+    if (verify) {
+      const { verifyDemoHtml } = await import('./verify-demo.mjs');
+      const v = verifyDemoHtml(res.html, path.basename(res.outHtmlPath));
+      if (!v.ok) {
+        console.error(`Demo verification FAILED (${v.errors.length} error(s)):`);
+        for (const e of v.errors) console.error(`  - [${e.code}] ${e.message}`);
+        process.exit(1);
+      }
+      console.log(`Verified demo ${path.basename(res.outHtmlPath)}: PASS (${v.stats.drawCalls} draw calls, ${v.stats.controlsTested} control(s))`);
+    }
   } catch (err) {
     console.error(err.message);
     process.exit(1);

@@ -1051,4 +1051,247 @@ export function bindOrbitDrag(canvas, state, onChange, {
   };
 }
 
+const CANVAS_MATH_SYMBOLS = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε',
+  zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ', iota: 'ι', kappa: 'κ',
+  lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', omicron: 'ο', pi: 'π', rho: 'ρ', varrho: 'ϱ',
+  sigma: 'σ', varsigma: 'ς', tau: 'τ', upsilon: 'υ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Alpha: 'Α', Beta: 'Β', Gamma: 'Γ', Delta: 'Δ', Epsilon: 'Ε', Zeta: 'Ζ', Eta: 'Η', Theta: 'Θ',
+  Iota: 'Ι', Kappa: 'Κ', Lambda: 'Λ', Mu: 'Μ', Nu: 'Ν', Xi: 'Ξ', Omicron: 'Ο', Pi: 'Π',
+  Rho: 'Ρ', Sigma: 'Σ', Tau: 'Τ', Upsilon: 'Υ', Phi: 'Φ', Chi: 'Χ', Psi: 'Ψ', Omega: 'Ω',
+  ell: 'ℓ', top: 'ᵀ', bot: '⊥', infty: '∞',
+  in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆', supset: '⊃', cup: '∪', cap: '∩',
+  le: '≤', leq: '≤', ge: '≥', geq: '≥', ll: '≪', gg: '≫', ne: '≠', neq: '≠',
+  approx: '≈', equiv: '≡', sim: '∼', propto: '∝',
+  cdot: '·', times: '×', pm: '±', mp: '∓', odot: '⊙', oplus: '⊕', otimes: '⊗',
+  leftarrow: '←', rightarrow: '→', to: '→', Rightarrow: '⇒', implies: '⇒',
+  Leftarrow: '⇐', leftrightarrow: '↔', iff: '⇔', mapsto: '↦',
+  partial: '∂', nabla: '∇', forall: '∀', exists: '∃', neg: '¬',
+  mid: '∣', nmid: '∤', vert: '|', Vert: '‖', parallel: '∥', perp: '⊥',
+  land: '∧', wedge: '∧', lor: '∨', vee: '∨',
+  langle: '⟨', rangle: '⟩', lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉',
+  setminus: '∖', emptyset: '∅', varnothing: '∅', deg: '°', angle: '∠', triangle: '△', dagger: '†',
+  dots: '…', ldots: '…', cdots: '⋯', sum: '∑', prod: '∏', int: '∫',
+  star: '⋆', circ: '∘', bullet: '•', prime: '′'
+};
+
+const CANVAS_MATH_BB = { R: 'ℝ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', C: 'ℂ', E: '𝔼', P: 'ℙ', F: '𝔽' };
+const CANVAS_MATH_ACCENTS = {
+  tilde: '\u0303', widetilde: '\u0303',
+  hat: '\u0302', widehat: '\u0302',
+  bar: '\u0304', overline: '\u0304',
+  vec: '\u20D7', dot: '\u0307', ddot: '\u0308'
+};
+const CANVAS_SUB_MAP = {
+  '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+  '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
+  a: 'ₐ', e: 'ₑ', h: 'ₕ', i: 'ᵢ', j: 'ⱼ', k: 'ₖ', l: 'ₗ', m: 'ₘ', n: 'ₙ', o: 'ₒ', p: 'ₚ', r: 'ᵣ', s: 'ₛ', t: 'ₜ', u: 'ᵤ', v: 'ᵥ', x: 'ₓ'
+};
+const CANVAS_SUP_MAP = {
+  '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+  '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', i: 'ⁱ', n: 'ⁿ', T: 'ᵀ'
+};
+
+function _readCanvasMathGroup(src, start) {
+  let i = start;
+  while (i < src.length && /\s/.test(src[i])) i++;
+  if (i >= src.length) return { content: '', next: i };
+  if (src[i] === '{') {
+    let depth = 1;
+    let j = i + 1;
+    while (j < src.length && depth > 0) {
+      if (src[j] === '\\' && j + 1 < src.length) { j += 2; continue; }
+      if (src[j] === '{') depth++;
+      else if (src[j] === '}') depth--;
+      j++;
+    }
+    return { content: src.slice(i + 1, j - 1), next: j };
+  }
+  if (src[i] === '\\') {
+    let j = i + 1;
+    if (j < src.length && /[A-Za-z]/.test(src[j])) {
+      while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+    } else if (j < src.length) {
+      j++;
+    }
+    return { content: src.slice(i, j), next: j };
+  }
+  return { content: src[i], next: i + 1 };
+}
+
+function _parseCanvasMathRuns(expr, baseBold = false, script = null) {
+  const runs = [];
+  const push = (text, opts = {}) => {
+    if (!text) return;
+    const r = {
+      text,
+      bold: opts.bold ?? baseBold,
+      script: opts.script !== undefined ? opts.script : script
+    };
+    const prev = runs[runs.length - 1];
+    if (prev && prev.bold === r.bold && prev.script === r.script) prev.text += r.text;
+    else runs.push(r);
+  };
+  let i = 0;
+  const src = String(expr || '');
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '\\') {
+      let j = i + 1;
+      let cmd = '';
+      if (j < src.length && /[A-Za-z]/.test(src[j])) {
+        while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+        cmd = src.slice(i + 1, j);
+      } else if (j < src.length) {
+        cmd = src[j];
+        j++;
+      }
+      i = j;
+      if (cmd === ',' || cmd === ';' || cmd === ':' || cmd === ' ') { push(' '); continue; }
+      if (cmd === 'quad') { push('  '); continue; }
+      if (cmd === 'qquad') { push('    '); continue; }
+      if (cmd === '!' || cmd === 'left' || cmd === 'right' || cmd === 'big' || cmd === 'Big') continue;
+      if (cmd === '|') { push('‖'); continue; }
+      if (cmd === '{' || cmd === '}' || cmd === '%' || cmd === '_' || cmd === '&' || cmd === '$') { push(cmd); continue; }
+      if (CANVAS_MATH_ACCENTS[cmd]) {
+        const g = _readCanvasMathGroup(src, i);
+        i = g.next;
+        const plain = _parseCanvasMathRuns(g.content, baseBold, script).map(r => r.text).join('');
+        push(plain ? plain[0] + CANVAS_MATH_ACCENTS[cmd] + plain.slice(1) : '');
+        continue;
+      }
+      if (cmd === 'mathbf' || cmd === 'boldsymbol' || cmd === 'bm') {
+        const g = _readCanvasMathGroup(src, i);
+        i = g.next;
+        for (const r of _parseCanvasMathRuns(g.content, true, script)) push(r.text, r);
+        continue;
+      }
+      if (cmd === 'text' || cmd === 'mathrm' || cmd === 'operatorname') {
+        const g = _readCanvasMathGroup(src, i);
+        i = g.next;
+        push(g.content, { bold: baseBold, script });
+        continue;
+      }
+      if (cmd === 'mathbb') {
+        const g = _readCanvasMathGroup(src, i);
+        i = g.next;
+        push(g.content.split('').map(c => CANVAS_MATH_BB[c] || c).join(''));
+        continue;
+      }
+      if (cmd === 'sqrt') {
+        const g = _readCanvasMathGroup(src, i);
+        i = g.next;
+        const inner = _parseCanvasMathRuns(g.content, baseBold, script);
+        const plain = inner.map(r => r.text).join('');
+        if (plain.length <= 1) push(`√${plain}`);
+        else { push('√('); for (const r of inner) push(r.text, r); push(')'); }
+        continue;
+      }
+      if (cmd === 'frac') {
+        const num = _readCanvasMathGroup(src, i);
+        const den = _readCanvasMathGroup(src, num.next);
+        i = den.next;
+        for (const r of _parseCanvasMathRuns(num.content, baseBold, script)) push(r.text, r);
+        push('/');
+        for (const r of _parseCanvasMathRuns(den.content, baseBold, script)) push(r.text, r);
+        continue;
+      }
+      if (CANVAS_MATH_SYMBOLS[cmd] !== undefined) { push(CANVAS_MATH_SYMBOLS[cmd]); continue; }
+      push(cmd);
+      continue;
+    }
+    if (ch === '_' || ch === '^') {
+      const kind = ch === '_' ? 'sub' : 'sup';
+      const g = _readCanvasMathGroup(src, i + 1);
+      i = g.next;
+      for (const r of _parseCanvasMathRuns(g.content, baseBold, kind)) push(r.text, { ...r, script: kind });
+      continue;
+    }
+    if (ch === '{' || ch === '}') { i++; continue; }
+    if (ch === '\'') { push('′'); i++; continue; }
+    if (ch === '-') { push('−'); i++; continue; }
+    push(ch);
+    i++;
+  }
+  return runs;
+}
+
+/**
+ * Convert inline `$...$` TeX math inside a string into clean Unicode text (for Canvas labels/KPIs).
+ */
+export function formatMathUnicode(str) {
+  const src = String(str ?? '');
+  const re = /(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)(?<!\\)\$/g;
+  const converted = src.replace(re, (_, expr) => {
+    const runs = _parseCanvasMathRuns(expr, false, null);
+    return runs.map(r => {
+      if (r.script === 'sub') return r.text.split('').map(c => CANVAS_SUB_MAP[c] || c).join('');
+      if (r.script === 'sup') return r.text.split('').map(c => CANVAS_SUP_MAP[c] || c).join('');
+      return r.text;
+    }).join('');
+  });
+  return converted.replace(/\\\$/g, '$');
+}
+
+/**
+ * Draw text containing inline `$...$` math on a Canvas 2D context with crisp sub/sup sizing and alignment.
+ */
+export function drawMathText(ctx, text, x, y, {
+  size = 12,
+  color = null,
+  bold = false,
+  align = 'left',
+  family = '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", sans-serif',
+  halo = false,
+  haloColor = null
+} = {}) {
+  const src = String(text ?? '');
+  const re = /(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)(?<!\\)\$/g;
+  const runs = [];
+  let pos = 0;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    if (m.index > pos) runs.push({ text: src.slice(pos, m.index).replace(/\\\$/g, '$'), bold, script: null });
+    runs.push(..._parseCanvasMathRuns(m[1], bold, null));
+    pos = m.index + m[0].length;
+  }
+  if (pos < src.length) runs.push({ text: src.slice(pos).replace(/\\\$/g, '$'), bold, script: null });
+  if (!runs.length) return;
+
+  const fontFor = r => {
+    const sz = r.script ? Math.max(8, Math.round(size * 0.74 * 10) / 10) : size;
+    const wt = r.bold ? '700' : '500';
+    return `${wt} ${sz}px ${family}`;
+  };
+
+  ctx.save();
+  let totalW = 0;
+  const widths = runs.map(r => {
+    ctx.font = fontFor(r);
+    const w = ctx.measureText(r.text).width;
+    totalW += w;
+    return w;
+  });
+
+  let curX = align === 'center' ? x - totalW / 2 : (align === 'right' || align === 'end' ? x - totalW : x);
+  ctx.textAlign = 'left';
+  if (color) ctx.fillStyle = color;
+
+  for (let i = 0; i < runs.length; i++) {
+    const r = runs[i];
+    ctx.font = fontFor(r);
+    const dy = r.script === 'sub' ? size * 0.25 : (r.script === 'sup' ? -size * 0.34 : 0);
+    if (halo) {
+      ctx.strokeStyle = haloColor || (typeof readPalette === 'function' ? readPalette().bg : '#ffffff');
+      ctx.lineWidth = 3.5;
+      ctx.lineJoin = 'round';
+      ctx.strokeText(r.text, curX, y + dy);
+    }
+    ctx.fillText(r.text, curX, y + dy);
+    curX += widths[i];
+  }
+  ctx.restore();
+}
+
+
 

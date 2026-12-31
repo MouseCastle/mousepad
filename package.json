@@ -1,6 +1,6 @@
 {
   "name": "mousepad",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "description": "AI-assisted general-purpose knowledge authoring and interactive visualization toolkit — create connected learning materials, illustrated explanations, composable SVG diagrams, and standalone offline HTML simulations.",
   "type": "module",
   "license": "MIT",
@@ -32,6 +32,7 @@
   },
   "scripts": {
     "test": "node --test test/mousepad.test.mjs",
+    "verify": "node tools/render/verify-book.mjs",
     "export:skill": "node export/export-skill.mjs",
     "export:antigravity": "node export/export-plugin.mjs --target antigravity",
     "export:claude": "node export/export-plugin.mjs --target claude"

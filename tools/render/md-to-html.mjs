@@ -17,6 +17,7 @@ import { buildBookNavScript } from './book-nav-runtime.mjs';
 import { getUiStrings } from './ui-locale.mjs';
 import { findInvalidSvgGeometry } from '../visual/svg-primitives.mjs';
 import { compileDemoSource, compileDemosInDir } from './demo-compiler.mjs';
+import { verifyBook } from './verify-book.mjs';
 
 export { computePreloadWindow };
 
@@ -820,6 +821,10 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
       ...(doc.warnings || []).map(w => `[${doc.relKey}] ${w}`),
       ...pageDemoWarnings
     ];
+    if (strict) {
+      const vRep = verifyBook(bundlePath);
+      for (const e of vRep.errors) allWarnings.push(`[verify:${e.code}] ${e.message}`);
+    }
     if (!quiet) {
       console.log(`Bundled page ${bundlePath} (${(html.length / 1024).toFixed(1)} KB, ${Object.keys(bundledDemos).length} demo(s))`);
       for (const w of allWarnings) console.warn(`  [WARN] ${w}`);
@@ -878,6 +883,10 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
     for (const demo of demoNodes) {
       for (const w of (demo.warnings || [])) allWarnings.push(`[${demo.relHtml}] ${w}`);
     }
+    if (strict) {
+      const vRep = verifyBook(bundlePath);
+      for (const e of vRep.errors) allWarnings.push(`[verify:${e.code}] ${e.message}`);
+    }
     if (!quiet) {
       console.log(`Bundled book ${bundlePath} (${(html.length / 1024).toFixed(1)} KB, ${orderedDocs.length} chapter(s), ${Object.keys(bundledDemos).length} demo(s), preload=${preloadK})`);
       for (const w of allWarnings) console.warn(`  [WARN] ${w}`);
@@ -926,6 +935,12 @@ export function renderTarget(targetPath, outHtmlPath = null, options = {}) {
     if (!quiet && warnList.length) {
       for (const w of warnList) console.warn(`  [WARN] ${demo.relHtml}: ${w}`);
     }
+  }
+
+  if (strict) {
+    const verifyTarget = isDirMode ? rootDir : docs[0].htmlPath;
+    const vRep = verifyBook(verifyTarget);
+    for (const e of vRep.errors) allWarnings.push(`[verify:${e.code}] ${e.message}`);
   }
 
   if (strict && allWarnings.length > 0) {
