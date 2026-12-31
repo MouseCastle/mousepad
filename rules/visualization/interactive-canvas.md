@@ -22,7 +22,7 @@ export function mount(root, MP) { /* MP exposes canvas-primitives.js (+ math3d.m
 
 | Capability | Helper |
 | :--- | :--- |
-| **HiDPI Setup & Theme Sync** | `prepHiDPI(canvas, W, H)`, `readPalette()`, `bindMousepadTheme(btnEl, redraw)` |
+| **HiDPI Setup & Theme Sync** | `prepHiDPI(canvas, W, H)` *(returns `ctx`)*, `readPalette()`, `bindMousepadTheme(btnEl, redraw)` |
 | **2D Coordinated Plots** | `createPlotFrame(ctx, x, y, w, h, { xDomain, yDomain, originAxes })` → `drawCurve`, `shadeBetween`, `drawVector`, `drawPoint`, `unmap` |
 | **3D Orbit & Projection** | `createScene3D(ctx, x, y, w, h, opts)` + `bindOrbitDrag(canvas, state, onChange, { minPitch: -85, maxPitch: 85 })` |
 | **Controls & Playback** | `bindControls(specs, onChange)`, `createPlayback({ playBtn, stepBtn, resetBtn, getDuration, onFrame })` |
@@ -37,7 +37,8 @@ const view = { yaw: 38, pitch: 24 };
 const params = { scale: 0.5 };
 
 function redraw() {
-  const { ctx, W, H } = prepHiDPI(canvas, 760, 420);
+  const W = 760, H = 420;
+  const ctx = prepHiDPI(canvas, W, H);
   const P = readPalette();
   ctx.fillStyle = P.bg;
   ctx.fillRect(0, 0, W, H);

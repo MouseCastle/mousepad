@@ -12,6 +12,7 @@
  * Usage:
  *   node tools/render/verify-book.mjs <dir|file> [--json]
  */
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
@@ -21,6 +22,14 @@ import { verifyDemoHtml } from './verify-demo.mjs';
 
 const RAW_HTML_BLOCK_MATH_RE = /\$\$[^$\n]+\$\$/;
 const RAW_HTML_INLINE_MATH_RE = /(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)(?<!\\)\$/;
+
+function hashNormalizedSvg(svgText) {
+  const norm = String(svgText || '')
+    .replace(/<\?xml[\s\S]*?\?>/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return crypto.createHash('sha1').update(norm).digest('hex');
+}
 
 function walkFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -65,7 +74,7 @@ function looksLikeCurrencyOrCodeDollar(matchStr) {
 /**
  * Verify rendered chapter HTML / bundle wiring and layout integrity.
  */
-export function verifyHtmlLayoutAndWiring(htmlText, filePath, rootDir, uiSpec = null) {
+export function verifyHtmlLayoutAndWiring(htmlText, filePath, rootDir, uiSpec = null, seenSvgHashes = null) {
   const relFile = path.relative(rootDir, filePath).replace(/\\/g, '/') || path.basename(filePath);
   const interactiveErrors = [];
   const interactiveWarnings = [];
@@ -77,7 +86,7 @@ export function verifyHtmlLayoutAndWiring(htmlText, filePath, rootDir, uiSpec = 
   const isBookBundle = /id\s*=\s*["']mousepad-bundle-chapters["']/i.test(htmlText) || /<template\b[^>]*data-bundle-chapter=/i.test(htmlText);
   const isPageBundle = /id\s*=\s*["']mousepad-bundled-demos["']/i.test(htmlText);
 
-  // 1. Audit inline large <svg> blocks inside HTML
+  // 1. Audit inline large <svg> blocks inside HTML (skipping exact duplicates already audited)
   const svgRe = /<svg\b[^>]*>[\s\S]*?<\/svg>/gi;
   let sm;
   let svgIdx = 0;
@@ -90,6 +99,11 @@ export function verifyHtmlLayoutAndWiring(htmlText, filePath, rootDir, uiSpec = 
     // Skip tiny UI icon SVGs
     if (w > 0 && h > 0 && w < 64 && h < 64) continue;
     svgIdx++;
+    if (seenSvgHashes) {
+      const hash = hashNormalizedSvg(svgChunk);
+      if (seenSvgHashes.has(hash)) continue;
+      seenSvgHashes.add(hash);
+    }
     const res = auditSvgMarkup(svgChunk, uiSpec);
     for (const e of res.errors) graphicsErrors.push({ ...e, file: `${relFile}#svg-${svgIdx}` });
     for (const wItem of res.warnings) graphicsWarnings.push({ ...wItem, file: `${relFile}#svg-${svgIdx}` });
@@ -306,11 +320,16 @@ export function verifyBook(targetPath, opts = {}) {
     layout: { status: 'PASS', errors: [], warnings: [], filesChecked: 0 }
   };
 
+  const seenSvgHashes = new Set();
+
   // Axis 1: Standalone SVGs
   for (const svgPath of Array.from(svgFiles).sort()) {
     axes.graphics.filesChecked++;
     const rel = path.relative(rootDir, svgPath).replace(/\\/g, '/') || path.basename(svgPath);
     const text = fs.readFileSync(svgPath, 'utf8');
+    const hash = hashNormalizedSvg(text);
+    if (seenSvgHashes.has(hash)) continue;
+    seenSvgHashes.add(hash);
     const res = auditSvgMarkup(text, resolvedSpec);
     for (const e of res.errors) axes.graphics.errors.push({ ...e, file: rel });
     for (const w of res.warnings) axes.graphics.warnings.push({ ...w, file: rel });
@@ -330,7 +349,7 @@ export function verifyBook(targetPath, opts = {}) {
   for (const htmlPath of Array.from(htmlFiles).sort()) {
     axes.layout.filesChecked++;
     const text = fs.readFileSync(htmlPath, 'utf8');
-    const res = verifyHtmlLayoutAndWiring(text, htmlPath, rootDir, resolvedSpec);
+    const res = verifyHtmlLayoutAndWiring(text, htmlPath, rootDir, resolvedSpec, seenSvgHashes);
     axes.graphics.errors.push(...res.graphicsErrors);
     axes.graphics.warnings.push(...res.graphicsWarnings);
     axes.interactive.errors.push(...res.interactiveErrors);

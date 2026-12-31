@@ -2482,7 +2482,7 @@ export class SvgCanvas {
   // -------------------------------------------------------------------------
   box(x, y, w, h, str = '', {
     fill = PALETTE.bg, edge = PALETTE.grayEdge, color = PALETTE.ink,
-    size = 12, bold = false, align = 'c', rx = 7, lw = 1.2, dash = false, mono = false, padX = 10
+    size = 12, bold = false, align = 'c', rx = 7, lw = 1.2, dash = false, mono = false, padX = 14
   } = {}) {
     const da = dash ? ' stroke-dasharray="5,4"' : '';
     const st = edge === 'none' ? 'none' : edge;

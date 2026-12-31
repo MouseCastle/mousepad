@@ -3378,6 +3378,43 @@ export function mount(root, MP) {
       assert.ok(fs.existsSync(path.join(skillOut, 'mousepad', 'scripts', 'render', 'verify-demo.mjs')));
     });
   });
+
+  it('7) v0.6.1: default c.box(..., { align: "l" }) produces 0 tight_box_padding warnings under auditSvgMarkup()', async () => {
+    const { auditSvgMarkup } = await import('../tools/visual/svg-primitives.mjs');
+    const c = new SvgCanvas(480, 140, 'box_pad_check');
+    c.box(40, 30, 260, 64, 'Left-aligned label', { align: 'l' });
+    const { svg } = c.render();
+    const aud = auditSvgMarkup(svg);
+    assert.equal(aud.ok, true, `unexpected errors: ${JSON.stringify(aud.errors)}`);
+    assert.equal(
+      aud.warnings.filter(w => w.code === 'tight_box_padding').length,
+      0,
+      `expected 0 tight_box_padding warnings, got: ${JSON.stringify(aud.warnings)}`
+    );
+  });
+
+  it('8) v0.6.1: verify-book.mjs reports an identical SVG defect only once across standalone .svg, .html, and .bundle.html', async () => {
+    const { verifyBook } = await import('../tools/render/verify-book.mjs');
+    withTempDir('mousepad-v061-svg-dedup-', dir => {
+      fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
+      const badSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200" viewBox="0 0 600 200">
+  <rect width="600" height="200" fill="#ffffff"/>
+  <rect x="522" y="80" width="60" height="60" fill="#edf6fb" stroke="#0b6e99"/>
+  <text x="485.1" y="112" font-size="13" text-anchor="start">Crosses box border</text>
+</svg>\n`;
+      fs.writeFileSync(path.join(dir, 'figs', 'dup.svg'), badSvg, 'utf8');
+      fs.writeFileSync(path.join(dir, 'doc.md'), '# Dedup Check\n\n![Dup](./figs/dup.svg)\n', 'utf8');
+
+      // Render both standalone HTML and page bundle (both inline figs/dup.svg)
+      renderTarget(dir, null, { quiet: true, strict: false, lang: 'en' });
+      renderTarget(path.join(dir, 'doc.md'), null, { quiet: true, strict: false, lang: 'en', bundle: 'page' });
+
+      const rep = verifyBook(dir);
+      const crossErrors = rep.axes.graphics.errors.filter(e => e.code === 'text_crosses_box');
+      assert.equal(crossErrors.length, 1, `expected identical SVG defect reported once, got ${crossErrors.length}: ${JSON.stringify(crossErrors)}`);
+      assert.equal(crossErrors[0].file, 'figs/dup.svg');
+    });
+  });
 });
 
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {

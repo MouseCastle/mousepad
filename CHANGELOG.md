@@ -2,6 +2,12 @@
 
 All notable changes to **MousePad** are documented in this file.
 
+## v0.6.1
+
+- **Docs Fix (`rules/visualization/interactive-canvas.md`)**: Fixed the `prepHiDPI(canvas, W, H)` example (`const W = 760, H = 420; const ctx = prepHiDPI(canvas, W, H);`) and clarified in the helper table that `prepHiDPI` returns `ctx` directly.
+- **Box Inner Padding (`tools/visual/svg-primitives.mjs`)**: Increased `SvgCanvas.box()` default `padX` from `10` (5px/side) to `14` (7px/side) so default left-aligned boxes cleanly satisfy `minBoxInnerPaddingX: 6` with zero `tight_box_padding` warnings.
+- **SVG Report Deduplication (`tools/render/verify-book.mjs`)**: Recorded normalized SVG content hashes during standalone `.svg` auditing and skipped exact duplicates when scanning inline `<svg>` blocks in `.html` and `.bundle.html` files so each identical SVG defect is reported once.
+
 ## v0.6.0
 
 - **Generator-Based Git-Untracked UI & Clearance Spec (`tools/visual/generate-ui-spec.mjs`, `tools/visual/ui-spec.mjs`)**: Added `.mousepad/` to `.gitignore`, `npm run gen-spec`, and `resolveUiSpec()` so `md-to-html.mjs` auto-generates `.mousepad/ui-spec.json` (`mousepad-ui-spec/1`: `book`, `typography`, `clearance`, `palette`) on first render, preserves custom user/agent adjustments across re-renders, and lets `node tools/visual/generate-ui-spec.mjs <dir>` overwrite back to the latest upstream spec anytime. Wired `uiSpec` and optional `--ui-spec <path>` into `html-template.mjs`, `demo-compiler.mjs`, `svg-primitives.mjs`, `verify-demo.mjs`, and `verify-book.mjs`.
