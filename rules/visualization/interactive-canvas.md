@@ -22,7 +22,7 @@ export function mount(root, MP) { /* MP exposes canvas-primitives.js (+ math3d.m
 
 | Capability | Helper |
 | :--- | :--- |
-| **HiDPI Setup & Theme Sync** | `prepHiDPI(canvas, W, H)` *(returns `ctx`)*, `readPalette()`, `bindMousepadTheme(btnEl, redraw)` |
+| **HiDPI Setup & Theme Sync** | `prepHiDPI(canvas, W, H)` *(returns `ctx`)*, `readPalette()` *(keys: `bg`, `bgAlt`, `ink`/`fg`, `sub`, `muted`, `border`, `blue`, `teal`, `orange`, `amber`, `purple`/`plum`)*, `bindMousepadTheme(btnEl, redraw)` |
 | **2D Coordinated Plots** | `createPlotFrame(ctx, x, y, w, h, { xDomain, yDomain, originAxes })` → `drawCurve`, `shadeBetween`, `drawVector`, `drawPoint`, `unmap` |
 | **3D Orbit & Projection** | `createScene3D(ctx, x, y, w, h, opts)` + `bindOrbitDrag(canvas, state, onChange, { minPitch: -85, maxPitch: 85 })` |
 | **Controls & Playback** | `bindControls(specs, onChange)`, `createPlayback({ playBtn, stepBtn, resetBtn, getDuration, onFrame })` |

@@ -3415,6 +3415,82 @@ export function mount(root, MP) {
       assert.equal(crossErrors[0].file, 'figs/dup.svg');
     });
   });
+
+  it('9) v0.6.2: readPalette() returns valid non-empty colors for all standard keys in both Light and Dark themes', async () => {
+    const cp = await import('../tools/visual/canvas-primitives.js');
+    const expectedKeys = [
+      'bg', 'bgAlt', 'elev', 'card', 'surface', 'border', 'borderStrong', 'hair',
+      'fg', 'ink', 'soft', 'sub', 'fgSoft', 'muted', 'fgMuted', 'navy',
+      'primary', 'accent', 'ok', 'warn', 'err', 'c2', 'c4',
+      'blue', 'teal', 'orange', 'amber', 'purple', 'plum',
+      'blueFill', 'tealFill', 'orangeFill', 'plumFill', 'grayFill',
+      'blueEdge', 'tealEdge', 'orangeEdge'
+    ];
+    const origDoc = globalThis.document;
+    const origGcs = globalThis.getComputedStyle;
+    try {
+      let theme = 'light';
+      globalThis.document = { documentElement: { getAttribute: k => (k === 'data-theme' ? theme : null) } };
+      globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
+
+      for (const mode of ['light', 'dark']) {
+        theme = mode;
+        const P = cp.readPalette();
+        assert.equal(P.dark, mode === 'dark');
+        for (const key of expectedKeys) {
+          assert.equal(typeof P[key], 'string', `missing ${key} in ${mode} palette`);
+          assert.ok(P[key].trim().length > 0, `empty ${key} in ${mode} palette`);
+        }
+      }
+    } finally {
+      globalThis.document = origDoc;
+      globalThis.getComputedStyle = origGcs;
+    }
+  });
+
+  it('10) v0.6.2: verifyDemoHtml() blocks undefined fillStyle/strokeStyle with invalid_canvas_style and passes valid P.blue/P.teal/P.orange', async () => {
+    const { verifyDemoHtml } = await import('../tools/render/verify-demo.mjs');
+    withTempDir('mousepad-v062-style-gate-', dir => {
+      fs.mkdirSync(path.join(dir, 'demos'), { recursive: true });
+
+      const badSrc = path.join(dir, 'demos', 'bad-style.demo.js');
+      fs.writeFileSync(badSrc, `
+export const meta = { title: 'Bad Style', intent: 'Trigger invalid_canvas_style', lang: 'en' };
+export const body = '<div class="canvas-box"><canvas id="cv" width="320" height="160"></canvas></div>';
+export function mount(root, MP) {
+  const ctx = MP.prepHiDPI(root.querySelector('#cv'), 320, 160);
+  const P = MP.readPalette();
+  ctx.fillStyle = P.nonExistentKey;
+  ctx.fillRect(10, 10, 80, 40);
+}
+`, 'utf8');
+      const badCompiled = compileDemoSource(badSrc);
+      const badRes = verifyDemoHtml(badCompiled.html, 'demos/bad-style.html');
+      assert.equal(badRes.ok, false);
+      assert.ok(badRes.errors.some(e => e.code === 'invalid_canvas_style'), `expected invalid_canvas_style, got: ${JSON.stringify(badRes.errors)}`);
+
+      const goodSrc = path.join(dir, 'demos', 'good-style.demo.js');
+      fs.writeFileSync(goodSrc, `
+export const meta = { title: 'Good Style', intent: 'Use standard palette keys', lang: 'en' };
+export const body = '<div class="canvas-box"><canvas id="cv" width="320" height="160"></canvas></div>';
+export function mount(root, MP) {
+  const ctx = MP.prepHiDPI(root.querySelector('#cv'), 320, 160);
+  const P = MP.readPalette();
+  ctx.fillStyle = P.bgAlt;
+  ctx.fillRect(0, 0, 320, 160);
+  ctx.fillStyle = P.blue;
+  ctx.fillRect(20, 20, 60, 40);
+  ctx.strokeStyle = P.teal;
+  ctx.strokeRect(100, 20, 60, 40);
+  ctx.fillStyle = P.orange;
+  ctx.fillRect(180, 20, 60, 40);
+}
+`, 'utf8');
+      const goodCompiled = compileDemoSource(goodSrc);
+      const goodRes = verifyDemoHtml(goodCompiled.html, 'demos/good-style.html');
+      assert.equal(goodRes.ok, true, `expected valid palette demo to pass, got: ${JSON.stringify(goodRes.errors)}`);
+    });
+  });
 });
 
 describe('SSOT Exporters (Skill, Antigravity Plugin, Claude Plugin)', () => {

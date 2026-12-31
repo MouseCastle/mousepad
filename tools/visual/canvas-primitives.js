@@ -28,25 +28,57 @@ export function isDarkTheme() {
  */
 export function readPalette() {
   const dark = isDarkTheme();
+  const bg = cssVar('--bg', dark ? '#0b1120' : '#f8fafc');
+  const elev = cssVar('--bg-elevated', dark ? '#0f172a' : '#f1f5f9');
+  const surface = cssVar('--surface', dark ? '#151f33' : '#f1f5f9');
+  const border = cssVar('--border-strong', dark ? '#334155' : '#cbd5e1');
+  const fg = cssVar('--fg', dark ? '#f1f5f9' : '#0f172a');
+  const soft = cssVar('--fg-soft', dark ? '#cbd5e1' : '#334155');
+  const muted = cssVar('--muted', cssVar('--fg-muted', dark ? '#94a3b8' : '#64748b'));
+  const blue = cssVar('--blue', cssVar('--primary', dark ? '#56b4e9' : '#0b6e99'));
+  const teal = cssVar('--teal', cssVar('--c2', dark ? '#34d399' : '#0f766e'));
+  const orange = cssVar('--orange', cssVar('--warn', dark ? '#f59e0b' : '#c2590a'));
+  const amber = cssVar('--amber', dark ? '#fbbf24' : '#d97706');
+  const purple = cssVar('--purple', cssVar('--plum', cssVar('--c4', dark ? '#c4b5fd' : '#5b4b8a')));
   return {
     dark,
-    bg: cssVar('--bg', dark ? '#0b1120' : '#f8fafc'),
-    elev: cssVar('--bg-elevated', dark ? '#0f172a' : '#f1f5f9'),
+    bg,
+    bgAlt: elev,
+    elev,
     card: cssVar('--card', dark ? '#111827' : '#ffffff'),
-    surface: cssVar('--surface', dark ? '#151f33' : '#f1f5f9'),
-    border: cssVar('--border-strong', dark ? '#334155' : '#cbd5e1'),
+    surface,
+    border,
+    borderStrong: border,
     hair: cssVar('--border', dark ? '#1e293b' : '#e2e8f0'),
-    fg: cssVar('--fg', dark ? '#f1f5f9' : '#0f172a'),
-    soft: cssVar('--fg-soft', dark ? '#cbd5e1' : '#334155'),
-    muted: cssVar('--muted', dark ? '#94a3b8' : '#64748b'),
-    navy: cssVar('--navy', dark ? '#60a5fa' : '#002060'),
-    primary: cssVar('--primary', dark ? '#38bdf8' : '#0072b2'),
+    fg,
+    ink: fg,
+    soft,
+    sub: soft,
+    fgSoft: soft,
+    muted,
+    fgMuted: muted,
+    navy: cssVar('--navy', dark ? '#7dd3fc' : '#13294b'),
+    primary: cssVar('--primary', blue),
     accent: cssVar('--accent', dark ? '#60a5fa' : '#2563eb'),
-    ok: cssVar('--ok', dark ? '#38bdf8' : '#0072b2'),
-    warn: cssVar('--warn', dark ? '#f59e0b' : '#e07b00'),
+    ok: cssVar('--ok', blue),
+    warn: cssVar('--warn', orange),
     err: cssVar('--err', dark ? '#fb923c' : '#c55a11'),
-    c2: cssVar('--c2', dark ? '#22d3ee' : '#0891b2'),
-    c4: cssVar('--c4', dark ? '#c084fc' : '#7c3aed'),
+    c2: cssVar('--c2', teal),
+    c4: cssVar('--c4', purple),
+    blue,
+    teal,
+    orange,
+    amber,
+    purple,
+    plum: purple,
+    blueFill: dark ? 'rgba(86,180,233,0.16)' : '#edf6fb',
+    tealFill: dark ? 'rgba(52,211,153,0.16)' : '#ecf7f5',
+    orangeFill: dark ? 'rgba(245,158,11,0.18)' : '#fdf3ea',
+    plumFill: dark ? 'rgba(196,181,253,0.16)' : '#f3f1fa',
+    grayFill: surface,
+    blueEdge: blue,
+    tealEdge: teal,
+    orangeEdge: orange,
     tintPrimary: dark ? 'rgba(56,189,248,0.16)' : 'rgba(0,114,178,0.10)',
     tintOk: dark ? 'rgba(56,189,248,0.16)' : 'rgba(0,114,178,0.10)',
     tintWarn: dark ? 'rgba(245,158,11,0.18)' : 'rgba(224,123,0,0.12)',

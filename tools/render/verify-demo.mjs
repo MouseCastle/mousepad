@@ -104,9 +104,21 @@ function createMockCanvasContext(canvas, state) {
     get textBaseline() { return cur.textBaseline; },
     set textBaseline(v) { cur.textBaseline = String(v || 'alphabetic'); },
     get fillStyle() { return cur.fillStyle; },
-    set fillStyle(v) { cur.fillStyle = v; },
+    set fillStyle(v) {
+      if (v === undefined || v === null || (typeof v === 'string' && (v.trim() === '' || v.trim() === 'undefined'))) {
+        state.invalidStyles.push({ phase: state.phase, canvasId: canvas.id || 'canvas', prop: 'fillStyle', value: String(v) });
+        return;
+      }
+      cur.fillStyle = v;
+    },
     get strokeStyle() { return cur.strokeStyle; },
-    set strokeStyle(v) { cur.strokeStyle = v; },
+    set strokeStyle(v) {
+      if (v === undefined || v === null || (typeof v === 'string' && (v.trim() === '' || v.trim() === 'undefined'))) {
+        state.invalidStyles.push({ phase: state.phase, canvasId: canvas.id || 'canvas', prop: 'strokeStyle', value: String(v) });
+        return;
+      }
+      cur.strokeStyle = v;
+    },
     get lineWidth() { return cur.lineWidth; },
     set lineWidth(v) { cur.lineWidth = Number(v); },
     get globalAlpha() { return cur.globalAlpha; },
@@ -510,6 +522,7 @@ export function verifyDemoHtml(htmlText, label = 'demo.html', uiSpec = null) {
     stepDrawCalls: 0,
     stepSig: [],
     nonFinite: [],
+    invalidStyles: [],
     canvasNanTexts: [],
     canvasRawLatex: [],
     allElements: []
@@ -800,7 +813,7 @@ export function verifyDemoHtml(htmlText, label = 'demo.html', uiSpec = null) {
     runInteraction('theme:button', () => { themeBtn.click(); themeBtn.click(); });
   }
 
-  // Collect Canvas non-finite, literal NaN, and raw LaTeX findings (deduplicated)
+  // Collect Canvas non-finite, invalid styles, literal NaN, and raw LaTeX findings (deduplicated)
   const seenNF = new Set();
   for (const nf of state.nonFinite) {
     const k = `${nf.canvasId}:${nf.method}:${nf.phase}`;
@@ -811,6 +824,18 @@ export function verifyDemoHtml(htmlText, label = 'demo.html', uiSpec = null) {
       phase: nf.phase,
       controlId: nf.canvasId,
       message: `non-finite Canvas2D ${nf.method}(${nf.args}) on ${nf.canvasId} during ${nf.phase}`
+    });
+  }
+  const seenIS = new Set();
+  for (const st of state.invalidStyles) {
+    const k = `${st.canvasId}:${st.prop}:${st.phase}:${st.value}`;
+    if (seenIS.has(k)) continue;
+    seenIS.add(k);
+    errors.push({
+      code: 'invalid_canvas_style',
+      phase: st.phase,
+      controlId: st.canvasId,
+      message: `invalid Canvas2D ${st.prop} (${st.value}) on ${st.canvasId} during ${st.phase} — check readPalette() key name`
     });
   }
   const seenCN = new Set();

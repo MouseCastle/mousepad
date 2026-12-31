@@ -2,6 +2,11 @@
 
 All notable changes to **MousePad** are documented in this file.
 
+## v0.6.2
+
+- **Complete Standard Palette Keys (`tools/visual/canvas-primitives.js`, `rules/visualization/interactive-canvas.md`)**: Expanded `readPalette()` with full SVG/CSS-aligned standard keys (`blue`, `teal`, `orange`, `amber`, `purple`, `plum`, `ink`, `sub`, `bgAlt`, `fgSoft`, `fgMuted`, `blueFill`, `tealFill`, `orangeFill`, `plumFill`, `grayFill`, `blueEdge`, `tealEdge`, `orangeEdge`, `borderStrong`) with high-contrast Light/Dark fallbacks while keeping all legacy keys 100% backward-compatible; documented primary keys in `interactive-canvas.md`.
+- **Invalid Canvas Style Gate (`tools/render/verify-demo.mjs`)**: Added `fillStyle`/`strokeStyle` setter validation in the headless Canvas2D mock so assigning `undefined`, `null`, `''`, or `'undefined'` immediately fails verification with `ERROR [invalid_canvas_style]`.
+
 ## v0.6.1
 
 - **Docs Fix (`rules/visualization/interactive-canvas.md`)**: Fixed the `prepHiDPI(canvas, W, H)` example (`const W = 760, H = 420; const ctx = prepHiDPI(canvas, W, H);`) and clarified in the helper table that `prepHiDPI` returns `ctx` directly.
